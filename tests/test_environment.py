@@ -32,8 +32,10 @@ def test_it_is_made_and_used(small, monkeypatch, uv):
     python = environment.install(small, quiet)
     monkeypatch.setattr(environment, "NEEDED", ("no_such_module",))
     assert environment.python_for_media(small) == python
-    said = subprocess.run([python, "-c", "import sys; print(sys.prefix)"], capture_output=True)
-    assert "env-" in said.stdout.decode("utf-8", "replace")
+    said = subprocess.run(
+        [python, "-c", "import sys; print(ascii(sys.prefix))"], capture_output=True
+    )
+    assert "env-" in said.stdout.decode()
 
 
 def test_a_half_made_one_is_not_used_and_is_made_again(small, monkeypatch):

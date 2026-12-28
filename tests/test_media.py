@@ -160,3 +160,27 @@ def test_the_sheet_shows_every_material(empty, films, tmp_path):
 def test_a_file_from_the_studio_is_brought_by_the_person(empty, films):
     media.take(empty.project, films / "Видео 1.mp4", "person")
     assert empty.project.entry(empty.reel.rev)["by"] == "person"
+
+
+def test_a_file_comes_in_while_the_person_edits_in_the_studio(empty, films, monkeypatch):
+    """Copying takes a while. Three edits of the person land right before the file is added."""
+    from reelsmaker import ops
+
+    real, left = ops.edit, [1, 2, 3]
+
+    def edit(project, base_rev, by, edits):
+        if left:
+            left.pop()
+            real(
+                project,
+                project.load().rev,
+                "person",
+                [{"op": "set", "max_frames": 600 + len(left)}],
+            )
+        return real(project, base_rev, by, edits)
+
+    monkeypatch.setattr(ops, "edit", edit)
+    source = media.take(empty.project, films / "Видео 1.mp4")
+    assert source["new"]
+    assert [each["id"] for each in empty.reel.data["sources"]] == [source["id"]]
+    assert empty.reel.data["max_frames"] == 600

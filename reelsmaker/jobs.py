@@ -22,8 +22,8 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from .ops import edit
-from .project import Conflict, Project, ProjectError, Reel, _patiently, _try_lock, _unlock, _write
+from .ops import edit_now
+from .project import Project, ProjectError, Reel, _patiently, _try_lock, _unlock, _write
 from .schema import montage
 
 KINDS = ("setup", "prepare", "draft", "final")
@@ -366,9 +366,9 @@ def _prepare(project: Project, state: dict, say: _Reporter) -> dict:
                 for word, cut in zip(words, cuts, strict=True)
             )
             fields = {"src": source["id"], "transcript": transcript}
-            _edit_now(project, [{"op": "set_transcript", **fields}])
+            edit_now(project, "agent", [{"op": "set_transcript", **fields}])
             if "lang" not in project.load().data:
-                _edit_now(project, [{"op": "set", "lang": lang}])
+                edit_now(project, "agent", [{"op": "set", "lang": lang}])
             heard.append(source["id"])
     return {"heard": heard, "files": len(waiting)}
 
@@ -407,17 +407,6 @@ def _model(options: dict, say: _Reporter) -> str:
     say(step="downloading the speech model")
     speech.download(wanted)
     return wanted
-
-
-def _edit_now(project: Project, edits: list[dict]) -> None:
-    """An edit of ours that does not depend on what the person changed meanwhile."""
-    for attempt in range(5):
-        try:
-            edit(project, project.load().rev, "agent", edits)
-            return
-        except Conflict:
-            if attempt == 4:
-                raise
 
 
 def _analysis_path(project: Project, source_id: str) -> Path:

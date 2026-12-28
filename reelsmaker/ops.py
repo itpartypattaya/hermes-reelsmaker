@@ -23,7 +23,7 @@ from collections.abc import Callable
 from typing import Any
 
 from . import schema
-from .project import FPS, Project, ProjectError, Reel
+from .project import FPS, Conflict, Project, ProjectError, Reel
 from .schema import LOOK, REEL_FIELDS, Invalid, montage, parts_of
 
 # Edits that leave the edit itself alone; an undo passes them by.
@@ -71,6 +71,18 @@ def edit(project: Project, base_rev: int, by: str, edits: list[dict]) -> dict:
         to = request[0].get("to")
         return project.commit(base_rev, by, request, lambda reel: _undo(project, reel, to))
     return project.commit(base_rev, by, request, lambda reel: _apply(project, reel, request))
+
+
+def edit_now(project: Project, by: str, edits: list[dict]) -> dict:
+    """Edits that hold whatever the others have changed meanwhile: a new file, its words, a
+    message of the person. Repeated on the new revision instead of being refused."""
+    for attempt in range(20):
+        try:
+            return edit(project, project.load().rev, by, edits)
+        except Conflict:
+            if attempt == 19:
+                raise
+    raise AssertionError
 
 
 def _apply(project: Project, first: Reel, edits: list[dict]) -> tuple[dict, dict, None]:

@@ -14,7 +14,7 @@ import shutil
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from .ops import edit
+from .ops import edit_now
 from .project import FPS, Project, ProjectError
 
 # Containers a phone, a camera or a screen recorder makes. A playlist is not among them: it could
@@ -135,7 +135,7 @@ def take(project: Project, path: Path, by: str = "agent") -> dict:
     finally:
         draft.unlink(missing_ok=True)
     added = {"op": "add_source", "file": f"sources/{name}", "sha256": digest, "kind": kind}
-    answer = edit(project, project.load().rev, by, [{**added, **frames}])
+    answer = edit_now(project, by, [{**added, **frames}])
     source_id = answer["changes"][0]["source"]
     return {**project.load().sources[source_id], "new": True}
 

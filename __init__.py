@@ -13,8 +13,13 @@ from typing import Annotated, Literal
 from hermes_sdk import CliContext, Plugin, ToolCall, ToolError
 from pydantic import Field
 
+<<<<<<< HEAD
 from .reelsmaker import cutting, environment, jobs
 from .reelsmaker.ops import edit
+=======
+from .reelsmaker import cutting, jobs
+from .reelsmaker.ops import edit, edit_now
+>>>>>>> stage-1
 from .reelsmaker.project import FPS, NotFound, Project, ProjectError, Reel, _write
 
 plugin = Plugin()
@@ -133,7 +138,7 @@ def reelsmaker_open(
             except ProjectError as error:
                 refused.append(str(error))
         if instruction.strip():
-            edit(opened, opened.load().rev, "agent", [{"op": "add_brief", "text": instruction}])
+            edit_now(opened, "agent", [{"op": "add_brief", "text": instruction}])
         answer = _overview(ctx, opened)
         if refused:
             answer["refused_files"] = refused
