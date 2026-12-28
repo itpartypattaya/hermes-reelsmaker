@@ -1270,7 +1270,7 @@ function stepOf(reel, phase) {
   if (phase === "transcribe")
     return 1;
   if (!reel.clips.length)
-    return reel.sources.some((source) => source.kind === "video" && !source.said) && phase !== "work" ? 1 : 2;
+    return reel.sources.some((source) => source.kind === "video" && !source.said && !source.heard) && phase !== "work" ? 1 : 2;
   if (phase !== "work")
     return 2;
   if (step === "sound")
@@ -2137,13 +2137,9 @@ function FilesTab({ studio, uploads, control, onFiles, install }) {
                 className: "mono",
                 children: [source.frames && t("seconds", tenths(source.frames, lang)), source.size != null && t("mb", megabytes(source.size, lang))].filter(Boolean).join(" · ")
               }),
-              source.said && /* @__PURE__ */ jsxs4("span", {
+              (source.said || source.heard) && /* @__PURE__ */ jsx4("span", {
                 className: "why",
-                children: [
-                  "«",
-                  source.said,
-                  "»"
-                ]
+                children: source.said ? `«${source.said}»` : t(`heard.${source.heard}`)
               })
             ]
           }, source.id))
@@ -4163,6 +4159,7 @@ var STRINGS = {
     choose: "Choose files",
     bigFiles: "Large files are fine. Or send a link to a cloud in the chat.",
     numbers: "The numbers do not change: “the third one first” works in the chat.",
+    heard: { silence: "No speech in it.", unclear: "Somebody speaks, but not a word was made out. Say in the chat what is said there, or which language it is." },
     video: "Video",
     photo: "Photo",
     dropFirst: "Drop files here or attach them in the chat",
@@ -4380,6 +4377,7 @@ var STRINGS = {
     choose: "Выбрать файлы",
     bigFiles: "Большие файлы тоже можно. Или пришли в чат ссылку на облако.",
     numbers: "Номера не меняются: в чате можно писать «третье в начало».",
+    heard: { silence: "Без речи.", unclear: "Кто-то говорит, но ни слова не разобрать. Напиши в чате, что там сказано или на каком языке." },
     video: "Видео",
     photo: "Фото",
     dropFirst: "Перетащи файлы сюда или прикрепи в чате",

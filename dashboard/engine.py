@@ -69,6 +69,14 @@ class Engine:
         known = jobs.analysis(project, source_id) or {}
         return {word for word, _ in known.get("unsure", [])}
 
+    def heard(self, project: Project, source_id: str) -> str:
+        """Of a video without words: "silence", "unclear" when somebody speaks and not a word was
+        made out, "" while nobody has listened to it."""
+        known = jobs.analysis(project, source_id)
+        if known is None or known.get("words"):
+            return ""
+        return "unclear" if known.get("speech") else "silence"
+
     def stage(self, project: Project, reel: Reel) -> dict | None:
         """What to draw over the video, for `createStage`; None when there is nothing."""
         return render.stage_of(project, reel)

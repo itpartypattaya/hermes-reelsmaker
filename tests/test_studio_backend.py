@@ -250,6 +250,23 @@ def test_nothing_new_is_answered_shortly(screen, talk):
     assert screen.get(path, have=first["stamp"])["reel"]["rev"] == talk.reel.rev
 
 
+def test_silence_and_speech_that_was_not_made_out_are_two_things(screen, stock):
+    """s2 is a video without words. The person has to hear about it only in the second case."""
+    file = stock.project.folder / "analysis" / "s2.json"
+    file.parent.mkdir(exist_ok=True)
+
+    def heard(note: dict | None):
+        if note is not None:
+            facts = {"sha256": "b" * 64, "words": 0, **note}
+            file.write_text(json.dumps(facts), encoding="utf-8")
+        return look(screen, stock)["sources"][1].get("heard")
+
+    assert heard(None) is None, "nobody has listened yet"
+    assert heard({"speech": []}) == "silence"
+    assert heard({"speech": [[0.5, 2.0]], "unheard": [[0.5, 2.0]]}) == "unclear"
+    assert heard({"speech": [], "sha256": "f" * 64}) is None, "a note about another film"
+
+
 def test_doubts_that_come_after_the_words_reach_the_open_screen(screen, talk):
     path = f"/reel/{talk.project.id}"
     stamp = screen.get(path)["stamp"]

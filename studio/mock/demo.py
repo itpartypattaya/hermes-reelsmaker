@@ -169,4 +169,6 @@ def build(core_project, edit, root: Path, material: Path, plain: bool = False) -
         json.dumps({"sha256": sources[0]["sha256"], "unsure": [[word, 0.4] for word in unsure]}),
         encoding="utf-8",
     )
+    unclear = {"sha256": sources[1]["sha256"], "words": 0, "speech": [[0.5, 2.0]]}
+    path.with_name("s2.json").write_text(json.dumps(unclear), encoding="utf-8")
     return project.id

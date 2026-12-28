@@ -126,7 +126,7 @@ def _still_part(project: Project, reel: Reel, engine: Engine) -> dict:
         "inserts": _over(reel, "inserts", layout),
         "music": _music(reel),
         "brief": _brief(reel, layout),
-        "sources": _sources(project, reel),
+        "sources": _sources(project, reel, engine),
         "stage": engine.stage(project, reel),
         "last": changed,
         "history": _history(project, reel.rev),
@@ -271,7 +271,7 @@ def _brief(reel: Reel, layout: dict) -> dict:
     return {"text": reel.data["brief"]["text"], "tasks": tasks, "gaps": gaps}
 
 
-def _sources(project: Project, reel: Reel) -> list[dict]:
+def _sources(project: Project, reel: Reel, engine: Engine) -> list[dict]:
     out = []
     for number, source in enumerate(reel.data["sources"], 1):
         path = project.folder / source["file"]
@@ -282,6 +282,8 @@ def _sources(project: Project, reel: Reel) -> list[dict]:
         if "transcript" in source:
             words = project.transcript(source["transcript"])
             row["said"] = _short(words.text(0, min(12, len(words.words))))
+        elif source["kind"] == "video" and (heard := engine.heard(project, source["id"])):
+            row["heard"] = heard
         out.append(row)
     return out
 

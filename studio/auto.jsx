@@ -10,7 +10,7 @@ const STEPS = 6
 export function stepOf(reel, phase) {
   const step = reel.work?.step ?? ''
   if (phase === 'transcribe') return 1
-  if (!reel.clips.length) return reel.sources.some(source => source.kind === 'video' && !source.said) && phase !== 'work' ? 1 : 2
+  if (!reel.clips.length) return reel.sources.some(source => source.kind === 'video' && !source.said && !source.heard) && phase !== 'work' ? 1 : 2
   if (phase !== 'work') return 2
   if (step === 'sound') return 4
   if (step === 'joining') return 5
