@@ -3291,8 +3291,9 @@ function Studio({ ctx, net, news }) {
     return net.make(to, "setup", (await net.look(to)).reel.rev);
   });
   const mark = async (frame, text, tell) => {
-    const next = `${clock(frame)} ${text}`, draft = await host.composer?.getDraft(null);
-    const done = draft && marked.current && draft.startsWith(marked.current) ? await host.composer.setDraft(null, next + draft.slice(marked.current.length)) : await host.composer?.insertText(null, next, { mode: "prefix" });
+    const next = `${clock(frame)} ${text}`, draft = await host.composer?.getDraft(null) ?? "", before = marked.current.trimEnd();
+    const typed = before && draft.startsWith(before) ? draft.slice(before.length).trimStart() : draft;
+    const done = await host.composer?.setDraft(null, next + typed);
     if (done)
       marked.current = next;
     else if (tell)
@@ -3741,6 +3742,8 @@ function status(t, { reel, phase, offline, trouble, agentBusy, list }) {
     return [blue, t(phase), true];
   if (agentBusy)
     return [blue, t("thinking"), true];
+  if (phase === "empty")
+    return [grey, t("noFiles")];
   if (phase === "waiting")
     return [grey, t(reel.clips.length ? "assembled" : "waiting")];
   return [{ draft: green, final: green, stale: amber, error: red }[phase] ?? grey, t(phase)];
@@ -3978,6 +3981,7 @@ var STRINGS = {
     open: "Open in the Studio",
     draftReel: "Draft",
     empty: "No reels yet",
+    noFiles: "Waiting for files",
     waiting: "Waiting for the instruction",
     assembled: "Cut chosen, no draft yet",
     transcribe: "Listening to the speech",
@@ -4196,6 +4200,7 @@ var STRINGS = {
     open: "Открыть в Студии",
     draftReel: "Черновик",
     empty: "Роликов пока нет",
+    noFiles: "Жду файлы",
     waiting: "Жду инструкцию",
     assembled: "Монтаж выбран, черновика ещё нет",
     transcribe: "Расшифровываю речь",
@@ -4678,7 +4683,7 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
   .shot .pl .hook{font-size:14.5cqi}
   .stepper{grid-template-columns:1fr 30px 30px}
   .man{gap:14px}.man .trans{padding:0}
-  .man-top{gap:28px;height:clamp(280px,calc(100cqh - 350px),560px)}.man-top .insp{flex:0 0 15rem}
+  .man-top{gap:28px;height:clamp(200px,calc(100cqh - 350px),560px)}.man-top .insp{flex:0 0 15rem}
   .man-side{min-width:0;overflow:auto;flex:1;scrollbar-width:thin}.man-side .read .txt{font-size:16px}.man-side .gone{font-size:14px}.man-side .read{gap:8px}.trans>.play:first-child{margin-left:-8px}
   .tl{grid-template-columns:116px minmax(0,1fr)}.tl .ic span em{display:inline}
   .tl{--hc:60px;--hs:32px;--ht:26px;--hv:34px}.blk{padding:0 9px;font-size:13px}.lane[data-l=text] .blk{font-size:12.5px}
@@ -4758,7 +4763,11 @@ var plugin_default = {
       net,
       news
     });
-    const openPanel = () => host2.openWorkspace(ID, { surface: "tool-panel", title: ctx.i18n.t("studio"), minWidth: "22rem", render });
+    let closePanel;
+    const openPanel = () => {
+      closePanel = host2.openWorkspace(ID, { surface: "tool-panel", title: ctx.i18n.t("studio"), minWidth: "22rem", render });
+    };
+    ctx.onDispose(() => closePanel?.());
     const openReel = (reel) => {
       show(reel);
       openPanel();

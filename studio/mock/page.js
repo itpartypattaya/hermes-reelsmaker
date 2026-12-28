@@ -9,7 +9,7 @@ root.dataset.theme = query.get('theme') ?? 'light' // of the file given with --t
 root.classList.toggle('dark', query.get('theme') === 'dark')
 if (query.get('shell') === 'classic') delete root.dataset.shell
 
-const mock = { asked: [], items: [], broken: false, slow: 0, events: {}, busy, lang }
+const mock = { asked: [], items: [], broken: false, slow: 0, events: {}, leave: [], busy, lang }
 const rest = async (path, options = {}) => {
   mock.asked.push(`${options.method ?? 'GET'} ${path}`)
   // ?none=1: the first visit, before there is any reel
@@ -25,7 +25,7 @@ const rest = async (path, options = {}) => {
   return answer.json()
 }
 const screen = createRoot(document.getElementById('studio')), cards = createRoot(document.getElementById('cards'))
-globalThis.openStudio = render => screen.render(render())
+globalThis.openStudio = render => { screen.render(render()); return () => screen.render(null) }
 const locale = new Set()
 lang.listen(() => { for (const each of locale) each() })
 const key = name => `hermes.plugin.hermes-reelsmaker.${name}`
@@ -36,7 +36,7 @@ const ctx = {
   registerMany(list) { mock.items.push(...list); return () => { mock.items = mock.items.filter(each => !list.includes(each)) } },
   onEvent: (type, listener) => { mock.events[type] = listener },
   setTimeout: (act, ms) => { const timer = setTimeout(act, ms); return () => clearTimeout(timer) },
-  onDispose() {}
+  onDispose: act => mock.leave.push(act)
 }
 globalThis.mock = Object.assign(mock, {
   item: area => mock.items.find(each => each.area === area),
