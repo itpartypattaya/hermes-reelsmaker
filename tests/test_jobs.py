@@ -28,7 +28,9 @@ def slow(empty, monkeypatch):
         "    done = int(ready.read_text()) if ready.exists() else 0\n"
         "    for i in range(done, state['options'].get('steps', 100)):\n"
         "        say(percent=i, step='counting')\n"
-        "        ready.write_text(str(i + 1))\n"
+        "        part = ready.with_suffix('.part')\n"
+        "        part.write_text(str(i + 1))\n"
+        "        jobs._patiently(lambda: part.replace(ready))\n"  # a kill may come at any moment
         "        time.sleep(0.05)\n"
         "    if state['options'].get('fail'): raise RuntimeError('the disk is full')\n"
         "    return {'started_at': done}\n"
