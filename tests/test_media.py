@@ -92,6 +92,18 @@ def test_the_last_second_and_the_sound_have_to_be_there_too(empty, tmp_path):
             media.take(empty.project, part)
 
 
+def test_a_silent_film_has_to_be_there_to_its_last_picture(empty, tmp_path):
+    """No sound track to notice the loss, and the only key picture is the first one."""
+    loud = film(tmp_path / "loud.mp4", 3, more=("-g", 600))
+    whole = tmp_path / "whole.mp4"
+    ffmpeg("-i", loud, "-an", "-c", "copy", "-movflags", "+faststart", whole)
+    part = tmp_path / "part.mp4"
+    part.write_bytes(whole.read_bytes()[: int(whole.stat().st_size * 0.95)])
+    with pytest.raises(media.BadFile, match="part.mp4"):
+        media.take(empty.project, part)
+    assert media.take(empty.project, whole)["frames"] == 90
+
+
 def test_a_screen_that_stands_still_at_the_end_is_not_a_broken_file(empty, tmp_path):
     """A recorder writes no pictures while nothing moves: here none in the last three seconds."""
     still = tmp_path / "still.mp4"
