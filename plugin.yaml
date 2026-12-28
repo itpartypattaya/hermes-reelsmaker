@@ -1,0 +1,19 @@
+name: hermes-reelsmaker
+version: "0.1.0"
+description: Edit Reels, Shorts and TikTok videos by chatting - send footage and instructions, get a captioned vertical video back.
+author: itpartypattaya
+license: MIT
+requires_hermes: ">=1.1.0"
+provides_tools:
+  - reelsmaker_edit
+  - reelsmaker_look
+  - reelsmaker_make
+  - reelsmaker_open
+  - reelsmaker_read
+# The media libraries live in an environment of their own, see reelsmaker/environment.py.
+python_runtime: external
+config_schema:
+  python:
+    type: str
+    default: ""
+    description: Python that has the media libraries, instead of the environment the plugin makes

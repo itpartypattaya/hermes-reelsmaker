@@ -1,0 +1,276 @@
+"""The sound of a reel: speech at one level, music under it, -14 LUFS at the end.
+
+Bringing the whole track to -14 LUFS leaves the jumps inside it: a take from the garden after a
+take from a room, a speaker who turns away. So the speech is levelled first, and measured only
+where somebody speaks: pauses and the noise of the room never set the gain.
+
+Whole samples all the way, 1600 per frame, so the sound cannot drift from the picture. AAC once.
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import subprocess
+from pathlib import Path
+from typing import Any
+
+from .project import FPS
+
+RATE = 48000
+PER_FRAME = RATE // FPS
+HOP = 0.01  # seconds in a window of the envelope
+MIN_SPEECH = 1.0  # s of speech in a piece; less is too little to measure, take its source's level
+LOCAL, LOCAL_MIN = 1.5, 0.6  # s: half the window of the local level, and the speech it needs
+LOCAL_MAX = 4.0  # dB the local level may correct inside a piece
+MAX_GAIN = 8.0  # dB either way
+HOLD = 0.3  # s without speech: a pause, the gain holds
+SMOOTH = 0.4  # s: half the window that smooths the gain
+SLEW = 3.0  # dB a second inside a piece
+QUIETEST = -60.0  # dB: nothing quieter is speech
+TARGET, PEAK = -14.0, -1.5
+
+
+class SoundError(RuntimeError):
+    pass
+
+
+def ffmpeg(arguments: list[str], limit: float, what: str, feed: bytes | None = None) -> Any:
+    command = ["ffmpeg", "-hide_banner", "-nostats", "-y", "-protocol_whitelist", "file,pipe"]
+    source: dict = {"stdin": subprocess.DEVNULL} if feed is None else {"input": feed}
+    try:
+        done = subprocess.run([*command, *arguments], capture_output=True, timeout=limit, **source)
+    except subprocess.TimeoutExpired:
+        raise SoundError(f"{what}: no result in {limit:.0f} s") from None
+    if done.returncode:
+        tail = done.stderr.decode("utf-8", "replace").strip()[-400:]
+        raise SoundError(f"{what}: ffmpeg exit code {done.returncode}: {tail}")
+    return done
+
+
+# --- one level for all the speech -------------------------------------------------------------
+
+
+def envelope(samples: Any) -> Any:
+    """Level in dB of every 10 ms of an array of samples by channels."""
+    import numpy as np
+
+    size = int(RATE * HOP)
+    mono = samples.mean(axis=1)
+    windows = mono[: len(mono) // size * size].reshape(-1, size)
+    return 10 * np.log10((windows.astype(np.float64) ** 2).mean(axis=1) + 1e-12)
+
+
+def gain_curve(level: Any, pieces: list[tuple[str, float, float]]) -> Any:
+    """Gain in dB for every window. `pieces` are (source, start, length) of the speech, seconds."""
+    import numpy as np
+
+    count = len(level)
+    gain = np.zeros(count)
+    spans = []
+    for source, start, length in pieces:
+        first = min(count, round(start / HOP))
+        spans.append((source, first, min(count, round((start + length) / HOP))))
+    spans = [span for span in spans if span[2] > span[1]]
+    if not spans:
+        return gain
+    # Speech is what stands no more than 20 dB below the loud part of its own source: with one
+    # threshold for all, a take 20 dB quieter than the rest would count as silence whole.
+    speaks = np.zeros(count, bool)
+    heard: dict[str, list] = {}
+    for source in {span[0] for span in spans}:
+        own = np.concatenate([level[a:b] for name, a, b in spans if name == source])
+        threshold = max(QUIETEST, min(-30.0, float(np.percentile(own, 95)) - 20))
+        for name, a, b in spans:
+            if name == source:
+                speaks[a:b] = level[a:b] >= threshold
+        if (own >= threshold).any():
+            heard[source] = [_power_mean(own[own >= threshold]), int((own >= threshold).sum())]
+    if not heard:
+        return gain
+    weight = sum(amount for _, amount in heard.values())
+    # The mean in dB: a mean of the power would lean to the loudest take.
+    target = sum(value * amount for value, amount in heard.values()) / weight
+    power = np.where(speaks, 10 ** (level / 10), 0.0)
+    powers = np.concatenate([[0.0], np.cumsum(power)])
+    counts = np.concatenate([[0], np.cumsum(speaks)])
+
+    def around(a: int, b: int, half: float) -> tuple[Any, Any]:
+        at = np.arange(a, b)
+        low = np.maximum(a, at - round(half / HOP))
+        high = np.minimum(b, at + round(half / HOP) + 1)
+        return powers[high] - powers[low], counts[high] - counts[low]
+
+    for source, a, b in spans:
+        speech = counts[b] - counts[a]
+        own = heard.get(source, [target])[0]
+        if speech * HOP >= MIN_SPEECH:
+            own = 10 * np.log10((powers[b] - powers[a]) / speech)
+        base = float(np.clip(target - own, -MAX_GAIN, MAX_GAIN))
+        near_power, near = around(a, b, LOCAL)
+        local = 10 * np.log10(np.maximum(near_power, 1e-12) / np.maximum(near, 1)) - own
+        local = np.where(near * HOP >= LOCAL_MIN, np.clip(local, -LOCAL_MAX, LOCAL_MAX), 0.0)
+        raw = np.clip(base - local, -MAX_GAIN, MAX_GAIN)
+        held = _hold(raw, around(a, b, HOLD)[1] > 0, base)
+        gain[a:b] = _smooth(held)
+    return gain
+
+
+def _power_mean(values: Any) -> float:
+    import numpy as np
+
+    return float(10 * np.log10((10 ** (values / 10)).mean()))
+
+
+def _hold(raw: Any, speech: Any, base: float) -> Any:
+    """Keep the gain of the speech through the pause after it, and before the first word."""
+    import numpy as np
+
+    if not speech.any():
+        return np.full(len(raw), base)
+    last = np.maximum.accumulate(np.where(speech, np.arange(len(raw)), -1))
+    return raw[np.where(last < 0, int(speech.argmax()), last)]
+
+
+def _smooth(raw: Any) -> Any:
+    import numpy as np
+
+    half, count = round(SMOOTH / HOP), len(raw)
+    sums = np.concatenate([[0.0], np.cumsum(raw)])
+    at = np.arange(count)
+    low, high = np.maximum(0, at - half), np.minimum(count, at + half + 1)
+    out = (sums[high] - sums[low]) / (high - low)
+    step = SLEW * HOP
+    for order in (range(1, count), range(count - 2, -1, -1)):
+        side = -1 if order.step > 0 else 1
+        for i in order:
+            out[i] = min(max(out[i], out[i + side] - step), out[i + side] + step)
+    return out
+
+
+def levelled(samples: Any, pieces: list[tuple[str, float, float]]) -> Any:
+    import numpy as np
+
+    level = envelope(samples)
+    if not len(level):
+        return samples
+    gain = 10 ** (gain_curve(level, pieces) / 20)
+    centres = (np.arange(len(gain)) + 0.5) * RATE * HOP
+    # At a joint the gain steps: it is silent there, and a slide would reach into both phrases.
+    curve = np.empty(len(samples), np.float32)
+    edges = sorted({0, len(samples), *(round(start * RATE) for _, start, _ in pieces)})
+    edges = [edge for edge in edges if edge <= len(samples)]
+    for a, b in zip(edges, edges[1:], strict=False):
+        inside = (centres >= a) & (centres < b)
+        if inside.any():
+            curve[a:b] = np.interp(np.arange(a, b), centres[inside], gain[inside])
+        else:
+            curve[a:b] = 1
+    return samples * curve[:, None]
+
+
+# --- the track --------------------------------------------------------------------------------
+
+
+def decoded(file: str, first: int, last: int, out: Path) -> Any:
+    """Samples of a source between two frames of the grid, kept on the disk and not in memory."""
+    import numpy as np
+
+    chain = (
+        f"aresample={RATE}:async=1:first_pts=0,aformat=sample_fmts=flt:channel_layouts=stereo,"
+        f"atrim=start_sample={first * PER_FRAME}:end_sample={last * PER_FRAME}"
+    )
+    ffmpeg(["-i", file, "-map", "0:a:0", "-af", chain, "-f", "f32le", str(out)], 1800, "sound")
+    if not out.stat().st_size:
+        return np.zeros((0, 2), np.float32)
+    return np.memmap(out, "<f4", "r").reshape(-1, 2)
+
+
+def spoken(job: dict, work: Path) -> tuple[Any, list[tuple[str, float, float]]]:
+    """The sound of all clips one after another, and where the speech is in it."""
+    import numpy as np
+
+    total = sum(clip["out"] - clip["in"] for clip in job["clips"])
+    voice = np.zeros((total * PER_FRAME, 2), np.float32)
+    used: dict[str, list[int]] = {}
+    for clip in job["clips"]:
+        if clip["sound"]:
+            first, last = used.get(clip["file"], (clip["in"], clip["out"]))
+            used[clip["file"]] = [min(first, clip["in"]), max(last, clip["out"])]
+    tracks = {
+        file: (decoded(file, first, last, work / f"track-{number}.f32"), first)
+        for number, (file, (first, last)) in enumerate(used.items())
+    }
+    fade = np.linspace(0, 1, RATE // 200, dtype=np.float32)[:, None]  # 5 ms against clicks
+    speech, start = [], 0
+    for clip in job["clips"]:
+        frames = clip["out"] - clip["in"]
+        if clip["sound"]:
+            track, first = tracks[clip["file"]]
+            begin = (clip["in"] - first) * PER_FRAME
+            # A sound track may end before the picture does: the rest stays silent.
+            piece = np.array(track[begin : begin + frames * PER_FRAME])
+            ends = min(len(fade), len(piece))
+            piece[:ends] *= fade[:ends]
+            piece[len(piece) - ends :] *= fade[:ends][::-1]
+            voice[start * PER_FRAME : start * PER_FRAME + len(piece)] = piece
+            if clip["speech"]:
+                speech.append((clip["src"], start / FPS, frames / FPS))
+        start += frames
+    return voice, speech
+
+
+def make(job: dict, work: Path) -> Path:
+    """The finished track of a job, see `render.job_of`."""
+    voice, speech = spoken(job, work)
+    mix = work / "mix.wav"
+    given = ["-f", "f32le", "-ar", str(RATE), "-ac", "2", "-i", "pipe:0"]
+    music = job.get("music")
+    if music:
+        given += ["-stream_loop", "-1", "-i", music["file"], "-filter_complex"]
+        given.append(
+            f"[0:a]asplit[v1][v2];[1:a:0]aresample={RATE},"
+            f"aformat=sample_fmts=fltp:channel_layouts=stereo,volume={music['level']}dB,"
+            f"atrim=end_sample={len(voice)}[m];"
+            "[m][v2]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=400[d];"
+            "[v1][d]amix=inputs=2:normalize=0:duration=first[mix]"
+        )
+        given += ["-map", "[mix]"]
+    even = levelled(voice, speech).astype("<f4").tobytes()
+    ffmpeg([*given, "-c:a", "pcm_f32le", str(mix)], 600, "mix", feed=even)
+    track = work / "sound.m4a"
+    chain = f"{master(mix)},atrim=end_sample={len(voice)}"
+    ffmpeg(["-i", str(mix), "-af", chain, "-c:a", "aac", "-b:a", "192k", str(track)], 600, "AAC")
+    return track
+
+
+def loudness(path: Path, first: str = "") -> dict:
+    chain = f"{first}loudnorm=I={TARGET}:TP={PEAK}:LRA=11:print_format=json"
+    said = ffmpeg(["-i", str(path), "-af", chain, "-f", "null", "-"], 600, "loudness").stderr
+    return json.loads(re.search(rb"\{[^{}]*\}", said[said.rfind(b"{") :]).group())
+
+
+def master(mix: Path) -> str:
+    """Filters that bring the mix to -14 LUFS with the true peak under -1.5 dB.
+
+    Plain gain while the peaks allow it. When they do not, linear loudnorm silently misses the
+    target by several LUFS, so the peaks are limited and the gain is corrected by measuring.
+    """
+    measured = loudness(mix)
+    level, peak = float(measured["input_i"]), float(measured["input_tp"])
+    if level < -70:  # silence has no loudness to bring anywhere
+        return "anull"
+    gain = TARGET - level
+    if peak + gain <= PEAK:
+        return f"volume={gain:.2f}dB"
+    chain = ""
+    for _ in range(5):
+        chain = (
+            f"volume={gain:.2f}dB,aresample=192000,"
+            f"alimiter=limit=0.79:level=false:attack=2:release=60,aresample={RATE}"
+        )
+        miss = TARGET - float(loudness(mix, f"{chain},")["input_i"])
+        if abs(miss) < 0.3:
+            break
+        gain += miss
+    return chain

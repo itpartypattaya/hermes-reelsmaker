@@ -1,18 +1,15 @@
 [project]
 name = "hermes-reelsmaker"
-version = "0.0.0"
+version = "0.1.0"
 description = "Hermes Agent plugin: edit Reels, Shorts and TikTok videos by chatting. Early development."
 readme = "README.md"
 license = "MIT"
 requires-python = ">=3.11,<3.15"
-dependencies = []
+dependencies = []  # see reelsmaker/requirements.txt
 
 [tool.ruff]
 line-length = 100
+extend-exclude = ["*.md"]
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "B", "UP"]
-
-[tool.pytest.ini_options]
-testpaths = ["tests"]
-pythonpath = ["."]

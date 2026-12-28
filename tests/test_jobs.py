@@ -1,0 +1,169 @@
+"""Long work in its own process: it survives a kill, a second call and a chat that went away."""
+
+import json
+import subprocess
+import sys
+import time
+from pathlib import Path
+
+import pytest
+
+from reelsmaker import jobs
+
+psutil = pytest.importorskip("psutil", reason="the tests kill processes through psutil")
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture
+def slow(empty, monkeypatch):
+    """A worker that counts to 100 instead of making a video, through the real process and files."""
+    script = empty.project.folder / "worker.py"
+    script.write_text(
+        "import sys, time, pathlib\n"
+        f"sys.path.insert(0, {str(ROOT)!r})\n"
+        "from reelsmaker import jobs\n"
+        "def count(project, state, say):\n"
+        "    ready = project.folder / 'count'\n"
+        "    done = int(ready.read_text()) if ready.exists() else 0\n"
+        "    for i in range(done, state['options'].get('steps', 100)):\n"
+        "        say(percent=i, step='counting')\n"
+        "        part = ready.with_suffix('.part')\n"
+        "        part.write_text(str(i + 1))\n"
+        "        jobs._patiently(lambda: part.replace(ready))\n"  # a kill may come at any moment
+        "        time.sleep(0.05)\n"
+        "    if state['options'].get('fail'): raise RuntimeError('the disk is full')\n"
+        "    return {'started_at': done}\n"
+        "jobs._prepare = count\n"
+        "jobs.work(pathlib.Path(sys.argv[1]))\n",
+        encoding="utf-8",
+    )
+    started = []
+
+    def spawn(project, python):
+        command = [sys.executable, str(script), str(project.folder)]
+        quiet = dict.fromkeys(("stdin", "stdout", "stderr"), subprocess.DEVNULL)
+        started.append(subprocess.Popen(command, **quiet))
+
+    monkeypatch.setattr(jobs, "_spawn", spawn)
+    empty.started = started
+    yield empty
+    jobs.stop(empty.project)
+    for process in started:
+        process.wait(10)
+
+
+def until(project, *states, limit=15):
+    end = time.monotonic() + limit
+    while time.monotonic() < end:
+        state = jobs.status(project)
+        if state and state["state"] in states:
+            return state
+        time.sleep(0.05)
+    raise AssertionError(f"still {jobs.status(project)}")
+
+
+def test_a_short_work_is_done_before_the_call_returns(slow):
+    state = jobs.start(slow.project, "prepare", steps=3)
+    assert (state["state"], state["percent"]) == ("done", 100)
+
+
+def test_a_long_work_goes_on_after_the_call(slow):
+    assert jobs.start(slow.project, "prepare", wait=1)["state"] in jobs.BUSY
+    assert until(slow.project, "done")["percent"] == 100
+
+
+def test_a_second_call_does_not_start_a_second_worker(slow):
+    jobs.start(slow.project, "prepare", wait=1)
+    again = jobs.start(slow.project, "prepare", wait=0)
+    assert again["already"]
+    assert len(slow.started) == 1
+
+
+def test_two_calls_at_the_same_moment_start_one_worker(slow):
+    from concurrent.futures import ThreadPoolExecutor
+
+    with ThreadPoolExecutor(4) as pool:
+        calls = [pool.submit(jobs.start, slow.project, "prepare", wait=0) for _ in range(4)]
+        for call in calls:
+            call.result()
+    assert len(slow.started) == 1
+
+
+def test_the_same_number_after_a_recovery_is_not_the_same_video(empty):
+    def drawn(style):
+        empty.edit({"op": "set", "style": style})
+        return jobs.result_path(empty.project, "draft", empty.reel)
+
+    first = drawn("none")
+    (empty.project.folder / "reel.json").write_text("{", encoding="utf-8")
+    (empty.project.folder / "history" / "000002.json").write_text("{", encoding="utf-8")
+    empty.project.recover()
+    assert empty.reel.rev == 1
+    assert drawn("plate") != first
+
+
+def test_a_killed_work_is_seen_as_cut_off_and_goes_on_from_where_it_was(slow):
+    jobs.start(slow.project, "prepare", wait=2)
+    pid = until(slow.project, "run")["pid"]
+    psutil.Process(pid).kill()
+    assert until(slow.project, "cut_off")["kind"] == "prepare"
+    jobs.go_on(slow.project)
+    assert until(slow.project, "done")["started_at"] > 0
+
+
+def test_a_work_that_keeps_dying_is_not_started_for_ever(slow):
+    """Too little memory: the system kills it each time, and each notice would start it again."""
+    jobs.start(slow.project, "prepare", wait=0, steps=5000)
+    for _ in range(jobs.TRIES):
+        psutil.Process(until(slow.project, "run")["pid"]).kill()
+        until(slow.project, "cut_off")
+        answer = jobs.go_on(slow.project)
+    assert answer["state"] == "failed"
+    assert "memory" in answer["error"]
+    assert len(slow.started) == jobs.TRIES
+
+
+def test_stop_stops_and_says_so(slow):
+    jobs.start(slow.project, "prepare", wait=1)
+    assert jobs.stop(slow.project)["state"] == "stopped"
+    counted = (slow.project.folder / "count").read_text()
+    time.sleep(0.3)
+    assert (slow.project.folder / "count").read_text() == counted
+    # And a new start is not stopped by the old request.
+    assert jobs.start(slow.project, "prepare", steps=int(counted) + 2)["state"] == "done"
+
+
+def test_a_failure_is_told_in_words(slow):
+    state = jobs.start(slow.project, "prepare", steps=2, fail=True)
+    assert (state["state"], state["error"]) == ("failed", "the disk is full")
+
+
+def test_two_reels_are_made_in_turn(slow, root):
+    from reelsmaker.project import Project
+
+    other = Project.create(root, by="agent")
+    jobs.start(slow.project, "prepare", wait=1)
+    until(slow.project, "run")
+    jobs.start(other, "prepare", wait=0, steps=2)
+    assert until(other, "wait")["state"] == "wait"
+    jobs.stop(slow.project)
+    assert until(other, "done")["percent"] == 100
+
+
+def test_the_watcher_ends_with_the_work_and_says_what_to_call(slow):
+    jobs.start(slow.project, "prepare", wait=1, steps=60)
+    waiter = [sys.executable, str(ROOT / "reelsmaker" / "wait.py"), str(slow.project.folder)]
+    began = time.monotonic()
+    said = subprocess.run(waiter, capture_output=True, text=True, timeout=30, check=True).stdout
+    assert jobs.status(slow.project)["state"] == "done"
+    assert f"reelsmaker_open with project={slow.project.id}" in said
+    assert time.monotonic() - began < 15
+
+
+def test_the_state_file_is_never_read_half_written(slow):
+    jobs.start(slow.project, "prepare", wait=0)
+    file = slow.project.folder / "jobs" / "state.json"
+    end = time.monotonic() + 2
+    while time.monotonic() < end:
+        assert json.loads(jobs._patiently(file.read_bytes))["kind"] == "prepare"

@@ -298,7 +298,7 @@ def test_seconds_become_whole_frames(empty):
     name = empty.project.write_transcript(
         [("touching", 0.52, 0.88), ("words", 0.88, 1.24), ("instant", 1.24, 1.24)]
     )
-    frames = [word[2:] for word in empty.project.transcript(name).words]
+    frames = [(word.start, word.end) for word in empty.project.transcript(name).words]
     assert frames == [(16, 26), (26, 37), (37, 38)]
 
 
