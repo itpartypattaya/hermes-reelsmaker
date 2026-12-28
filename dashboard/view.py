@@ -82,8 +82,6 @@ def _origin(project: Project, rev: int) -> int:
 
 
 def _video(project: Project, rev: int, edit: int, files: dict) -> dict | None:
-    # A project that was recovered from an older revision may have files of later ones.
-    files = {number: path for number, path in files.items() if number <= rev}
     if not files:
         return None
     shown = edit if edit in files else max(files)
