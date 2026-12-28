@@ -114,14 +114,10 @@ def reelsmaker_open(
         else:
             opened = _project(ctx, project)
         taken, refused = [], []
-        waiting = opened.folder / "jobs" / "waiting.json"
         if files and _lacks(ctx):
             # Kept, so that nobody has to send them again after the setup.
-            waiting.parent.mkdir(exist_ok=True)
-            _write(waiting, {"files": files})
+            _keep_waiting(opened, add=files)
             files = []
-        elif files:
-            waiting.unlink(missing_ok=True)
         for name in files or []:
             why = ctx.services.policy.check_read(name)
             try:
@@ -132,6 +128,7 @@ def reelsmaker_open(
                 taken.append(jobs.helper(_python(ctx), "take", opened.folder, name))
             except ProjectError as error:
                 refused.append(str(error))
+            _keep_waiting(opened, drop=name)
         if instruction.strip():
             edit_now(opened, "agent", [{"op": "add_brief", "text": instruction}])
         answer = _overview(ctx, opened)
@@ -143,6 +140,22 @@ def reelsmaker_open(
         return answer
     except ProjectError as error:
         return _refused(error)
+
+
+def _waiting(project: Project) -> list[str]:
+    """Files sent before the media libraries were there, in the order they were sent."""
+    file = project.folder / "jobs" / "waiting.json"
+    return json.loads(file.read_text(encoding="utf-8"))["files"] if file.exists() else []
+
+
+def _keep_waiting(project: Project, add: list[str] | None = None, drop: str = "") -> None:
+    """Add files to those that wait, or let go of one that has got its answer."""
+    # A messenger brings files in separate messages, and the calls may overlap.
+    with jobs.hold(project.folder / "jobs" / "waiting.lock", wait=10):
+        before = _waiting(project)
+        now = [name for name in dict.fromkeys([*before, *(add or [])]) if name != drop]
+        if now != before:
+            _write(project.folder / "jobs" / "waiting.json", {"files": now})
 
 
 def _remove(ctx: ToolCall, project: str) -> dict:
@@ -174,8 +187,7 @@ def _overview(ctx: ToolCall, project: Project) -> dict:
     for number, source in enumerate(reel.data["sources"], 1):
         known = jobs.analysis(project, source["id"])
         speech = "transcript" in source
-        silent = known and not known["words"]
-        said = "words" if speech else "no speech" if silent else "not listened to yet"
+        said = "words" if speech else _without_words(known)
         row = {"number": number, "id": source["id"], "kind": source["kind"]}
         if source["kind"] == "video":
             row |= {"seconds": round(source["frames"] / FPS, 1), "speech": said}
@@ -191,13 +203,31 @@ def _overview(ctx: ToolCall, project: Project) -> dict:
         "other_projects": others,
     }
     out["next"] = _next(project, reel, state)
-    waiting = project.folder / "jobs" / "waiting.json"
-    if waiting.exists():
-        out["files_waiting"] = json.loads(waiting.read_text(encoding="utf-8"))["files"]
+    if waiting := _waiting(project):
+        out["files_waiting"] = waiting
         if state is None or state["state"] not in jobs.BUSY:
             take = "Call reelsmaker_open with files=files_waiting."
             out["next"] = _lacks(ctx) or take
     return out
+
+
+def _without_words(known: dict | None) -> str:
+    if not known or known["words"]:
+        return "not listened to yet: call reelsmaker_make what=prepare"
+    if known["speech"]:
+        return (
+            "somebody speaks, but not a word was recognised: ask what language it is and call "
+            "reelsmaker_make what=prepare with lang"
+        )
+    return "no speech"
+
+
+def _moments(known: dict) -> list[str]:
+    """Where somebody speaks and the transcript has nothing."""
+    return [
+        f"{_clock(round(start * FPS))}-{_clock(round(end * FPS))}"
+        for start, end in known.get("unheard", [])
+    ]
 
 
 def _state(ctx: ToolCall, project: Project, state: dict | None) -> dict | None:
@@ -296,12 +326,8 @@ def _source(project: Project, reel: Reel, source_id: str, page: int) -> dict:
     source = reel.sources[source_id]
     known = jobs.analysis(project, source_id) or {}
     if "transcript" not in source:
-        what = (
-            "no speech"
-            if known.get("words") == 0
-            else "not listened to yet: call reelsmaker_make what=prepare"
-        )
-        return {"source": source_id, "kind": source["kind"], "speech": what}
+        silent = {"source": source_id, "kind": source["kind"], "speech": _without_words(known)}
+        return {**silent, "sound_without_words": _moments(known)}
     words = project.transcript(source["transcript"])
     unsure = dict(known.get("unsure", []))
     rows = []
@@ -315,10 +341,7 @@ def _source(project: Project, reel: Reel, source_id: str, page: int) -> dict:
     out = {"source": source_id, "lang": known.get("lang"), **_paged(rows, page)}
     if page == 1:
         out["offer"] = cutting.offer(source_id, words, known.get("lang"))
-        out["sound_without_words"] = [
-            f"{_clock(round(start * FPS))}-{_clock(round(end * FPS))}"
-            for start, end in known.get("unheard", [])
-        ]
+        out["sound_without_words"] = _moments(known)
     return out
 
 

@@ -232,7 +232,7 @@ class Panel:
                     rev = project.load().rev
                     if rev != body.rev:
                         raise Conflict("The reel has changed since it was shown.", body.rev, rev)
-                    engine().start(project, body.what)
+                    engine().start(project, body.what, rev)
                 return {"reel": show(project)}
 
             return answer(act)

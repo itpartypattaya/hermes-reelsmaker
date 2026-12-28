@@ -8,7 +8,9 @@ Only a "repeat" may be offered for cutting by the code. A needless question is c
 meaning, so prepositions, pronouns and endings count and only hesitations do not. A phrase may go
 on after the repeated words unless the addition turns it around ("I agree", "I agree but not
 now"); that is known only for the languages of TURNS, in any other nothing but word for word is a
-repeat. Numbers are compared as numbers: "восемь" is "8".
+repeat. A finished sentence that goes on is another statement in any language ("Delivery is free."
+and "Delivery is free on Mondays."), a broken off one is a take.
+Numbers are compared as numbers: "восемь" is "8".
 """
 
 from __future__ import annotations
@@ -83,6 +85,8 @@ WORD = re.compile(
 )
 # Only a space parts thousands: "1.500" may be one and a half.
 THOUSANDS = re.compile(r"(?<![\d.,:])[1-9]\d{0,2}(?:[ \u00a0\u202f]\d{3})+(?![\d.,:]?\d)")
+FINISHED = re.compile(r"[.!?][\"'»”)]*$")
+BROKEN_OFF = re.compile(r"(\.\.|…)[\"'»”)]*$")
 STOPS = ".,!:;…—–−-"
 
 
@@ -145,7 +149,8 @@ def compare(earlier: str, later: str, lang: str | None = None) -> tuple[str, lis
     more = b[len(a) :]
     if len(a) > 1 and b[: len(a)] == a:
         turned = any(word in (turns or ()) or word.endswith("n't") for word in more)
-        if not more or (turns and not turned):
+        finished = FINISHED.search(earlier.strip()) and not BROKEN_OFF.search(earlier.strip())
+        if not more or (turns and not turned and not finished):
             return "repeat", []
     rest, shared = list(b), 0
     for word in a:

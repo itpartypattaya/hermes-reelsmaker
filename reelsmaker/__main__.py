@@ -1,6 +1,6 @@
 """What runs outside of the process of Hermes.
 
-    python -m reelsmaker work <project folder>                         the worker, see `jobs`
+    python -m reelsmaker work <project folder> <launch>                the worker, see `jobs`
     python -m reelsmaker take <project folder> <file> [agent|person]   copy a file in
     python -m reelsmaker look <project folder> <picture> [file frame...]     a picture
     python -m reelsmaker stills <project folder> [file frame picture...]     small ones
@@ -64,7 +64,7 @@ def main() -> None:
     if command == "work":
         from .jobs import work
 
-        work(place)
+        work(place, *rest)
         return
     try:
         said = {"answer": answer(command, place, rest)}

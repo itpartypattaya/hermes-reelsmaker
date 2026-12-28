@@ -16,13 +16,6 @@ import time
 from pathlib import Path
 
 FPS = 30
-BRAND = {
-    "primary": "#16181D",
-    "accent": "#FFFFFF",
-    "light": "#FFFFFF",
-    "textOnPrimary": "#FFFFFF",
-    "textOnAccent": "#16181D",
-}
 
 
 def make(view, tempo: float = 0.4):
@@ -59,7 +52,7 @@ def make(view, tempo: float = 0.4):
                 except PermissionError:
                     time.sleep(0.01)
 
-        def start(self, project, kind):
+        def start(self, project, kind, rev=None):
             if kind != "setup":
                 self.python()
             state = self.status(project)
@@ -134,18 +127,8 @@ def make(view, tempo: float = 0.4):
             part.replace(out)
 
         def stage(self, project, reel):
-            words = [
-                {
-                    "text": word["text"],
-                    "start": word["start"] / FPS,
-                    "end": word["end"] / FPS,
-                    "seg": number,
-                }
-                for number, clip in enumerate(view._clips(project, reel, self))
-                for word in clip["words"]
-                if word["text"]
-            ]
-            out = {"font": "Inter", "brand": BRAND, "captions": {"words": words}}
+            """The real description and the titles that the renderer does not draw yet."""
+            out = super().stage(project, reel)
             for scene in view._over(reel, "scenes", reel.layout()):
                 name = {"hook": "hook", "cta": "end"}.get(scene["type"])
                 if name:

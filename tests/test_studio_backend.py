@@ -119,7 +119,7 @@ def test_doubtful_words_are_marked_until_the_person_has_fixed_them(screen, talk)
     folder = talk.project.folder / "analysis"
     folder.mkdir(exist_ok=True)
     (folder / "s1.json").write_text(
-        json.dumps({"unsure": [["w2", 0.3], ["w7", 0.5]]}), encoding="utf-8"
+        json.dumps({"sha256": "a" * 64, "unsure": [["w2", 0.3], ["w7", 0.5]]}), encoding="utf-8"
     )
     talk.edit({"op": "caption", "clip": "c1", "words": ["w2"], "text": "Сегодня"})
     words = look(screen, talk)["clips"][0]["words"]
@@ -231,7 +231,9 @@ def test_doubts_that_come_after_the_words_reach_the_open_screen(screen, talk):
     stamp = screen.get(path)["stamp"]
     folder = talk.project.folder / "analysis"
     folder.mkdir(exist_ok=True)
-    (folder / "s1.json").write_text(json.dumps({"unsure": [["w2", 0.3]]}), encoding="utf-8")
+    (folder / "s1.json").write_text(
+        json.dumps({"sha256": "a" * 64, "unsure": [["w2", 0.3]]}), encoding="utf-8"
+    )
     answer = screen.get(path, have=stamp)
     assert answer["reel"]["clips"][0]["words"][1]["doubt"] is True
 
@@ -539,10 +541,10 @@ def test_the_plugin_finds_the_python_with_the_libraries_as_the_tools_do(screen, 
     started = []
     real = sys.modules[type(engine).__module__]
     real.jobs.start = lambda *args, **more: started.append((args[1:], more))
-    engine.start(None, "draft")
+    engine.start(None, "draft", 7)
     engine.start(None, "setup")
     home = str(tmp_path)
     assert started == [
-        (("draft", "/opt/media/python"), {"wait": 0}),
+        (("draft", "/opt/media/python"), {"wait": 0, "rev": 7}),
         (("setup", sys.executable), {"wait": 0, "home": home}),
     ]

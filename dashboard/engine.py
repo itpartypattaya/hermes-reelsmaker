@@ -33,12 +33,13 @@ class Engine:
         """The last long work: kind, state, step, percent, ready, error, code; None before it."""
         return jobs.status(project)
 
-    def start(self, project: Project, kind: str) -> None:
+    def start(self, project: Project, kind: str, rev: int | None = None) -> None:
+        """`rev` is the version the person was looking at when they pressed the button."""
         if kind == "setup":  # it is what brings the libraries, so it runs without them
             home = str(self.services.data_dir)
             jobs.start(project, kind, sys.executable, wait=0, home=home)
         else:
-            jobs.start(project, kind, self.python(), wait=0)
+            jobs.start(project, kind, self.python(), wait=0, rev=rev)
 
     def stop(self, project: Project) -> None:
         jobs.stop(project)

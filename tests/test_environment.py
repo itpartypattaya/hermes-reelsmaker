@@ -1,6 +1,9 @@
 """The environment of our own: made once, only whole, and only after a yes."""
 
+import os
 import subprocess
+import sys
+import time
 
 import pytest
 
@@ -57,6 +60,32 @@ def test_new_requirements_make_a_new_one_and_remove_the_old(small):
     new = environment.install(small, quiet)
     assert new != old
     assert len(list(small.glob("env-*"))) == 1
+
+
+def test_folders_of_somebody_else_are_left_alone(small):
+    (small / "env-backup").mkdir()
+    (small / "env-backup" / "letter.txt").touch()
+    environment.install(small, quiet)
+    assert (small / "env-backup" / "letter.txt").exists()
+
+
+def test_a_stop_ends_a_long_download_at_once(tmp_path):
+    """The command would write its mark after three seconds."""
+    mark = tmp_path / "mark"
+    script = f"import time, pathlib; time.sleep(3); pathlib.Path({str(mark)!r}).touch()"
+    asked = []
+
+    def say():
+        asked.append(1)
+        if len(asked) > 1:
+            raise jobs.Stopped
+
+    began = time.monotonic()
+    with pytest.raises(jobs.Stopped):
+        environment.watched([sys.executable, "-c", script], say, 60, dict(os.environ))
+    assert time.monotonic() - began < 2.5
+    time.sleep(3)
+    assert not mark.exists()
 
 
 def test_a_failed_install_is_told_and_leaves_nothing_that_looks_ready(small):

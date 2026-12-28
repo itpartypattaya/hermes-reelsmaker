@@ -223,8 +223,8 @@ export function Studio({ ctx, net, news }) {
   else content = <Auto studio={studio} note={note} onPick={shot => { select(shot.id); mark(shot.start, `${nameOf(t, find(reel, shot.id))}: `) }} />
 
   const working = phase === 'transcribe' || phase === 'work'
-  const foot = !reel || phase === 'empty' || phase === 'setup' ? null
-    : working || phase === 'render' ? <button className="btn grow" disabled={offline || saving} onClick={() => act(() => net.stop(reel.id))}>{t(working ? 'stop' : 'cancel')}</button>
+  const foot = !reel || phase === 'empty' ? null
+    : working || phase === 'setup' || phase === 'render' ? <button className="btn grow" disabled={offline || saving} onClick={() => act(() => net.stop(reel.id))}>{t(phase === 'render' ? 'cancel' : 'stop')}</button>
       : !reel.clips.length ? null : <><button className="btn" data-act="undo" disabled={!editable || !reel.can_undo} onClick={() => edit({ op: 'undo' })}>{t(phase === 'final' ? 'undoEdit' : 'undo')}</button>
         {phase === 'final' ? <button className="btn pri" data-act="download" disabled={offline || Boolean(saved?.percent != null)} onClick={download}>{saved?.percent != null ? t('downloading', saved.percent) : t('download')}</button>
           : !reel.video ? <button className="btn pri" data-act="draft" disabled={!editable} onClick={() => make('draft')}>{t('makeDraft')}</button>
