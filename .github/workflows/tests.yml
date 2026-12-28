@@ -46,7 +46,7 @@ jobs:
         with:
           python-version: "3.14"
       - run: sudo apt-get update && sudo apt-get install -y ffmpeg
-      - run: python -m pip install pytest==9.1.1 faster-whisper==1.2.1 av==18.1.1 pillow pillow-heif psutil
+      - run: python -m pip install pytest==9.1.1 -r reelsmaker/requirements.txt
       - run: python -m pytest tests -rs
 
   lint:

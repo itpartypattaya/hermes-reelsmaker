@@ -184,3 +184,22 @@ def test_the_media_libraries_may_live_in_another_python(plugin, photo, tmp_path)
     with TestHost(plugin.plugin, services=FakeServices(settings=named)) as host:
         opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
         assert "did not start" in opened["refused_files"][0]
+
+
+def test_files_wait_for_the_libraries_and_nobody_sends_them_again(plugin, photo, monkeypatch):
+    from reel_plugin.reelsmaker import environment
+
+    with TestHost(plugin.plugin, services=FakeServices(session_id="chat")) as host:
+        monkeypatch.setattr(environment, "NEEDED", ("no_such_module",))
+        asked = {"new": True, "files": [photo], "instruction": "Фото первым"}
+        opened = host.call_tool("reelsmaker_open", asked)
+        assert opened["sources"] == []
+        assert "Ask the person" in opened["next"]
+        assert isinstance(host.call_tool("reelsmaker_make", {"what": "prepare"}), ToolError)
+        monkeypatch.undo()  # the setup is done, and it is another day
+        later = host.call_tool("reelsmaker_open", {})
+        assert later["instruction"] == "Фото первым"
+        assert "files=files_waiting" in later["next"]
+        taken = host.call_tool("reelsmaker_open", {"files": later["files_waiting"]})
+        assert [source["kind"] for source in taken["sources"]] == ["photo"]
+        assert "files_waiting" not in host.call_tool("reelsmaker_open", {})

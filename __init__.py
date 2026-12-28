@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import shlex
 import shutil
 import sys
@@ -12,7 +13,7 @@ from typing import Annotated, Literal
 from hermes_sdk import CliContext, Plugin, ToolCall, ToolError
 from pydantic import Field
 
-from .reelsmaker import cutting, jobs
+from .reelsmaker import cutting, environment, jobs
 from .reelsmaker.ops import edit
 from .reelsmaker.project import FPS, NotFound, Project, ProjectError, Reel, _write
 
@@ -33,8 +34,18 @@ def _root(ctx: ToolCall) -> Path:
 
 
 def _python(ctx: ToolCall | CliContext) -> str:
-    """The interpreter for media work: that of Hermes, or the one named in the settings."""
-    return str(ctx.services.settings.get("python") or sys.executable)
+    """The interpreter that has the media libraries; NoLibraries while there is none."""
+    named = str(ctx.services.settings.get("python") or "")
+    return environment.python_for_media(Path(ctx.services.data_dir), named)
+
+
+def _lacks(ctx: ToolCall) -> str:
+    """What to tell the person when the media libraries are not here yet, or ""."""
+    try:
+        _python(ctx)
+        return ""
+    except environment.NoLibraries as error:
+        return str(error)
 
 
 def _owner(ctx: ToolCall) -> str:
@@ -103,6 +114,14 @@ def reelsmaker_open(
         else:
             opened = _project(ctx, project)
         taken, refused = [], []
+        waiting = opened.folder / "jobs" / "waiting.json"
+        if files and _lacks(ctx):
+            # Kept, so that nobody has to send them again after the setup.
+            waiting.parent.mkdir(exist_ok=True)
+            _write(waiting, {"files": files})
+            files = []
+        elif files:
+            waiting.unlink(missing_ok=True)
         for name in files or []:
             why = ctx.services.policy.check_read(name)
             try:
@@ -149,7 +168,8 @@ def _overview(ctx: ToolCall, project: Project) -> dict:
     reel = project.load()
     state = jobs.status(project)
     if state and state["state"] == "cut_off":
-        state = jobs.go_on(project, _python(ctx))
+        python = sys.executable if state["kind"] == "setup" else _python(ctx)
+        state = jobs.go_on(project, python)
     sources = []
     for number, source in enumerate(reel.data["sources"], 1):
         known = jobs.analysis(project, source["id"])
@@ -171,6 +191,12 @@ def _overview(ctx: ToolCall, project: Project) -> dict:
         "other_projects": others,
     }
     out["next"] = _next(project, reel, state)
+    waiting = project.folder / "jobs" / "waiting.json"
+    if waiting.exists():
+        out["files_waiting"] = json.loads(waiting.read_text(encoding="utf-8"))["files"]
+        if state is None or state["state"] not in jobs.BUSY:
+            take = "Call reelsmaker_open with files=files_waiting."
+            out["next"] = _lacks(ctx) or take
     return out
 
 
@@ -418,8 +444,11 @@ def reelsmaker_look(
 def reelsmaker_make(
     ctx: ToolCall,
     what: Annotated[
-        Literal["prepare", "draft", "final", "stop"],
-        Field(description="prepare: speech to words. draft: quick video. final: full quality."),
+        Literal["setup", "prepare", "draft", "final", "stop"],
+        Field(
+            description="setup: install the media libraries, once, only after the person's yes. "
+            "prepare: speech to words. draft: quick video. final: full quality."
+        ),
     ],
     project: PROJECT = "",
     lang: Annotated[str, Field(description="Language of the speech, like ru. Empty: detect.")] = "",
@@ -436,14 +465,16 @@ def reelsmaker_make(
         if what == "stop":
             return {"project": opened.id, "work": _state(ctx, opened, jobs.stop(opened))}
         options: dict = {}
+        python = sys.executable
+        if what == "setup":
+            options = {"home": str(ctx.services.data_dir)}
+        else:
+            python = _python(ctx)
         if what == "prepare":
             options = {"download": download, "lang": lang or None, "model": model or None}
-        state = jobs.start(opened, what, _python(ctx), **options)
-        return {
-            "project": opened.id,
-            "work": _state(ctx, opened, state),
-            "next": _next(opened, opened.load(), state),
-        }
+        jobs.start(opened, what, python, **options)
+        answer = _overview(ctx, opened)
+        return {name: answer[name] for name in ("project", "work", "next")}
     except ProjectError as error:
         return _refused(error)
 
@@ -474,5 +505,9 @@ def _watch(ctx: ToolCall, project: Project) -> dict:
 
 @plugin.cli_command("reelsmaker", "Reels: what this machine has and what is missing")
 def reelsmaker(ctx: CliContext, options: dict) -> str:
-    rows = jobs.helper(_python(ctx), "doctor", ctx.services.data_dir)
+    try:
+        rows = jobs.helper(_python(ctx), "doctor", ctx.services.data_dir)
+    except environment.NoLibraries:
+        size = environment.MEGABYTES
+        rows = [(False, f"The media libraries, {size} MB, are offered in the chat with a reel")]
     return "\n".join(f"{'ok     ' if fine else 'MISSING'}  {text}" for fine, text in rows)

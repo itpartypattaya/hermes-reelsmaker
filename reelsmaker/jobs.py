@@ -26,7 +26,7 @@ from .ops import edit
 from .project import Conflict, Project, ProjectError, Reel, _patiently, _try_lock, _unlock, _write
 from .schema import montage
 
-KINDS = ("prepare", "draft", "final")
+KINDS = ("setup", "prepare", "draft", "final")
 BUSY = ("start", "wait", "run")
 TRIES = 3  # starts of one work that keeps dying; after that the person has to know
 SLOW_START = 20  # s a worker may take to appear on a loaded machine
@@ -123,7 +123,7 @@ def start(
             return {**(now or {}), "already": True}
         reel = project.load()
         rev = reel.rev
-        if kind != "prepare":
+        if kind in ("draft", "final"):
             ready = result_path(project, kind, reel)
             if ready.exists() and result_path(project, "base", reel).exists():
                 done = {"state": "done", "percent": 100, "file": str(ready)}
@@ -251,7 +251,7 @@ def work(folder: Path) -> None:
                 with hold(folder.parent / "heavy.lock", wait=1) as free:
                     if free:
                         reporter(state="run", percent=0)
-                        make = _prepare if state["kind"] == "prepare" else _render
+                        make = {"setup": _setup, "prepare": _prepare}.get(state["kind"], _render)
                         done = make(project, state, reporter)
                         break
                 reporter(state="wait")
@@ -289,6 +289,16 @@ class _Reporter:
     def _write(self) -> None:
         _write(_file(self.project, "state.json"), {**self.state, "at": time.time()})
         self.written = time.monotonic()
+
+
+def _setup(project: Project, state: dict, say: _Reporter) -> dict:
+    """The media libraries and a speech model, after the person's yes. Knows only what Python
+    itself has: the libraries are what it is here to bring."""
+    from . import environment
+
+    python = environment.install(Path(state["options"]["home"]), say)
+    say(step="downloading the speech model", percent=30)
+    return {"model": helper(python, "model", project.folder, limit=3 * 3600)}
 
 
 def _render(project: Project, state: dict, say: _Reporter) -> dict:

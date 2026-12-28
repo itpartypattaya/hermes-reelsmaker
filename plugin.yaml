@@ -10,8 +10,10 @@ provides_tools:
   - reelsmaker_make
   - reelsmaker_open
   - reelsmaker_read
+# The media libraries live in an environment of their own, see reelsmaker/environment.py.
+python_runtime: external
 config_schema:
   python:
     type: str
     default: ""
-    description: Python with the media libraries, when they are not in the environment of Hermes
+    description: Python that has the media libraries, instead of the environment the plugin makes
