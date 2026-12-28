@@ -1,0 +1,260 @@
+"""Files of the person: what they are, and how they get into a project.
+
+The person's own files are only read. A video is copied as it is and never re-encoded: the renderer
+puts any frame rate on the grid by itself. A photo becomes an upright sRGB PNG once, here, so that
+nothing after this has to know about EXIF, HEIC or colour profiles.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import io
+import os
+import shutil
+from pathlib import Path
+from typing import Any, NamedTuple
+
+from .ops import edit
+from .project import FPS, Project, ProjectError
+
+# Containers a phone, a camera or a screen recorder makes. A playlist is not among them: it could
+# lead the reader to other files and addresses.
+CONTAINERS = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts"
+LOCAL = {"protocol_whitelist": "file,pipe", "format_whitelist": CONTAINERS}
+VIDEOS = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".3gp", ".ts", ".mts", ".m2ts"}
+PHOTOS = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp"}
+PHOTO_BOX = (2160, 3840)  # twice the reel: enough for any zoom
+SPARE = 1 << 30  # bytes that must stay free on the disk
+HDR = {18: "arib-std-b67", 16: "smpte2084"}  # transfer curves by their number in the file
+
+
+class BadFile(ProjectError):
+    """The file cannot be used; the text says why."""
+
+    code = "bad_file"
+
+
+class Video(NamedTuple):
+    frames: int  # of the grid, 30 a second
+    width: int  # as shown, the rotation of the phone applied
+    height: int
+    sound: bool
+    curve: str  # transfer curve of an HDR video, "" for an ordinary one
+    matrix: str  # the colour matrix to assume when the file does not name one, "" when it does
+
+
+def probe(path: Path) -> Video:
+    import av
+
+    try:
+        with av.open(str(path), options=LOCAL) as file:
+            stream = _picture_of(file, path)
+            origin = (file.start_time or 0) / av.time_base
+            if stream.duration:
+                end = float(((stream.start_time or 0) + stream.duration) * stream.time_base)
+            else:  # MKV and WebM: some count their length from zero, some from the first picture
+                ends = [
+                    (packet.pts + (packet.duration or 0)) * packet.time_base
+                    for packet in file.demux(stream)
+                    if packet.pts is not None
+                ]
+                end = float(max(ends, default=0))
+                if end < (file.duration or 0) / av.time_base - 1.2:
+                    raise BadFile(f"{path.name} cannot be read to its end: a part is missing.")
+                file.seek(0)
+            seconds = end - origin
+            codec = stream.codec_context
+            width, height = codec.width, codec.height
+            matrix = ""
+            if codec.colorspace == 2:  # not named: players take BT.709 for HD and BT.601 below it
+                matrix = "smpte170m" if min(width, height) < 600 else "bt709"
+            picture = next(file.decode(stream))
+            if picture.rotation % 180:
+                width, height = height, width
+            # A copy that broke off opens well and ends early: go on until a picture near the end.
+            if seconds > 2:
+                file.seek(int((end - 1) * av.time_base))
+                next(shown for shown in file.decode(stream) if shown.time >= end - 1.2)
+            return Video(
+                int(seconds * FPS + 1e-6),
+                width,
+                height,
+                bool(file.streams.audio),
+                HDR.get(codec.color_trc, ""),
+                matrix,
+            )
+    except (av.FFmpegError, StopIteration) as error:
+        reason = str(error) or "there are no pictures where they should be"
+        raise BadFile(f"{path.name} cannot be read to its end: {reason}.") from error
+
+
+def _picture_of(file: Any, path: Path) -> Any:
+    """The video track, not the cover picture that some files carry beside it."""
+    stream = next((s for s in file.streams.video if not s.disposition & 0x400), None)
+    if stream is None:
+        raise BadFile(f"{path.name} has no picture in it.")
+    return stream
+
+
+def take(project: Project, path: Path, by: str = "agent") -> dict:
+    """Copy a file into the project and add it as a source. The same file twice is one source."""
+    path = Path(path)
+    kind = "video" if path.suffix.lower() in VIDEOS else "photo"
+    if kind == "photo" and path.suffix.lower() not in PHOTOS:
+        raise BadFile(
+            f"{path.name}: only videos and photos can be taken, not {path.suffix or path}"
+        )
+    if not path.is_file():
+        raise BadFile(f"There is no file {path}.")
+    folder = project.folder / "sources"
+    folder.mkdir(exist_ok=True)
+    size = path.stat().st_size
+    if not size:
+        raise BadFile(f"{path.name} is empty.")
+    if shutil.disk_usage(folder).free < size + SPARE:
+        raise BadFile(
+            f"There is no room for {path.name}: {size >> 20} MB, and 1 GB must stay free."
+        )
+    draft = folder / f".{os.getpid()}.part"
+    try:
+        if kind == "video":
+            digest = _copy(path, draft)
+            name = f"{digest[:12]}{path.suffix.lower()}"
+            frames = {"frames": probe_as(draft, path.name).frames}
+            if not frames["frames"]:
+                raise BadFile(f"{path.name} is shorter than one frame.")
+        else:
+            content = upright(path)
+            digest = hashlib.sha256(content).hexdigest()
+            name, frames = f"{digest[:12]}.png", {}
+            draft.write_bytes(content)
+        for source in project.load().data["sources"]:
+            if source["sha256"] == digest:
+                return {**source, "new": False}
+        os.replace(draft, folder / name)
+    finally:
+        draft.unlink(missing_ok=True)
+    added = {"op": "add_source", "file": f"sources/{name}", "sha256": digest, "kind": kind}
+    answer = edit(project, project.load().rev, by, [{**added, **frames}])
+    source_id = answer["changes"][0]["source"]
+    return {**project.load().sources[source_id], "new": True}
+
+
+def probe_as(path: Path, name: str) -> Video:
+    try:
+        return probe(path)
+    except BadFile as error:
+        raise BadFile(str(error).replace(path.name, name)) from error
+
+
+def _copy(source: Path, target: Path) -> str:
+    digest = hashlib.sha256()
+    with open(source, "rb") as read, open(target, "wb") as write:
+        while block := read.read(1 << 20):
+            digest.update(block)
+            write.write(block)
+    return digest.hexdigest()
+
+
+def upright(path: Path) -> bytes:
+    """A photo as PNG: turned the right way, in sRGB, opaque, no larger than needed."""
+    from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
+
+    try:
+        from pillow_heif import register_heif_opener
+
+        register_heif_opener()
+    except ImportError:  # Hermes has it; without it only HEIC photos are refused, below
+        pass
+    try:
+        with Image.open(path) as opened:
+            profile = opened.info.get("icc_profile")
+            image = ImageOps.exif_transpose(opened)
+            image.load()
+    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as error:
+        raise BadFile(f"{path.name} cannot be opened as a photo: {error}.") from error
+    if image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info:
+        image = image.convert("RGBA")
+        paper = Image.new("RGBA", image.size, "white")
+        image = Image.alpha_composite(paper, image)
+    if profile and image.mode in ("RGB", "RGBA", "L", "CMYK"):
+        if image.mode == "RGBA":
+            image = image.convert("RGB")
+        try:
+            own = ImageCms.ImageCmsProfile(io.BytesIO(profile))
+            srgb = ImageCms.createProfile("sRGB")
+            image = ImageCms.profileToProfile(image, own, srgb, outputMode="RGB")
+        except ImageCms.PyCMSError:
+            pass  # a damaged profile: the numbers as they are look closer than nothing at all
+    image = image.convert("RGB")
+    image.thumbnail(PHOTO_BOX if image.height >= image.width else PHOTO_BOX[::-1])
+    out = io.BytesIO()
+    image.save(out, "PNG", compress_level=3)
+    return out.getvalue()
+
+
+def still(path: Path, frame: int = 0):
+    """The picture of a source at a frame of the grid, as a Pillow image."""
+    import av
+    from PIL import Image
+
+    if path.suffix == ".png":
+        return Image.open(path).convert("RGB")
+    with av.open(str(path), options=LOCAL) as file:
+        stream = _picture_of(file, path)
+        origin = (file.start_time or 0) / av.time_base
+        moment = origin + frame / FPS
+        file.seek(int(moment * av.time_base))
+        shown = None
+        for picture in file.decode(stream):
+            if shown is None or picture.time <= moment + 0.5 / FPS:
+                shown = picture
+            if picture.time >= moment:
+                break
+        if shown is None or shown.time < moment - 2:
+            raise BadFile(f"{path.name} is shorter than {frame / FPS:.1f} s.")
+        return shown.to_image().rotate(shown.rotation, expand=True)
+
+
+def sheet(project: Project, sources: list[dict], tile: int = 270) -> bytes:
+    """A numbered sheet of the materials, for the person to say "the third one"."""
+    from PIL import Image, ImageDraw, ImageFont, ImageOps
+
+    columns = min(5, len(sources))
+    rows = -(-len(sources) // columns)
+    high = tile * 16 // 9
+    page = Image.new("RGB", (columns * (tile + 12) + 12, rows * (high + 12) + 12), "#202124")
+    draw = ImageDraw.Draw(page)
+    font = ImageFont.load_default(size=40)
+    for i, source in enumerate(sources):
+        picture = still(project.folder / source["file"], source.get("frames", 0) // 4)
+        x, y = 12 + i % columns * (tile + 12), 12 + i // columns * (high + 12)
+        page.paste(ImageOps.pad(picture, (tile, high), color="#000000"), (x, y))
+        label = str(i + 1)
+        if "frames" in source:
+            seconds = round(source["frames"] / FPS)
+            label += f"  {seconds // 60}:{seconds % 60:02d}"
+        box = draw.textbbox((x + 14, y + 10), label, font=font)
+        draw.rectangle((box[0] - 10, box[1] - 8, box[2] + 10, box[3] + 8), fill="#000000")
+        draw.text((x + 14, y + 10), label, font=font, fill="#ffffff")
+    out = io.BytesIO()
+    page.save(out, "JPEG", quality=85)
+    return out.getvalue()
+
+
+def strip(path: Path, frames: list[int], high: int = 960) -> bytes:
+    """Pictures of one file side by side."""
+    from PIL import Image
+
+    pictures = [still(path, frame) for frame in frames]
+    pictures = [
+        picture.resize((picture.width * high // picture.height, high)) for picture in pictures
+    ]
+    page = Image.new("RGB", (sum(p.width for p in pictures) + 12 * (len(pictures) - 1), high))
+    x = 0
+    for picture in pictures:
+        page.paste(picture, (x, 0))
+        x += picture.width + 12
+    out = io.BytesIO()
+    page.save(out, "JPEG", quality=88)
+    return out.getvalue()

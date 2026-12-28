@@ -1,0 +1,162 @@
+"""Files of the person coming into a project."""
+
+import hashlib
+import io
+
+import pytest
+from films import ffmpeg, film, needs_ffmpeg
+
+pytest.importorskip("av", reason="files are read with PyAV")
+Image = pytest.importorskip("PIL.Image", reason="photos are read with Pillow")
+
+from reelsmaker import media  # noqa: E402
+
+pytestmark = needs_ffmpeg
+
+
+@pytest.fixture(scope="session")
+def films(tmp_path_factory):
+    folder = tmp_path_factory.mktemp("films")
+    film(folder / "Видео 1.mp4", 2)
+    film(folder / "sixty.mp4", 2, rate=60)
+    ffmpeg("-display_rotation", -90, "-i", folder / "sixty.mp4", "-c", "copy", folder / "turn.mov")
+    return folder
+
+
+def test_a_video_is_copied_byte_for_byte_and_the_original_is_left_alone(empty, films):
+    original = films / "Видео 1.mp4"
+    before = original.read_bytes()
+    source = media.take(empty.project, original)
+    assert original.read_bytes() == before
+    assert (empty.project.folder / source["file"]).read_bytes() == before
+    assert source["sha256"] == hashlib.sha256(before).hexdigest()
+    assert source["frames"] == 60
+
+
+def test_the_same_file_sent_twice_is_one_source(empty, films):
+    first = media.take(empty.project, films / "Видео 1.mp4")
+    again = media.take(empty.project, films / "Видео 1.mp4")
+    assert (first["new"], again["new"]) == (True, False)
+    assert first["id"] == again["id"]
+    assert len(empty.reel.data["sources"]) == 1
+
+
+def test_a_phone_at_60_frames_a_second_is_counted_on_the_grid(empty, films):
+    assert media.take(empty.project, films / "sixty.mp4")["frames"] == 60
+
+
+def test_a_turned_phone_video_is_seen_as_it_is_shown(films):
+    video = media.probe(films / "turn.mov")
+    assert (video.width, video.height) == (1920, 1080)
+    assert media.still(films / "turn.mov", 10).size == (1920, 1080)
+
+
+def test_a_still_is_turned_the_same_way_as_ffmpeg_turns_the_video(films, tmp_path):
+    ffmpeg("-i", films / "turn.mov", "-frames:v", 1, tmp_path / "shown.png")
+    ours = media.still(films / "turn.mov", 0).convert("L").resize((96, 54))
+    theirs = Image.open(tmp_path / "shown.png").convert("L").resize((96, 54))
+    apart = [abs(a - b) for a, b in zip(ours.tobytes(), theirs.tobytes(), strict=True)]
+    assert max(apart) < 40
+
+
+def test_a_copy_that_broke_off_is_refused_and_leaves_nothing(empty, films, tmp_path):
+    """Half of an upload: the index stands at the front, so the file opens and looks whole."""
+    whole = tmp_path / "whole.mp4"
+    ffmpeg(
+        *("-stream_loop", 4, "-i", films / "Видео 1.mp4", "-c", "copy"),
+        *("-movflags", "+faststart", whole),
+    )
+    half = tmp_path / "half.mp4"
+    half.write_bytes(whole.read_bytes()[: whole.stat().st_size // 2])
+    with pytest.raises(media.BadFile, match="half.mp4"):
+        media.take(empty.project, half)
+    assert empty.reel.data["sources"] == []
+    assert list((empty.project.folder / "sources").iterdir()) == []
+
+
+def test_a_broken_off_copy_with_one_key_picture_at_the_front_is_refused(empty, tmp_path):
+    """The seek for the last second lands on the only key picture, which is whole."""
+    whole = film(tmp_path / "whole.mp4", 6, more=("-g", 600, "-movflags", "+faststart"))
+    half = tmp_path / "half.mp4"
+    half.write_bytes(whole.read_bytes()[: whole.stat().st_size // 2])
+    with pytest.raises(media.BadFile, match="half.mp4"):
+        media.take(empty.project, half)
+
+
+def test_half_of_a_screen_recording_is_refused(empty, tmp_path):
+    """MKV keeps its length at the front and nothing else tells that the end is missing."""
+    whole = tmp_path / "whole.mkv"
+    ffmpeg("-i", film(tmp_path / "a.mp4", 6), "-c", "copy", whole)
+    half = tmp_path / "half.mkv"
+    half.write_bytes(whole.read_bytes()[: whole.stat().st_size // 2])
+    with pytest.raises(media.BadFile, match="half.mkv"):
+        media.take(empty.project, half)
+    assert media.take(empty.project, whole)["frames"] == pytest.approx(180, abs=2)
+
+
+def test_a_list_of_files_in_the_clothes_of_a_video_is_refused(films, tmp_path):
+    """It would lead the reader to any other file of this machine."""
+    (tmp_path / "secret.mp4").write_bytes((films / "Видео 1.mp4").read_bytes())
+    listing = tmp_path / "video.mp4"
+    listing.write_text("ffconcat version 1.0\nfile secret.mp4\n", encoding="utf-8")
+    with pytest.raises(media.BadFile, match="video.mp4"):
+        media.probe(listing)
+
+
+def test_a_moment_after_the_end_is_said_in_words(films):
+    with pytest.raises(media.BadFile, match="shorter"):
+        media.still(films / "Видео 1.mp4", 9000)
+
+
+@pytest.mark.parametrize("name", ["empty.mp4", "text.mp4", "list.m3u8", "letter.pdf"])
+def test_what_is_not_a_video_is_refused_in_words(empty, tmp_path, name):
+    file = tmp_path / name
+    content = {"empty.mp4": b"", "text.mp4": b"#EXTM3U\nhttp://127.0.0.1/a.ts\n"}
+    file.write_bytes(content.get(name, b"something else"))
+    with pytest.raises(media.BadFile, match=name):
+        media.take(empty.project, file)
+
+
+def photo(tmp_path, name: str, image, **options):
+    image.save(tmp_path / name, **options)
+    return tmp_path / name
+
+
+def test_a_photo_taken_sideways_stands_upright(empty, tmp_path):
+    image = Image.new("RGB", (300, 400), "#305090")
+    image.paste("#D03030", (0, 0, 300, 60))  # red at the top
+    exif = Image.Exif()
+    exif[0x0112] = 6
+    lying = photo(tmp_path, "p.jpg", image.rotate(90, expand=True), exif=exif, quality=95)
+    source = media.take(empty.project, lying)
+    kept = Image.open(empty.project.folder / source["file"])
+    assert kept.size == (300, 400)
+    red, green, _ = kept.getpixel((150, 20))
+    assert red > 180
+    assert green < 90
+
+
+def test_a_transparent_logo_gets_a_white_ground_not_a_black_one(tmp_path):
+    image = Image.new("RGBA", (50, 50), (0, 0, 0, 0))
+    png = media.upright(photo(tmp_path, "logo.png", image))
+    assert Image.open(io.BytesIO(png)).getpixel((25, 25)) == (255, 255, 255)
+
+
+def test_a_huge_photo_is_brought_down_to_what_the_reel_can_show(tmp_path):
+    image = Image.new("RGB", (6000, 8000), "gray")
+    png = media.upright(photo(tmp_path, "big.jpg", image))
+    assert Image.open(io.BytesIO(png)).size == (2160, 2880)
+
+
+def test_the_sheet_shows_every_material(empty, films, tmp_path):
+    media.take(empty.project, films / "Видео 1.mp4")
+    media.take(empty.project, photo(tmp_path, "p.png", Image.new("RGB", (300, 200), "#20C040")))
+    page = Image.open(io.BytesIO(media.sheet(empty.project, empty.reel.data["sources"])))
+    assert page.width > page.height / 2
+    green = page.getpixel((page.width - 12 - 135, page.height // 2))
+    assert green[1] > 150 > green[0]
+
+
+def test_a_file_from_the_studio_is_brought_by_the_person(empty, films):
+    media.take(empty.project, films / "Видео 1.mp4", "person")
+    assert empty.project.entry(empty.reel.rev)["by"] == "person"
