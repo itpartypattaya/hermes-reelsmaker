@@ -1027,20 +1027,21 @@ function useScale(box, layer) {
 }
 function useStill(net, reel, place, late = 0) {
   const key = place ? `${place.src}/${place.frame}` : "";
-  const [found, setFound] = useState({ reel: "", url: "" });
+  const [found, setFound] = useState({ reel: "", key: "", url: "" });
   useEffect(() => {
     if (!key)
       return;
     let live = true;
     const [source, frame] = key.split("/");
-    const show = (url) => live && setFound({ reel, url });
+    const show = (url) => live && setFound({ reel, key, url });
     const timer = setTimeout(() => net.still(reel, source, +frame).then(show, () => show("")), late);
     return () => {
       live = false;
       clearTimeout(timer);
     };
   }, [net, reel, key]);
-  return key && found.reel === reel ? found.url : "";
+  const near = late > 0 && found.key.split("/")[0] === place?.src;
+  return key && found.reel === reel && (found.key === key || near) ? found.url : "";
 }
 function Picture({ net, reel, place, drawing, children, className = "" }) {
   const url = useStill(net, reel, place), box = useRef(null), layer = useRef(null);
@@ -2034,9 +2035,9 @@ function Thumb({ studio, source }) {
     })
   });
 }
-function Upload({ t, lang, each, control }) {
+function Upload({ t, lang, each, control, install }) {
   const total = megabytes(each.size, lang), bad = each.state === "broken" || each.state === "failed";
-  const text = each.state === "failed" ? each.why : each.state === "broken" ? t("broken") : each.state === "paused" ? t("paused") : each.state === "libraries" ? t("libraries") : each.state === "read" ? t("reading") : each.state === "check" ? t("checking") : each.state === "done" ? each.why : t("uploading", megabytes(each.have, lang), total, each.left == null ? "" : t("minutes", each.left));
+  const text = each.state === "failed" ? each.why : each.state === "broken" ? t("broken") : each.state === "paused" ? t("paused") : each.state === "libraries" ? t(install ? "refused.no_libraries" : "libraries") : each.state === "read" ? t("reading") : each.state === "check" ? t("checking") : each.state === "done" ? each.why : t("uploading", megabytes(each.have, lang), total, each.left == null ? "" : t("minutes", each.left));
   const percent = Math.round(100 * each.have / each.size);
   return /* @__PURE__ */ jsxs4("li", {
     className: bad ? "bad" : "",
@@ -2070,6 +2071,12 @@ function Upload({ t, lang, each, control }) {
       /* @__PURE__ */ jsxs4("div", {
         className: "acts",
         children: [
+          each.state === "libraries" && install && /* @__PURE__ */ jsx4("button", {
+            className: "btn sm",
+            "data-act": "install",
+            onClick: install,
+            children: t("install")
+          }),
           each.state === "paused" ? /* @__PURE__ */ jsx4("button", {
             className: "btn sm",
             onClick: () => control(each, "go"),
@@ -2089,7 +2096,7 @@ function Upload({ t, lang, each, control }) {
     ]
   });
 }
-function FilesTab({ studio, uploads, control, onFiles }) {
+function FilesTab({ studio, uploads, control, onFiles, install }) {
   const { t, reel, lang } = studio;
   return /* @__PURE__ */ jsxs4("div", {
     className: "wrap",
@@ -2109,7 +2116,8 @@ function FilesTab({ studio, uploads, control, onFiles }) {
             t,
             lang,
             each,
-            control
+            control,
+            install: studio.phase === "setup" ? null : install
           }, each.key)),
           reel.sources.map((source) => /* @__PURE__ */ jsxs4("li", {
             children: [
@@ -2891,6 +2899,7 @@ class Refused extends Error {
   }
 }
 var wait = (ms) => new Promise((done) => setTimeout(done, ms));
+var forGood = (error) => /\b4(?!08|29)\d\d\b/.test(String(error?.message));
 var notThere = (error) => !(error instanceof Refused) && /\b(404|409)\b/.test(String(error?.message));
 var bytesOf = (base64) => Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
 var base64Of = (bytes) => {
@@ -2987,11 +2996,14 @@ function connect(ctx) {
       return new Blob(parts, { type: "video/mp4" });
     },
     async upload(reel, file, control, say) {
+      const read = (at) => file.slice(at, at + CHUNK).arrayBuffer().catch(() => {
+        throw new Refused({ code: "unreadable", text: "" });
+      });
       const digest = async (bytes) => new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), hashes = [];
       for (let at = 0;at < file.size; at += CHUNK) {
         if (control.state === "leave" || control.state === "drop")
           return null;
-        hashes.push(await digest(await file.slice(at, at + CHUNK).arrayBuffer()));
+        hashes.push(await digest(await read(at)));
         if (at % (CHUNK * 32) === 0)
           say({ state: "read", read: at });
       }
@@ -3021,7 +3033,7 @@ function connect(ctx) {
             await begin();
           if (have < file.size) {
             say({ state: fails ? "broken" : "go", have, left: speed() > 0 ? (file.size - have) / speed() / 60000 : null });
-            const piece = new Uint8Array(await file.slice(have, have + CHUNK).arrayBuffer());
+            const piece = new Uint8Array(await read(have));
             have = (await post(`/reel/${reel}/upload/${upload}`, { at: have, data: base64Of(piece) }, 120000)).have;
           } else {
             say({ state: "check", have });
@@ -3032,13 +3044,23 @@ function connect(ctx) {
           }
           fails = 0;
         } catch (error) {
-          if (error instanceof Refused && error.code !== "no_libraries")
-            throw error;
-          if (error instanceof Refused) {
+          const code = error instanceof Refused ? error.code : "";
+          if (code === "no_libraries") {
             say({ state: "libraries", have: 0 });
             await wait(3000);
             continue;
           }
+          if (code === "taking") {
+            say({ state: "check", have: file.size });
+            await wait(2000);
+            continue;
+          }
+          if (code === "gone" && upload) {
+            upload = "";
+            continue;
+          }
+          if (code || forGood(error))
+            throw error;
           fails++;
           say({ state: "broken", have });
           for (let i = Math.min(50, 4 * fails);i > 0 && control.state === "go"; i--)
@@ -3056,7 +3078,7 @@ var ID = "hermes-reelsmaker";
 var BUSY = ["setup", "transcribe", "work", "render"];
 var QUICK = 1000;
 var SLOW = 5000;
-var asked = { reel: "", heard: new Set, told: false };
+var asked = { reel: "", heard: new Set };
 function show(reel) {
   asked.reel = reel;
   for (const listener of asked.heard)
@@ -3084,20 +3106,30 @@ function Studio({ ctx, net, news }) {
     asked.heard.add(setId);
     return () => asked.heard.delete(setId);
   }, []);
+  useEffect3(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
   useEffect3(() => () => {
     for (const control of controls.current.values())
       control.state = "leave";
     for (const stop of leaving.current)
       stop();
   }, []);
-  const here = useRef4(id), asking = useRef4(0);
+  const here = useRef4(id), asking = useRef4(0), latest = useRef4({}), mounted = useRef4(true);
   here.current = id;
   const take = useCallback2((answer, ticket) => {
     if (answer.reel && (answer.reel.id !== here.current || ticket && ticket !== asking.current))
       return;
+    if (answer.reel && answer.reel.id === latest.current.id && answer.reel.rev < latest.current.rev)
+      return;
     stamp.current = answer.stamp ?? "";
-    if (answer.reel)
+    if (answer.reel) {
+      latest.current = answer.reel;
       setReel(answer.reel);
+    }
   }, []);
   const every = BUSY.includes(phase) || agentBusy ? QUICK : SLOW;
   useEffect3(() => {
@@ -3219,7 +3251,7 @@ function Studio({ ctx, net, news }) {
     if (reel && selected && !find(reel, selected))
       select(null);
   }, [reel]);
-  const refused = (error) => say(t(`refused.${{ no_libraries: 1, conflict: 1, working: 1, busy: 1, no_space: 1, bad_file: 1, gone: 1, refused: 1 }[error.code] ? error.code : "other"}`, error.rev), "bad", error.code === "no_libraries" ? { label: t("install"), run: () => make("setup") } : null);
+  const refused = (error) => say(t(`refused.${{ no_libraries: 1, conflict: 1, working: 1, busy: 1, no_space: 1, bad_file: 1, gone: 1, refused: 1 }[error.code] ? error.code : "other"}`, error.rev), "bad", error.code === "no_libraries" ? { label: t("install"), run: install } : null);
   const act = async (job) => {
     setSaving(true);
     setMessage(null);
@@ -3253,7 +3285,11 @@ function Studio({ ctx, net, news }) {
       say(notes);
     return true;
   };
-  const make = async (what) => act(async () => net.make(id, what, (reel ?? (await net.look(id)).reel).rev));
+  const make = (what) => act(() => net.make(reel.id, what, reel.rev));
+  const install = () => act(async () => {
+    const to = here.current;
+    return net.make(to, "setup", (await net.look(to)).reel.rev);
+  });
   const mark = async (frame, text, tell) => {
     const next = `${clock(frame)} ${text}`, draft = await host.composer?.getDraft(null);
     const done = draft && marked.current && draft.startsWith(marked.current) ? await host.composer.setDraft(null, next + draft.slice(marked.current.length)) : await host.composer?.insertText(null, next, { mode: "prefix" });
@@ -3292,7 +3328,6 @@ function Studio({ ctx, net, news }) {
       setUploads((all) => all.filter((other) => other.key !== each.key));
   };
   const onFiles = async (files) => {
-    asked.told = false;
     if (files.some((file) => !file.size))
       say(t("refused.bad_file"), "bad");
     files = files.filter((file) => file.size);
@@ -3302,6 +3337,8 @@ function Studio({ ctx, net, news }) {
     try {
       if (!into) {
         into = await net.create();
+        if (!mounted.current)
+          return;
         setId(into);
       }
     } catch (error) {
@@ -3317,21 +3354,14 @@ function Studio({ ctx, net, news }) {
       if (row.control.state === "leave")
         return;
       try {
-        const answer = await net.upload(into, row.file, row.control, (facts) => {
-          if (facts.state === "libraries" && !asked.told) {
-            asked.told = true;
-            refused({ code: "no_libraries" });
-          }
-          change(row.key, facts);
-        });
+        const answer = await net.upload(into, row.file, row.control, (facts) => change(row.key, facts));
         if (answer) {
-          asking.current++;
-          take(answer);
+          look.current();
           const number = answer.reel.sources.find((source) => source.id === answer.source).number;
           change(row.key, { state: "done", have: row.size, why: t(answer.new ? "taken" : "known", number) });
         }
       } catch (error) {
-        change(row.key, { state: "failed", why: t(`refused.${["no_space", "bad_file"].includes(error.code) ? error.code : "other"}`) });
+        change(row.key, { state: "failed", why: t(`refused.${["no_space", "bad_file", "unreadable"].includes(error.code) ? error.code : "other"}`) });
       }
       if (controls.current.get(row.key) === row.control)
         controls.current.delete(row.key);
@@ -3354,7 +3384,7 @@ function Studio({ ctx, net, news }) {
   };
   const [tone, state, alive] = status(t, { reel, phase, offline, trouble, agentBusy, list });
   const versions = reel ? t("versions", reel.rev, reel.video ? reel.video.rev : t("noVideo")) : "";
-  const note = reel ? noteOf({ t, lang, reel, phase, offline, make, saving: saving || agentBusy, retry: () => {
+  const note = reel ? noteOf({ t, lang, reel, phase, offline, make, install, saving: saving || agentBusy, retry: () => {
     stamp.current = "";
     look.current();
   }, ask: (text) => mark(clock2.frame, text, true) }) : null;
@@ -3426,7 +3456,8 @@ function Studio({ ctx, net, news }) {
       studio,
       uploads: uploads.filter((each) => each.reel === reel.id),
       control,
-      onFiles
+      onFiles,
+      install
     });
   else if (mode === "manual")
     content = /* @__PURE__ */ jsx6(Manual, {
@@ -3714,7 +3745,7 @@ function status(t, { reel, phase, offline, trouble, agentBusy, list }) {
     return [grey, t(reel.clips.length ? "assembled" : "waiting")];
   return [{ draft: green, final: green, stale: amber, error: red }[phase] ?? grey, t(phase)];
 }
-function noteOf({ t, lang, reel, phase, offline, make, saving, retry, ask }) {
+function noteOf({ t, lang, reel, phase, offline, make, install, saving, retry, ask }) {
   if (offline)
     return /* @__PURE__ */ jsxs6("div", {
       className: "note",
@@ -3786,6 +3817,9 @@ function noteOf({ t, lang, reel, phase, offline, make, saving, retry, ask }) {
         /* @__PURE__ */ jsx6("b", {
           children: errorOf(t, work.code)
         }),
+        work.kind === "setup" && /* @__PURE__ */ jsx6("span", {
+          children: t("refused.no_libraries")
+        }),
         work.error && /* @__PURE__ */ jsx6("span", {
           className: "why",
           lang: "en",
@@ -3794,7 +3828,14 @@ function noteOf({ t, lang, reel, phase, offline, make, saving, retry, ask }) {
         /* @__PURE__ */ jsxs6("div", {
           className: "row",
           children: [
-            work.kind !== "prepare" && /* @__PURE__ */ jsx6("button", {
+            work.kind === "setup" && /* @__PURE__ */ jsx6("button", {
+              className: "btn sm",
+              "data-act": "install",
+              disabled: saving,
+              onClick: install,
+              children: t("install")
+            }),
+            ["draft", "final"].includes(work.kind) && /* @__PURE__ */ jsx6("button", {
               className: "btn sm",
               "data-act": "retry",
               disabled: saving,
@@ -4084,6 +4125,7 @@ var STRINGS = {
       busy: () => "The reel is being saved by someone else, try once more.",
       no_libraries: () => "Video needs its libraries first: up to 2 GB from pypi.org and huggingface.co, once.",
       no_space: () => "There is not enough free space where the agent works.",
+      unreadable: () => "The file cannot be read from the disk any more. Choose it again.",
       bad_file: () => "This file does not fit: a video or a photo is needed.",
       gone: () => "The file is no longer there, opening the new one.",
       refused: () => "The edit cannot be made there. The reel is as it was.",
@@ -4300,6 +4342,7 @@ var STRINGS = {
       busy: () => "Ролик сейчас сохраняет кто-то ещё, попробуй ещё раз.",
       no_libraries: () => "Сначала нужны библиотеки для видео и речи: до 2 ГБ с pypi.org и huggingface.co, один раз.",
       no_space: () => "Там, где работает агент, не хватает места на диске.",
+      unreadable: () => "Файл больше не читается с диска. Выбери его ещё раз.",
       bad_file: () => "Такой файл не подходит: нужно видео или фото.",
       gone: () => "Этого файла уже нет, открываю новый.",
       refused: () => "Сюда так не поставить. Ролик остался как был.",

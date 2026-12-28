@@ -42,17 +42,19 @@ function useScale(box, layer) {
 
 export function useStill(net, reel, place, late = 0) {
   const key = place ? `${place.src}/${place.frame}` : ''
-  const [found, setFound] = useState({ reel: '', url: '' })
+  const [found, setFound] = useState({ reel: '', key: '', url: '' })
   useEffect(() => {
     if (!key) return
     let live = true
     const [source, frame] = key.split('/')
-    const show = url => live && setFound({ reel, url })
+    const show = url => live && setFound({ reel, key, url })
     // A hand that winds the reel passes many places: only the one it stops at is asked for.
     const timer = setTimeout(() => net.still(reel, source, +frame).then(show, () => show('')), late)
     return () => { live = false; clearTimeout(timer) }
   }, [net, reel, key])
-  return key && found.reel === reel ? found.url : ''
+  // In the player the picture before stays until the next one comes, if it is of the same film.
+  const near = late > 0 && found.key.split('/')[0] === place?.src
+  return key && found.reel === reel && (found.key === key || near) ? found.url : ''
 }
 
 // One moment of an edit as a still picture: a frame of the source and the graphics over it.

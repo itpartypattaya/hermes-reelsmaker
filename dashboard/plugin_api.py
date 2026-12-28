@@ -21,7 +21,7 @@ import shutil
 import sys
 import threading
 import types
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any, Literal
 
@@ -45,10 +45,12 @@ def _own() -> Any:
 
 view = _own()
 ops, Project, ProjectError = view.ops, view.Project, view.ops.ProjectError
-Conflict = sys.modules[ops.__name__.replace(".ops", ".project")].Conflict
+_core = sys.modules[ops.__name__.replace(".ops", ".project")]
+Conflict, NotFound = _core.Conflict, _core.NotFound
 
 CHUNK = 1 << 20
 UPLOAD = re.compile(r"u-[0-9a-f]{16}")
+PATIENCE = 15  # s to wait for another request about the same file
 SPARE = 2 << 30  # bytes left free beside an upload: its copy in the project and a render
 STILLS = 600  # small pictures kept with a project, about 20 KB each
 # What a hand can do in the Studio, and with which fields. The rest belongs to the chat.
@@ -128,13 +130,26 @@ class Panel:
         self.seen: dict = {}
         self.drawing = threading.Lock()  # one process at a time looks into the sources
         self.acting = threading.Lock()  # an edit and a render do not begin at the same moment
+        self.damaged: set[Path] = set()  # files that no picture could be taken from
         self.locks = threading.Lock()
         self.files: dict[str, threading.Lock] = {}
 
-    def sending(self, project: Any, number: str) -> threading.Lock:
-        """Two windows may send the same file at once: its pieces and its end go one by one."""
+    @contextlib.contextmanager
+    def sending(self, project: Any, number: str) -> Iterator[None]:
+        """Two windows may send the same file at once: its pieces and its end go one by one.
+
+        Taking a large file in lasts longer than Hermes waits for an answer. Whoever asks meanwhile
+        hears that it is going on, and finds the result a little later."""
+        if not UPLOAD.fullmatch(number):
+            raise Refused("gone", "There is no such upload.")
         with self.locks:
-            return self.files.setdefault(f"{project.folder}/{number}", threading.Lock())
+            lock = self.files.setdefault(f"{project.folder}/{number}", threading.Lock())
+        if not lock.acquire(timeout=PATIENCE):
+            raise Refused("taking", "The file is being taken in.")
+        try:
+            yield
+        finally:
+            lock.release()
 
     def build_router(self, services: Any) -> APIRouter:
         router = APIRouter()
@@ -249,12 +264,13 @@ class Panel:
         @router.get("/reel/{reel}/video/{kind}/{rev}")
         def video(reel: str, kind: Literal["base", "final"], rev: int, at: int = 0) -> dict:
             def act() -> dict:
-                path = engine().videos(opened(reel), kind).get(rev)
-                if path is None or at < 0:
-                    raise Refused("gone", "This video is no longer there.")
-                with open(path, "rb") as file:
-                    file.seek(at)
-                    return {"data": base64.b64encode(file.read(CHUNK)).decode()}
+                project = opened(reel)
+                try:
+                    with open(engine().video(project, kind, rev), "rb") as file:
+                        file.seek(max(0, at))
+                        return {"data": base64.b64encode(file.read(CHUNK)).decode()}
+                except (FileNotFoundError, NotFound) as error:
+                    raise Refused("gone", "This video is no longer there.") from error
 
             return answer(act)
 
@@ -264,8 +280,9 @@ class Panel:
                 engine().stills(project, missing)
             except ProjectError:
                 files = {each[0] for each in missing}
-                if len(files) == 1:
-                    return  # its place stays empty on the screen
+                if len(files) == 1:  # its place stays empty on the screen, and nobody waits again
+                    self.damaged |= files
+                    return
                 for file in files:
                     draw(project, [each for each in missing if each[0] == file])
 
@@ -288,15 +305,22 @@ class Panel:
                     place = min(int(frame), known.get("frames", 1) - 1)
                     path = folder / f"{known['sha256'][:16]}-{place}.jpg"
                     asked[name] = (project.folder / known["file"], place, path)
-                with self.drawing:
-                    missing = [each for each in asked.values() if not each[2].exists()]
-                    if missing:
-                        draw(project, missing)
+
+                def lacking() -> list[tuple[Path, int, Path]]:
+                    wanted = [each for each in asked.values() if each[0] not in self.damaged]
+                    return [each for each in wanted if not each[2].exists()]
+
+                if lacking():
+                    with self.drawing:
+                        if missing := lacking():  # another window may have asked for the same
+                            draw(project, missing)
                         old = sorted(folder.glob("*.jpg"), key=lambda path: path.stat().st_mtime)
                         for path in set(old[:-STILLS]) - {each[2] for each in asked.values()}:
-                            path.unlink()
-                    made = {name: each[2] for name, each in asked.items() if each[2].exists()}
-                    pictures = {name: path.read_bytes() for name, path in made.items()}
+                            path.unlink(missing_ok=True)
+                pictures = {}
+                for name, (_, _, path) in asked.items():
+                    with contextlib.suppress(FileNotFoundError):
+                        pictures[name] = path.read_bytes()
                 coded = {name: base64.b64encode(data).decode() for name, data in pictures.items()}
                 return {"pictures": coded}
 
@@ -314,7 +338,7 @@ class Panel:
 
         def upload(project: Any, number: str) -> tuple[Path, dict]:
             path = project.folder / "inbox" / number
-            if not UPLOAD.fullmatch(number) or not path.with_suffix(".json").exists():
+            if not path.with_suffix(".json").exists():
                 raise Refused("gone", "This upload is not there, choose the file again.")
             return path, json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
 

@@ -66,20 +66,20 @@ function Thumb({ studio, source }) {
   return <span className="th">{url ? <img src={url} alt="" /> : <Icon name={source.kind === 'photo' ? 'image' : 'film'} />}</span>
 }
 
-export function Upload({ t, lang, each, control }) {
+export function Upload({ t, lang, each, control, install }) {
   const total = megabytes(each.size, lang), bad = each.state === 'broken' || each.state === 'failed'
-  const text = each.state === 'failed' ? each.why : each.state === 'broken' ? t('broken') : each.state === 'paused' ? t('paused') : each.state === 'libraries' ? t('libraries') : each.state === 'read' ? t('reading') : each.state === 'check' ? t('checking') : each.state === 'done' ? each.why
+  const text = each.state === 'failed' ? each.why : each.state === 'broken' ? t('broken') : each.state === 'paused' ? t('paused') : each.state === 'libraries' ? t(install ? 'refused.no_libraries' : 'libraries') : each.state === 'read' ? t('reading') : each.state === 'check' ? t('checking') : each.state === 'done' ? each.why
     : t('uploading', megabytes(each.have, lang), total, each.left == null ? '' : t('minutes', each.left))
   const percent = Math.round((100 * each.have) / each.size)
   return <li className={bad ? 'bad' : ''} data-upload={each.state}><span className="mono" /><span className="th"><Icon name="up" /></span><span className="t">{each.name}</span><span className="mono">{t('percent', percent)}</span>
     {each.state !== 'done' && each.state !== 'failed' && <Bar value={percent} />}<span className="why" role="status">{text}</span>
-    <div className="acts">{each.state === 'paused' ? <button className="btn sm" onClick={() => control(each, 'go')}>{t('resume')}</button> : each.state === 'go' || each.state === 'broken' ? <button className="btn sm" onClick={() => control(each, 'pause')}>{t('pauseUpload')}</button> : null}
+    <div className="acts">{each.state === 'libraries' && install && <button className="btn sm" data-act="install" onClick={install}>{t('install')}</button>}{each.state === 'paused' ? <button className="btn sm" onClick={() => control(each, 'go')}>{t('resume')}</button> : each.state === 'go' || each.state === 'broken' ? <button className="btn sm" onClick={() => control(each, 'pause')}>{t('pauseUpload')}</button> : null}
       {each.state !== 'check' && <button className="btn sm" onClick={() => control(each, 'drop')}>{t(each.state === 'done' || each.state === 'failed' ? 'close' : 'drop_it')}</button>}</div></li>
 }
 
-export function FilesTab({ studio, uploads, control, onFiles }) {
+export function FilesTab({ studio, uploads, control, onFiles, install }) {
   const { t, reel, lang } = studio
-  return <div className="wrap"><Drop t={t} onFiles={onFiles}><span className="dim">{t('bigFiles')}</span></Drop><ul className="list files">{uploads.map(each => <Upload t={t} lang={lang} each={each} control={control} key={each.key} />)}
+  return <div className="wrap"><Drop t={t} onFiles={onFiles}><span className="dim">{t('bigFiles')}</span></Drop><ul className="list files">{uploads.map(each => <Upload t={t} lang={lang} each={each} control={control} install={studio.phase === 'setup' ? null : install} key={each.key} />)}
     {reel.sources.map(source => <li key={source.id}><span className="mono">{source.number}</span><Thumb studio={studio} source={source} /><span className="t">{t(source.kind)}</span><span className="mono">{[source.frames && t('seconds', tenths(source.frames, lang)), source.size != null && t('mb', megabytes(source.size, lang))].filter(Boolean).join(' · ')}</span>{source.said && <span className="why">«{source.said}»</span>}</li>)}</ul>
     {reel.sources.length > 0 && <p className="hint">{t('numbers')}</p>}</div>
 }

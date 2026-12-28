@@ -54,7 +54,7 @@ export const STRINGS = {
     },
     refused: {
       conflict: rev => `The reel has changed meanwhile, here is version ${rev}. Your edit was not made: repeat it if it still makes sense.`, working: () => 'Work on the reel is going on, the edit was not made.', busy: () => 'The reel is being saved by someone else, try once more.',
-      no_libraries: () => 'Video needs its libraries first: up to 2 GB from pypi.org and huggingface.co, once.', no_space: () => 'There is not enough free space where the agent works.', bad_file: () => 'This file does not fit: a video or a photo is needed.', gone: () => 'The file is no longer there, opening the new one.', refused: () => 'The edit cannot be made there. The reel is as it was.', other: () => 'It did not work. The reel is as it was.'
+      no_libraries: () => 'Video needs its libraries first: up to 2 GB from pypi.org and huggingface.co, once.', no_space: () => 'There is not enough free space where the agent works.', unreadable: () => 'The file cannot be read from the disk any more. Choose it again.', bad_file: () => 'This file does not fit: a video or a photo is needed.', gone: () => 'The file is no longer there, opening the new one.', refused: () => 'The edit cannot be made there. The reel is as it was.', other: () => 'It did not work. The reel is as it was.'
     },
     lostAnswer: 'The connection broke during the edit. Check on the screen whether it was made.', otherReel: name => `The agent is working on another reel: ${name}`, show: 'Show', close: 'Close',
     noChat: 'Open a chat next to the Studio and press once more.', busyAgent: 'The agent is answering in the chat, the tracks are closed meanwhile.',
@@ -116,7 +116,7 @@ export const STRINGS = {
     },
     refused: {
       conflict: rev => `Ролик успел измениться, показываю версию ${rev}. Твоя правка не сделана: повтори её, если она ещё нужна.`, working: () => 'Идёт работа над роликом, правка не сделана.', busy: () => 'Ролик сейчас сохраняет кто-то ещё, попробуй ещё раз.',
-      no_libraries: () => 'Сначала нужны библиотеки для видео и речи: до 2 ГБ с pypi.org и huggingface.co, один раз.', no_space: () => 'Там, где работает агент, не хватает места на диске.', bad_file: () => 'Такой файл не подходит: нужно видео или фото.', gone: () => 'Этого файла уже нет, открываю новый.', refused: () => 'Сюда так не поставить. Ролик остался как был.', other: () => 'Не получилось. Ролик остался как был.'
+      no_libraries: () => 'Сначала нужны библиотеки для видео и речи: до 2 ГБ с pypi.org и huggingface.co, один раз.', no_space: () => 'Там, где работает агент, не хватает места на диске.', unreadable: () => 'Файл больше не читается с диска. Выбери его ещё раз.', bad_file: () => 'Такой файл не подходит: нужно видео или фото.', gone: () => 'Этого файла уже нет, открываю новый.', refused: () => 'Сюда так не поставить. Ролик остался как был.', other: () => 'Не получилось. Ролик остался как был.'
     },
     lostAnswer: 'Связь прервалась во время правки. Проверь на экране, сделана ли она.', otherReel: name => `Агент работает над другим роликом: ${name}`, show: 'Показать', close: 'Закрыть',
     noChat: 'Открой чат рядом со Студией и нажми ещё раз.', busyAgent: 'Агент отвечает в чате, дорожки пока закрыты.',

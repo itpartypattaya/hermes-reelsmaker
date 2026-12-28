@@ -12,6 +12,9 @@ if (query.get('shell') === 'classic') delete root.dataset.shell
 const mock = { asked: [], items: [], broken: false, slow: 0, events: {}, busy, lang }
 const rest = async (path, options = {}) => {
   mock.asked.push(`${options.method ?? 'GET'} ${path}`)
+  // ?none=1: the first visit, before there is any reel
+  if (query.get('none') && path === '/reels' && options.method !== 'POST' && !mock.created) return { reels: [] }
+  if (path === '/reels' && options.method === 'POST') mock.created = true
   if (mock.broken) throw new Error('fetch failed')
   const slow = mock.slow // how long this answer will be on its way
   const answer = await fetch(`/api/plugins/hermes-reelsmaker${path}`, { method: options.method ?? 'GET', headers: options.body ? { 'content-type': 'application/json' } : {}, body: options.body ? JSON.stringify(options.body) : undefined })

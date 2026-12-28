@@ -196,6 +196,14 @@ def test_a_work_that_was_cut_off_is_an_error_with_its_reason(screen, talk):
     assert (reel["phase"], reel["work"]["error"]) == ("error", "No room")
 
 
+def test_a_setup_that_failed_before_the_first_file_is_not_called_an_empty_reel(screen, empty):
+    failed = {"kind": "setup", "state": "failed", "error": "no network", "code": "error"}
+    screen.engine.write(empty.project, **failed)
+    assert look(screen, empty)["phase"] == "error"
+    screen.engine.write(empty.project, kind="setup", state="stopped")
+    assert look(screen, empty)["phase"] == "empty"
+
+
 def test_before_and_after_point_at_the_first_frame_that_differs(screen, talk):
     talk.edit({"op": "cut", "clip": "c1", "from": "w6", "to": "w9"})
     last = look(screen, talk)["last"]
@@ -415,8 +423,26 @@ def test_a_damaged_file_does_not_take_the_other_pictures_with_it(screen, stock):
             out.write_bytes(str(frame).encode())
 
     screen.engine.stills = stills
-    answer = screen.get(f"/reel/{stock.project.id}/stills", want="s1:1,s3:0,s2:2,s1:3")
+    path, calls = f"/reel/{stock.project.id}/stills", []
+    answer = screen.get(path, want="s1:1,s3:0,s2:2,s1:3")
     assert answer["pictures"].keys() == {"s1:1", "s2:2", "s1:3"}
+    screen.engine.stills = lambda project, wanted: calls.append(wanted)
+    assert screen.get(path, want="s3:0,s1:1")["pictures"].keys() == {"s1:1"}
+    assert calls == [], "nobody waits for the damaged file again"
+
+
+def test_pictures_that_are_ready_do_not_wait_for_those_that_are_not(screen, stock):
+    path = f"/reel/{stock.project.id}/stills"
+    screen.engine.stills = lambda project, wanted: [out.write_bytes(b"x") for *_, out in wanted]
+    screen.get(path, want="s1:1")
+    begun, over = threading.Event(), threading.Event()
+    screen.engine.stills = lambda project, wanted: (begun.set(), over.wait(10))
+    with ThreadPoolExecutor(1) as window:
+        slow = window.submit(screen.get, path, want="s2:5")
+        begun.wait(5)
+        assert screen.get(path, want="s1:1")["pictures"].keys() == {"s1:1"}
+        assert not slow.done()
+        over.set()
 
 
 def mark_of(content: bytes) -> str:
@@ -503,6 +529,31 @@ def test_two_windows_that_finish_one_file_take_it_once(screen, stock):
         answers = list(windows.map(lambda _: screen.post(path), range(3)))
     assert {answer.get("source") for answer in answers} == {"s4"}, answers
     assert len(calls) == 1
+
+
+def test_while_a_large_file_is_taken_in_others_hear_of_it_and_do_not_hang(screen, stock):
+    """Hermes gives an answer 60 seconds; the copy of a large file may take longer."""
+    screen.backend.PATIENCE = 0.2
+    content = b"0123456789" * 30_000
+    take, begun, over = screen.engine.take, threading.Event(), threading.Event()
+
+    def slow(project, path):
+        begun.set()
+        over.wait(10)
+        return take(project, path)
+
+    screen.engine.take = slow
+    send(screen, stock, content, upto=len(content))
+    number = next((stock.project.folder / "inbox").glob("*.json")).stem
+    path = f"/reel/{stock.project.id}/upload"
+    with ThreadPoolExecutor(1) as window:
+        first = window.submit(screen.post, f"{path}/{number}/end")
+        begun.wait(5)
+        body = {"name": "видео с моря.mp4", "size": len(content), "mark": mark_of(content)}
+        assert screen.post(path, body)["refused"]["code"] == "taking"
+        over.set()
+        assert first.result()["source"] == "s4"
+    assert screen.post(f"{path}/{number}/end")["source"] == "s4"
 
 
 def test_only_videos_and_photos_are_taken(screen, stock):

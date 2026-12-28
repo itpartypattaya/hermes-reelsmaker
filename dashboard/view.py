@@ -50,9 +50,10 @@ def _phase(
         if work["kind"] in ("setup", "prepare"):
             return {"setup": "setup", "prepare": "transcribe"}[work["kind"]]
         return "render" if work["kind"] == "final" or again else "work"
-    if not reel.data["sources"]:
-        return "empty"
-    if state in ("failed", "cut_off"):
+    broken = state in ("failed", "cut_off")
+    if not reel.data["sources"]:  # the first thing that can go wrong is the setup
+        return "error" if broken and work["kind"] == "setup" else "empty"
+    if broken:
         return "error"
     if final and final["current"]:
         return "final"

@@ -14,7 +14,7 @@ const BUSY = ['setup', 'transcribe', 'work', 'render']
 const QUICK = 1000, SLOW = 5000 // ms between looks: while work goes on, and in peace
 
 // Which reel to show, asked from outside: by the card in the chat. Every open Studio hears it.
-const asked = { reel: '', heard: new Set(), told: false }
+const asked = { reel: '', heard: new Set() }
 export function show(reel) { asked.reel = reel; for (const listener of asked.heard) listener(reel) }
 
 const never = { get: () => false, listen: () => () => {}, subscribe: () => () => {} }
@@ -34,17 +34,19 @@ export function Studio({ ctx, net, news }) {
 
   useEffect(() => { const change = () => setTouch(coarse.matches); coarse?.addEventListener('change', change); return () => coarse?.removeEventListener('change', change) }, [])
   useEffect(() => { asked.heard.add(setId); return () => asked.heard.delete(setId) }, [])
+  useEffect(() => { mounted.current = true; return () => { mounted.current = false } }, [])
   useEffect(() => () => { for (const control of controls.current.values()) control.state = 'leave'; for (const stop of leaving.current) stop() }, [])
 
   // --- what is in the project, asked again and again
-  const here = useRef(id), asking = useRef(0)
+  const here = useRef(id), asking = useRef(0), latest = useRef({}), mounted = useRef(true)
   here.current = id
   // An answer that was asked for before something newer happened is dropped: `ticket` is the count
   // of questions and edits at the moment of asking. So is one about a reel that was closed.
   const take = useCallback((answer, ticket) => {
     if (answer.reel && (answer.reel.id !== here.current || (ticket && ticket !== asking.current))) return
+    if (answer.reel && answer.reel.id === latest.current.id && answer.reel.rev < latest.current.rev) return
     stamp.current = answer.stamp ?? ''
-    if (answer.reel) setReel(answer.reel)
+    if (answer.reel) { latest.current = answer.reel; setReel(answer.reel) }
   }, [])
   const every = BUSY.includes(phase) || agentBusy ? QUICK : SLOW
   useEffect(() => {
@@ -115,7 +117,7 @@ export function Studio({ ctx, net, news }) {
   useEffect(() => { if (reel && selected && !find(reel, selected)) select(null) }, [reel])
 
   // --- what the person does
-  const refused = error => say(t(`refused.${{ no_libraries: 1, conflict: 1, working: 1, busy: 1, no_space: 1, bad_file: 1, gone: 1, refused: 1 }[error.code] ? error.code : 'other'}`, error.rev), 'bad', error.code === 'no_libraries' ? { label: t('install'), run: () => make('setup') } : null)
+  const refused = error => say(t(`refused.${{ no_libraries: 1, conflict: 1, working: 1, busy: 1, no_space: 1, bad_file: 1, gone: 1, refused: 1 }[error.code] ? error.code : 'other'}`, error.rev), 'bad', error.code === 'no_libraries' ? { label: t('install'), run: install } : null)
   const act = async job => {
     setSaving(true)
     setMessage(null)
@@ -144,7 +146,9 @@ export function Studio({ ctx, net, news }) {
     if (notes) say(notes)
     return true
   }
-  const make = async what => act(async () => net.make(id, what, (reel ?? (await net.look(id)).reel).rev))
+  const make = what => act(() => net.make(reel.id, what, reel.rev))
+  // The press is the person's yes to a large download: it stands beside its size, never by itself.
+  const install = () => act(async () => { const to = here.current; return net.make(to, 'setup', (await net.look(to)).reel.rev) })
   const mark = async (frame, text, tell) => {
     const next = `${clockText(frame)} ${text}`, draft = await host.composer?.getDraft(null)
     // the mark of the last press gives its place to the new one, what was typed stays
@@ -178,12 +182,11 @@ export function Studio({ ctx, net, news }) {
     if (state === 'drop') setUploads(all => all.filter(other => other.key !== each.key))
   }
   const onFiles = async files => {
-    asked.told = false
     if (files.some(file => !file.size)) say(t('refused.bad_file'), 'bad')
     files = files.filter(file => file.size)
     if (!files.length) return
     let into = id
-    try { if (!into) { into = await net.create(); setId(into) } } catch (error) { return error instanceof Refused ? refused(error) : say(t('offline'), 'bad') }
+    try { if (!into) { into = await net.create(); if (!mounted.current) return; setId(into) } } catch (error) { return error instanceof Refused ? refused(error) : say(t('offline'), 'bad') }
     setTab('files')
     const rows = files.map(file => ({ reel: into, key: `${into}/${file.name}/${file.size}/${file.lastModified}`, name: file.name, size: file.size, have: 0, state: 'go', file, control: { state: 'go' } }))
     const fresh = rows.filter(row => !controls.current.has(row.key))
@@ -192,9 +195,9 @@ export function Studio({ ctx, net, news }) {
     for (const row of fresh) { // one after another: two at once share the same line
       if (row.control.state === 'leave') return
       try {
-        const answer = await net.upload(into, row.file, row.control, facts => { if (facts.state === 'libraries' && !asked.told) { asked.told = true; refused({ code: 'no_libraries' }) } change(row.key, facts) })
-        if (answer) { asking.current++; take(answer); const number = answer.reel.sources.find(source => source.id === answer.source).number; change(row.key, { state: 'done', have: row.size, why: t(answer.new ? 'taken' : 'known', number) }) }
-      } catch (error) { change(row.key, { state: 'failed', why: t(`refused.${['no_space', 'bad_file'].includes(error.code) ? error.code : 'other'}`) }) }
+        const answer = await net.upload(into, row.file, row.control, facts => change(row.key, facts))
+        if (answer) { look.current(); const number = answer.reel.sources.find(source => source.id === answer.source).number; change(row.key, { state: 'done', have: row.size, why: t(answer.new ? 'taken' : 'known', number) }) }
+      } catch (error) { change(row.key, { state: 'failed', why: t(`refused.${['no_space', 'bad_file', 'unreadable'].includes(error.code) ? error.code : 'other'}`) }) }
       if (controls.current.get(row.key) === row.control) controls.current.delete(row.key)
     }
   }
@@ -208,7 +211,7 @@ export function Studio({ ctx, net, news }) {
   // --- states
   const [tone, state, alive] = status(t, { reel, phase, offline, trouble, agentBusy, list })
   const versions = reel ? t('versions', reel.rev, reel.video ? reel.video.rev : t('noVideo')) : ''
-  const note = reel ? noteOf({ t, lang, reel, phase, offline, make, saving: saving || agentBusy, retry: () => { stamp.current = ''; look.current() }, ask: text => mark(clock.frame, text, true) }) : null
+  const note = reel ? noteOf({ t, lang, reel, phase, offline, make, install, saving: saving || agentBusy, retry: () => { stamp.current = ''; look.current() }, ask: text => mark(clock.frame, text, true) }) : null
   const manual = mode === 'manual' && tab === 'edit'
   let content
   if (trouble === 'enable' || (!reel && offline)) content = <Trouble t={t} text={t(trouble === 'enable' ? 'enable' : 'offlineNote')} head={t('offline')} act={{ label: t('again'), run: () => look.current() }} />
@@ -218,7 +221,7 @@ export function Studio({ ctx, net, news }) {
   else if (!reel) content = <p className="hint">{t('loading')}</p>
   else if (tab === 'text') content = <TextTab studio={studio} word={word} setWord={setWord} mark={mark} onCut={cut => { turn('manual'); select(cut); clock.seek(find(reel, cut).start) }} />
   else if (tab === 'brief') content = <BriefTab studio={studio} />
-  else if (tab === 'files') content = <FilesTab studio={studio} uploads={uploads.filter(each => each.reel === reel.id)} control={control} onFiles={onFiles} />
+  else if (tab === 'files') content = <FilesTab studio={studio} uploads={uploads.filter(each => each.reel === reel.id)} control={control} onFiles={onFiles} install={install} />
   else if (mode === 'manual') content = <Manual studio={studio} note={note} selected={selected} select={select} zoom={zoom} setZoom={setZoom} edit={edit} mark={mark} dirty={saved === reel.rev || phase === 'stale'} goText={clip => { setTab('text'); setWord(`${clip.clip}/${clip.words[0].id}`); clock.seek(clip.words[0].start); requestAnimationFrame(() => box.current?.querySelector(`[data-word="${clip.clip}/${clip.words[0].id}"]`)?.scrollIntoView({ block: 'center' })) }} />
   else content = <Auto studio={studio} note={note} onPick={shot => { select(shot.id); mark(shot.start, `${nameOf(t, find(reel, shot.id))}: `) }} />
 
@@ -270,12 +273,12 @@ function status(t, { reel, phase, offline, trouble, agentBusy, list }) {
 }
 
 // The message about the state, above everything else in "Auto" and "By hand".
-function noteOf({ t, lang, reel, phase, offline, make, saving, retry, ask }) {
+function noteOf({ t, lang, reel, phase, offline, make, install, saving, retry, ask }) {
   if (offline) return <div className="note" role="alert"><b>{t('offline')}</b><span className="dim">{t('offlineNote')}</span><div className="row"><button className="btn sm" onClick={retry}>{t('reconnect')}</button></div></div>
   const work = reel.work
   if (phase === 'render') return <div className="note" role="status"><b>{t(work.kind === 'final' ? 'renderFinal' : 'renderDraft')}: {t('percent', work.percent ?? 0)}</b><Bar value={work.percent ?? 0} /><span className="dim">{t('renderNote')}</span></div>
   if (phase === 'final') return <div className="note" role="status"><b>{t('final')}</b><span className="mono">{t('finalSize', t('seconds', Math.round(reel.length / 30)), t('mb', megabytes(reel.final.size, lang)))}</span><span className="dim">{t('finalNote')}</span></div>
-  if (phase === 'error') return <div className="note" data-tone="bad" role="alert"><b>{errorOf(t, work.code)}</b>{work.error && <span className="why" lang="en">{work.error}</span>}<div className="row">{work.kind !== 'prepare' && <button className="btn sm" data-act="retry" disabled={saving} onClick={() => make(work.kind)}>{t('again')}</button>}<button className="link" onClick={() => ask(`${errorOf(t, work.code)}. `)}>{t('askAgent')}</button></div></div>
+  if (phase === 'error') return <div className="note" data-tone="bad" role="alert"><b>{errorOf(t, work.code)}</b>{work.kind === 'setup' && <span>{t('refused.no_libraries')}</span>}{work.error && <span className="why" lang="en">{work.error}</span>}<div className="row">{work.kind === 'setup' && <button className="btn sm" data-act="install" disabled={saving} onClick={install}>{t('install')}</button>}{['draft', 'final'].includes(work.kind) && <button className="btn sm" data-act="retry" disabled={saving} onClick={() => make(work.kind)}>{t('again')}</button>}<button className="link" onClick={() => ask(`${errorOf(t, work.code)}. `)}>{t('askAgent')}</button></div></div>
   if (phase === 'stale') return <div className="note" role="status"><span>{t('staleNote')}</span><div className="row"><button className="btn sm" data-act="update" disabled={saving} onClick={() => make('draft')}>{t('update')}</button></div></div>
   if (phase === 'waiting' && reel.clips.length) return <div className="note" role="status"><span>{t('assembledText')}</span></div>
   return null

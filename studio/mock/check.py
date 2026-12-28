@@ -321,8 +321,8 @@ def hand(bench: Bench) -> None:
         file.write_bytes(content)
         page.set_input_files("input[type=file]", str(file))
         page.wait_for_selector("[data-upload=libraries]")
-        said = page.locator(".say").inner_text()
-        page.click(".say .link")
+        said = page.locator("[data-upload=libraries]").inner_text()
+        page.click("[data-upload=libraries] [data-act=install]")
         page.wait_for_selector(".reel-studio[data-phase=setup]")
         page.wait_for_selector("[data-upload=done]", timeout=20000)
     ok("without the libraries it is said what is missing, then all goes by itself", "2 ГБ" in said)
@@ -333,6 +333,17 @@ def hand(bench: Bench) -> None:
         str(source),
     )
     bench.shot(page, "hand-files")
+    page.context.close()
+
+    captions = bench.reel()
+    page = bench.page(captions, "panel")
+    page.wait_for_selector(".pl[data-live] video")
+    fix = [{"op": "caption", "clip": "c1", "words": ["w1"], "text": "Чай"}]
+    bench.ask(f"/mock/agent/{captions}", fix)
+    poke(page)
+    page.wait_for_timeout(500)
+    seen = page.evaluate("[...document.querySelectorAll('.top2 .pl')].map(e=>e.innerText)")
+    ok("a caption before and after", "Кофе" in seen[0] and "Чай" in seen[1], str(seen))
     page.context.close()
 
     page = bench.page(bench.reel(), "panel")
@@ -526,6 +537,26 @@ def trouble(bench: Bench) -> None:
     back = page.evaluate("document.activeElement.className")
     ok("the list of reels works by the keys", (chosen, back) == ("menuitem", "st-title"), back)
     ok("the list speaks in words", not raw_words, str(raw_words))
+
+    # the very first visit: no reel, no libraries, and the setup fails once
+    bench.ask("/mock/lacks", {"text": "about 450 MB from pypi.org"})
+    page.goto(f"{bench.address}/?view=page&none=1")
+    page.wait_for_selector(".empty h2")
+    file = {"name": "первое.mp4", "mimeType": "video/mp4", "buffer": b"film" * 5000}
+    page.set_input_files("input[type=file]", files=[file])
+    page.wait_for_selector("[data-upload=libraries] [data-act=install]")
+    fresh = page.evaluate("JSON.parse(localStorage['hermes.plugin.hermes-reelsmaker.reel'])")
+    broken = {"kind": "setup", "state": "failed", "error": "no network", "code": "error"}
+    bench.ask(f"/mock/state/{fresh}", broken)
+    poke(page)
+    page.wait_for_selector(".reel-studio[data-phase=error]")
+    page.click("[data-tab=edit]")
+    said = page.locator(".note").inner_text()
+    page.click(".note [data-act=install]")
+    page.wait_for_selector(".reel-studio[data-phase=setup]")
+    page.click("[data-tab=files]")
+    page.wait_for_selector("[data-upload=done]", timeout=20000)
+    ok("the first file waits for the setup, also after it has failed", "2 ГБ" in said, said)
 
     nobody = bench.ask("/api/plugins/hermes-reelsmaker/reels", {})["id"]
     page.goto(f"{bench.address}/?view=page&reel={nobody}")

@@ -17,6 +17,7 @@ from ..reelsmaker import environment, jobs, media, render
 from ..reelsmaker.project import Project, ProjectError, Reel
 
 BUSY = jobs.BUSY
+STILLS_LIMIT = 25  # s; eight pictures take two or three, and somebody is waiting
 VIDEO = re.compile(r"(\d+)-[0-9a-f]+\.mp4")
 
 
@@ -56,9 +57,12 @@ class Engine:
             rev = int(name[1])
             # The name carries the edit too: after a recovery a number may mean another one.
             with contextlib.suppress(ProjectError):  # there is no such revision any more
-                if path == jobs.result_path(project, kind, project.revision(rev)):
+                if path == self.video(project, kind, rev):
                     found[rev] = path
         return found
+
+    def video(self, project: Project, kind: str, rev: int) -> Path:
+        return jobs.result_path(project, kind, project.revision(rev))
 
     def doubts(self, project: Project, source_id: str) -> set[str]:
         """Words that the recogniser was not sure of."""
@@ -84,4 +88,4 @@ class Engine:
     def stills(self, project: Project, wanted: list[tuple[Path, int, Path]]) -> None:
         """Write small pictures: (source, its frame, the JPEG to write) for each."""
         facts = [each for one in wanted for each in one]
-        jobs.helper(self.python(), "stills", project.folder, *facts, limit=120)
+        jobs.helper(self.python(), "stills", project.folder, *facts, limit=STILLS_LIMIT)

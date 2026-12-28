@@ -10,6 +10,8 @@ export class Refused extends Error {
 }
 
 export const wait = ms => new Promise(done => setTimeout(done, ms))
+// The answer will be the same however often it is asked: 408 and 429 pass, the other 4xx do not.
+const forGood = error => /\b4(?!08|29)\d\d\b/.test(String(error?.message))
 export const notThere = error => !(error instanceof Refused) && /\b(404|409)\b/.test(String(error?.message))
 
 const bytesOf = base64 => Uint8Array.from(atob(base64), char => char.charCodeAt(0))
@@ -101,10 +103,12 @@ export function connect(ctx) {
     // closed. The same file offered again goes on from where it stopped, also after that: it is
     // known by the hash of the hashes of its pieces, see `_mark` in dashboard/plugin_api.py.
     async upload(reel, file, control, say) {
+      // a file may be moved or changed on the disk while it is on its way
+      const read = at => file.slice(at, at + CHUNK).arrayBuffer().catch(() => { throw new Refused({ code: 'unreadable', text: '' }) })
       const digest = async bytes => new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), hashes = []
       for (let at = 0; at < file.size; at += CHUNK) {
         if (control.state === 'leave' || control.state === 'drop') return null
-        hashes.push(await digest(await file.slice(at, at + CHUNK).arrayBuffer()))
+        hashes.push(await digest(await read(at)))
         if (at % (CHUNK * 32) === 0) say({ state: 'read', read: at })
       }
       const mark = [...(await digest(await new Blob(hashes).arrayBuffer()))].map(byte => byte.toString(16).padStart(2, '0')).join('')
@@ -123,7 +127,7 @@ export function connect(ctx) {
           if (!upload) await begin()
           if (have < file.size) {
             say({ state: fails ? 'broken' : 'go', have, left: speed() > 0 ? (file.size - have) / speed() / 60000 : null })
-            const piece = new Uint8Array(await file.slice(have, have + CHUNK).arrayBuffer())
+            const piece = new Uint8Array(await read(have))
             have = (await post(`/reel/${reel}/upload/${upload}`, { at: have, data: base64Of(piece) }, 120000)).have
           } else {
             say({ state: 'check', have })
@@ -133,8 +137,11 @@ export function connect(ctx) {
           }
           fails = 0
         } catch (error) {
-          if (error instanceof Refused && error.code !== 'no_libraries') throw error
-          if (error instanceof Refused) { say({ state: 'libraries', have: 0 }); await wait(3000); continue }
+          const code = error instanceof Refused ? error.code : ''
+          if (code === 'no_libraries') { say({ state: 'libraries', have: 0 }); await wait(3000); continue }
+          if (code === 'taking') { say({ state: 'check', have: file.size }); await wait(2000); continue }
+          if (code === 'gone' && upload) { upload = ''; continue } // another window has cancelled the same file
+          if (code || forGood(error)) throw error
           fails++
           say({ state: 'broken', have })
           for (let i = Math.min(50, 4 * fails); i > 0 && control.state === 'go'; i--) await wait(300)
