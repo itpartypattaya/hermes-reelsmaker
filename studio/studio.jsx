@@ -1,0 +1,283 @@
+import { host, usePluginI18n, useI18n, useValue } from '@hermes/plugin-sdk'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { Auto } from './auto.jsx'
+import { Bar, Icon, megabytes, nameOf, notesOf } from './bits.jsx'
+import { Manual, Strip, Transport } from './manual.jsx'
+import { clock as clockText, find } from './model.js'
+import { notThere, Refused } from './net.js'
+import { Clock } from './player.jsx'
+import { loadFont } from './stage.js'
+import { BriefTab, Drop, FilesTab, TextTab } from './tabs.jsx'
+
+export const ID = 'hermes-reelsmaker'
+const BUSY = ['transcribe', 'work', 'render']
+const QUICK = 1000, SLOW = 5000 // ms between looks: while work goes on, and in peace
+
+// Which reel to show, asked from outside: by the card in the chat. Every open Studio hears it.
+const asked = { reel: '', heard: new Set() }
+export function show(reel) { asked.reel = reel; for (const listener of asked.heard) listener(reel) }
+
+const never = { get: () => false, listen: () => () => {}, subscribe: () => () => {} }
+const coarse = typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : null
+
+export function Studio({ ctx, net, news }) {
+  const t = usePluginI18n(ID), { locale } = useI18n(), lang = locale.startsWith('ru') ? 'ru' : 'en'
+  const agentBusy = Boolean(useValue(host.state?.busy ?? never))
+  const [id, setId] = useState(asked.reel || null), [list, setList] = useState(null), [reel, setReel] = useState(null)
+  const [offline, setOffline] = useState(false), [trouble, setTrouble] = useState(''), [message, setMessage] = useState(null)
+  const [mode, setMode] = useState(() => ctx.storage.get('mode', 'auto')), [tab, setTab] = useState('edit'), [menu, setMenu] = useState(false)
+  const [selected, select] = useState(null), [word, setWord] = useState(''), [zoom, setZoom] = useState(1)
+  const [video, setVideo] = useState(null), [loading, setLoading] = useState(null), [fontReady, setFontReady] = useState(false), [attempt, setAttempt] = useState(0), [fontTry, setFontTry] = useState(0)
+  const [saving, setSaving] = useState(false), [saved, setSaved] = useState(null), [uploads, setUploads] = useState([]), [touch, setTouch] = useState(Boolean(coarse?.matches))
+  const clock = useMemo(() => new Clock(), []), box = useRef(null), opener = useRef(null), body = useRef(null), stamp = useRef(''), look = useRef(() => {}), marked = useRef(''), controls = useRef(new Map()), leaving = useRef([])
+  const phase = reel?.phase ?? 'empty', say = (text, tone, act) => setMessage({ text, tone, act })
+
+  useEffect(() => { const change = () => setTouch(coarse.matches); coarse?.addEventListener('change', change); return () => coarse?.removeEventListener('change', change) }, [])
+  useEffect(() => { asked.heard.add(setId); return () => asked.heard.delete(setId) }, [])
+  useEffect(() => () => { for (const control of controls.current.values()) control.state = 'leave'; for (const stop of leaving.current) stop() }, [])
+
+  // --- what is in the project, asked again and again
+  const here = useRef(id), asking = useRef(0)
+  here.current = id
+  // An answer that was asked for before something newer happened is dropped: `ticket` is the count
+  // of questions and edits at the moment of asking. So is one about a reel that was closed.
+  const take = useCallback((answer, ticket) => {
+    if (answer.reel && (answer.reel.id !== here.current || (ticket && ticket !== asking.current))) return
+    stamp.current = answer.stamp ?? ''
+    if (answer.reel) setReel(answer.reel)
+  }, [])
+  const every = BUSY.includes(phase) || agentBusy ? QUICK : SLOW
+  useEffect(() => {
+    let live = true, timer = 0, fails = 0
+    const again = ms => { clearTimeout(timer); if (live) timer = setTimeout(ask, ms) }
+    async function ask() {
+      clearTimeout(timer)
+      try {
+        if (!id) {
+          const found = await net.reels()
+          if (!live) return
+          setList(found)
+          const last = ctx.storage.get('reel', '')
+          if (found.length) return setId(found.some(each => each.id === last) ? last : found[0].id)
+        } else {
+          const ticket = ++asking.current, answer = await net.look(id, stamp.current)
+          if (!live) return
+          if (!answer.same) take(answer, ticket)
+        }
+        fails = 0
+        setOffline(false)
+        setTrouble('')
+        again(every)
+      } catch (error) {
+        if (!live) return
+        if (error instanceof Refused) {
+          if (error.code === 'not_found') { ctx.storage.remove('reel'); return setId(null) } // it was removed
+          setTrouble(error.code)
+          setOffline(false)
+        } else if (++fails > 1 || notThere(error)) { setOffline(true); setTrouble(notThere(error) ? 'enable' : '') }
+        again(fails > 1 ? SLOW : QUICK)
+      }
+    }
+    look.current = ask
+    ask()
+    return () => { live = false; clearTimeout(timer) }
+  }, [id, every, net, take])
+  useEffect(() => { stamp.current = ''; setReel(null); select(null); setWord(''); setMessage(null); setVideo(null); clock.play(false); clock.seek(0); if (id) ctx.storage.set('reel', id) }, [id])
+  useEffect(() => news(facts => {
+    if (!facts?.project || facts.project === id) return look.current()
+    net.reels().then(found => { setList(found); const other = found.find(each => each.id === facts.project); if (other && id) say(t('otherReel', other.title || t('reel', other.id)), '', { label: t('show'), run: () => setId(other.id) }) }, () => {})
+  }), [id, net, t])
+
+  // --- the video under the graphics
+  const wanted = reel?.video, address = wanted ? `${reel.id}/${wanted.file}/${wanted.size}` : ''
+  useEffect(() => {
+    if (!address) return
+    const stop = new AbortController()
+    let url = '', again = 0
+    setLoading(0)
+    net.video(reel.id, 'base', wanted, setLoading, stop.signal).then(blob => {
+      if (stop.signal.aborted) return
+      url = URL.createObjectURL(blob)
+      setVideo({ address, url, blob, pieces: wanted.pieces, length: wanted.length })
+      setLoading(null)
+    }, error => {
+      if (stop.signal.aborted) return
+      setLoading(null)
+      if (error instanceof Refused) look.current()
+      again = setTimeout(() => setAttempt(count => count + 1), SLOW)
+    })
+    return () => { clearTimeout(again); stop.abort(new Error('another video')); if (url) setTimeout(() => URL.revokeObjectURL(url), 2000) }
+  }, [address, net, attempt])
+  useEffect(() => { if (reel?.stage && !fontReady) net.font(data => loadFont(reel.stage.font, data)).then(() => setFontReady(true), () => ctx.setTimeout(() => setFontTry(count => count + 1), SLOW)) }, [reel?.stage?.font, fontReady, fontTry])
+  // after an edit the player stands where it shows, unless the person is at work on the tracks
+  useEffect(() => { if (reel?.last?.frame != null && mode === 'auto' && !clock.playing) clock.seek(reel.last.frame) }, [reel?.id, reel?.last?.rev])
+  useEffect(() => { if (reel && clock.frame > reel.length) clock.seek(reel.length - 1) }, [reel?.length])
+  useEffect(() => { if (reel && selected && !find(reel, selected)) select(null) }, [reel])
+
+  // --- what the person does
+  const refused = error => say(t(`refused.${{ conflict: 1, working: 1, busy: 1, no_space: 1, bad_file: 1, gone: 1, refused: 1 }[error.code] ? error.code : 'other'}`, error.rev), 'bad')
+  const act = async job => {
+    setSaving(true)
+    setMessage(null)
+    try {
+      asking.current++
+      const answer = await job()
+      asking.current++
+      take(answer)
+      return answer
+    } catch (error) {
+      if (error instanceof Refused) refused(error)
+      else say(t('lostAnswer'), 'bad')
+      stamp.current = ''
+      look.current() // the project is read again; an edit is never repeated by itself
+    } finally { setSaving(false) }
+  }
+  // Made for the version on the screen at this moment: a drag that began before somebody else's
+  // edit came is refused, not laid over it.
+  const edit = async change => {
+    clock.play(false)
+    const answer = await act(() => net.edit(reel.id, reel.rev, change))
+    if (!answer) return
+    setSaved(answer.rev)
+    if (change.op === 'restore' || change.op === 'cut') select(null)
+    const notes = notesOf(t, answer.notes)
+    if (notes) say(notes)
+    return true
+  }
+  const make = what => act(() => net.make(reel.id, what, reel.rev))
+  const mark = async (frame, text, tell) => {
+    const next = `${clockText(frame)} ${text}`, draft = await host.composer?.getDraft(null)
+    // the mark of the last press gives its place to the new one, what was typed stays
+    const done = draft && marked.current && draft.startsWith(marked.current)
+      ? await host.composer.setDraft(null, next + draft.slice(marked.current.length))
+      : await host.composer?.insertText(null, next, { mode: 'prefix' })
+    if (done) marked.current = next
+    else if (tell) say(t('noChat'))
+    if (done) host.composer.focus(null)
+  }
+  const download = async () => {
+    const stop = new AbortController()
+    leaving.current.push(() => stop.abort(new Error('closed')))
+    setSaved({ percent: 0 })
+    try {
+      const blob = await net.video(reel.id, 'final', reel.final, percent => setSaved({ percent }), stop.signal)
+      const link = document.createElement('a'), url = URL.createObjectURL(blob)
+      link.href = url
+      link.download = `${(reel.title || reel.id).replace(/[\\/:*?"<>|…]+/g, ' ').trim()}.mp4`
+      link.click()
+      setTimeout(() => URL.revokeObjectURL(url), 60000)
+    } catch (error) { if (!stop.signal.aborted) error instanceof Refused ? refused(error) : say(t('offline'), 'bad') }
+    setSaved(null)
+  }
+
+  const change = (key, facts) => setUploads(all => all.map(each => (each.key === key ? { ...each, ...facts } : each)))
+  const control = (each, state) => {
+    const found = controls.current.get(each.key)
+    if (found) found.state = state
+    if (state === 'drop') controls.current.delete(each.key) // the same file may be chosen again at once
+    if (state === 'drop') setUploads(all => all.filter(other => other.key !== each.key))
+  }
+  const onFiles = async files => {
+    if (files.some(file => !file.size)) say(t('refused.bad_file'), 'bad')
+    files = files.filter(file => file.size)
+    if (!files.length) return
+    let into = id
+    try { if (!into) { into = await net.create(); setId(into) } } catch (error) { return error instanceof Refused ? refused(error) : say(t('offline'), 'bad') }
+    setTab('files')
+    const rows = files.map(file => ({ reel: into, key: `${into}/${file.name}/${file.size}/${file.lastModified}`, name: file.name, size: file.size, have: 0, state: 'go', file, control: { state: 'go' } }))
+    const fresh = rows.filter(row => !controls.current.has(row.key))
+    for (const row of fresh) controls.current.set(row.key, row.control)
+    setUploads(all => [...all.filter(each => !fresh.some(row => row.key === each.key)), ...fresh])
+    for (const row of fresh) { // one after another: two at once share the same line
+      if (row.control.state === 'leave') return
+      try {
+        const answer = await net.upload(into, row.file, row.control, facts => change(row.key, facts))
+        if (answer) { asking.current++; take(answer); const number = answer.reel.sources.find(source => source.id === answer.source).number; change(row.key, { state: 'done', have: row.size, why: t(answer.new ? 'taken' : 'known', number) }) }
+      } catch (error) { change(row.key, { state: 'failed', why: t(`refused.${['no_space', 'bad_file'].includes(error.code) ? error.code : 'other'}`) }) }
+      if (controls.current.get(row.key) === row.control) controls.current.delete(row.key)
+    }
+  }
+
+  const editable = Boolean(reel?.clips.length) && !offline && !agentBusy && !saving && !BUSY.includes(phase)
+  const title = reel ? reel.title || t('reel', reel.id) : t('studio')
+  const studio = { t, lang, reel, phase, net, clock, video: video?.address.startsWith(`${id}/`) ? video : null, loading, fontReady, editable, offline, agentBusy, saving }
+  const turn = value => { setMode(value); ctx.storage.set('mode', value); setTab('edit') }
+  const open = value => { setTab(value); if (value === 'brief' || value === 'files') clock.play(false); if (body.current) body.current.scrollTop = 0 }
+
+  // --- states
+  const [tone, state, alive] = status(t, { reel, phase, offline, trouble, agentBusy, list })
+  const versions = reel ? t('versions', reel.rev, reel.video ? reel.video.rev : t('noVideo')) : ''
+  const note = reel ? noteOf({ t, reel, phase, offline, make, saving: saving || agentBusy, retry: () => { stamp.current = ''; look.current() }, ask: text => mark(clock.frame, text, true) }) : null
+  const manual = mode === 'manual' && tab === 'edit'
+  let content
+  if (trouble === 'enable' || (!reel && offline)) content = <Trouble t={t} text={t(trouble === 'enable' ? 'enable' : 'offlineNote')} head={t('offline')} act={{ label: t('again'), run: () => look.current() }} />
+  else if (trouble && !reel) content = <Trouble t={t} head={errorOf(t, trouble)} text={t('brokenText')} act={{ label: t('again'), run: () => look.current() }} />
+  else if (!id && !list) content = <p className="hint">{t('loading')}</p>
+  else if (!id || (reel && phase === 'empty' && tab !== 'files')) content = <div className="empty"><h2>{t('emptyTitle')}</h2><p>{t('emptyText')}</p><Drop t={t} onFiles={onFiles} first /><p className="small">{t('emptyPrivacy')}</p></div>
+  else if (!reel) content = <p className="hint">{t('loading')}</p>
+  else if (tab === 'text') content = <TextTab studio={studio} word={word} setWord={setWord} mark={mark} onCut={cut => { turn('manual'); select(cut); clock.seek(find(reel, cut).start) }} />
+  else if (tab === 'brief') content = <BriefTab studio={studio} />
+  else if (tab === 'files') content = <FilesTab studio={studio} uploads={uploads.filter(each => each.reel === reel.id)} control={control} onFiles={onFiles} />
+  else if (mode === 'manual') content = <Manual studio={studio} note={note} selected={selected} select={select} zoom={zoom} setZoom={setZoom} edit={edit} mark={mark} dirty={saved === reel.rev || phase === 'stale'} goText={clip => { setTab('text'); setWord(`${clip.clip}/${clip.words[0].id}`); clock.seek(clip.words[0].start); requestAnimationFrame(() => box.current?.querySelector(`[data-word="${clip.clip}/${clip.words[0].id}"]`)?.scrollIntoView({ block: 'center' })) }} />
+  else content = <Auto studio={studio} note={note} onPick={shot => { select(shot.id); mark(shot.start, `${nameOf(t, find(reel, shot.id))}: `) }} />
+
+  const working = phase === 'transcribe' || phase === 'work'
+  const foot = !reel || phase === 'empty' ? null
+    : working || phase === 'render' ? <button className="btn grow" disabled={offline || saving} onClick={() => act(() => net.stop(reel.id))}>{t(working ? 'stop' : 'cancel')}</button>
+      : !reel.clips.length ? null : <><button className="btn" data-act="undo" disabled={!editable || !reel.can_undo} onClick={() => edit({ op: 'undo' })}>{t(phase === 'final' ? 'undoEdit' : 'undo')}</button>
+        {phase === 'final' ? <button className="btn pri" data-act="download" disabled={offline || Boolean(saved?.percent != null)} onClick={download}>{saved?.percent != null ? t('downloading', saved.percent) : t('download')}</button>
+          : !reel.video ? <button className="btn pri" data-act="draft" disabled={!editable} onClick={() => make('draft')}>{t('makeDraft')}</button>
+            : <button className="btn pri" data-act="final" disabled={!editable} onClick={() => make('final')}>{t('makeFinal')}</button>}</>
+  const tabs = [['edit', t(mode === 'auto' ? 'tabEdit' : 'tabTracks')], ['text', t('tabText')], ['brief', t('tabBrief'), reel?.brief.tasks.length ? `${reel.brief.tasks.filter(task => task.state === 'done').length}/${reel.brief.tasks.length + reel.brief.gaps.length}` : ''], ['files', t('tabFiles'), reel ? String(reel.sources.length) : '']]
+  const arrows = event => { const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key]; if (!step) return; event.preventDefault(); const at = tabs.findIndex(each => each[0] === tab), next = tabs[(at + step + tabs.length) % tabs.length][0]; open(next); event.currentTarget.querySelector(`[data-tab="${next}"]`)?.focus() }
+  const close = () => { setMenu(false); opener.current?.focus() }
+  const walk = event => {
+    const step = { ArrowUp: -1, ArrowDown: 1 }[event.key]
+    if (event.key === 'Tab') setMenu(false)
+    if (!step) return
+    event.preventDefault()
+    const rows = [...event.currentTarget.children]
+    rows[(rows.indexOf(document.activeElement) + step + rows.length) % rows.length].focus()
+  }
+  const escape = event => { if (event.key === 'Escape') { if (menu) return close(); select(null); setWord('') } }
+
+  return <section className="reel-studio" data-touch={touch || undefined} data-phase={phase} aria-label={t('studio')} ref={box} onKeyDown={escape}><div className="studio">
+    <header className="st-head"><button className="st-title" onClick={() => { setMenu(!menu); net.reels().then(setList, () => {}) }} disabled={!list?.length && !reel} aria-expanded={Boolean(menu && list)} ref={opener} aria-haspopup="menu" aria-label={reel ? t('otherReels', title) : title}><b>{title}</b>{reel && <Icon name="down" />}</button>
+      {reel && <div className="seg" role="group" aria-label={t('who')}>{['auto', 'manual'].map(value => <button key={value} data-mode={value} onClick={() => turn(value)} aria-pressed={mode === value}>{t(value)}</button>)}</div>}</header>
+    {(reel || offline) && <div className="st-status" style={{ '--c': tone }} data-live={alive || undefined}><span className="dot" /><span role="status">{state}</span><span className="mono">{versions}</span></div>}
+    {reel && <nav className="tabs" role="tablist" onKeyDown={arrows}>{tabs.map(([name, label, count]) => <button key={name} role="tab" data-tab={name} aria-selected={tab === name} tabIndex={tab === name ? 0 : -1} onClick={() => open(name)}>{label}{count && <span className="n">{count}</span>}</button>)}</nav>}
+    {message && <div className="say" role="alert" data-tone={message.tone}><span>{message.text}</span>{message.act && <button className="link" onClick={() => { message.act.run(); setMessage(null) }}>{message.act.label}</button>}<button className="play" onClick={() => setMessage(null)} aria-label={t('close')}><Icon name="x" /></button></div>}
+    <div className="st-body" ref={body} data-tab={tab}>{content}</div>
+    {reel?.clips.length > 0 && !working && !manual && (tab === 'edit' || tab === 'text') && <div className="trans"><Transport studio={studio} /><Strip studio={studio} /></div>}
+    {foot && <footer className="st-foot">{foot}</footer>}
+    {menu && list && <><div className="veil" onClick={close} /><div className="menu" role="menu" ref={into => { if (into && !into.contains(document.activeElement)) (into.querySelector('[aria-current]') ?? into.firstChild)?.focus() }} onKeyDown={walk}>{list.map(each => <button role="menuitem" key={each.id} aria-current={each.id === id || undefined} onClick={() => { setId(each.id); close() }}><span className="cut">{each.title || t('reel', each.id)}</span><span className="mono">{t(`phases.${each.phase}`)}</span></button>)}</div></>}
+  </div></section>
+}
+
+const errorOf = (t, code) => { const own = t(`errors.${code}`); return own === `errors.${code}` ? t('error') : own }
+
+function status(t, { reel, phase, offline, trouble, agentBusy, list }) {
+  const blue = 'var(--portal-text-brand)', green = 'var(--portal-status-online)', amber = 'var(--portal-status-attention)', red = 'var(--portal-text-danger)', grey = 'var(--portal-text-quaternary)'
+  if (offline) return [grey, t('offline')]
+  if (trouble) return [red, errorOf(t, trouble)]
+  if (!reel) return [grey, list ? t('empty') : t('loading')]
+  if (phase === 'render') return [blue, t(reel.work.kind === 'final' ? 'renderFinal' : 'renderDraft'), true]
+  if (phase === 'transcribe' || phase === 'work') return [blue, t(phase), true]
+  if (agentBusy) return [blue, t('thinking'), true]
+  if (phase === 'waiting') return [grey, t(reel.clips.length ? 'assembled' : 'waiting')]
+  return [{ draft: green, final: green, stale: amber, error: red }[phase] ?? grey, t(phase)]
+}
+
+// The message about the state, above everything else in "Auto" and "By hand".
+function noteOf({ t, reel, phase, offline, make, saving, retry, ask }) {
+  if (offline) return <div className="note" role="alert"><b>{t('offline')}</b><span className="dim">{t('offlineNote')}</span><div className="row"><button className="btn sm" onClick={retry}>{t('reconnect')}</button></div></div>
+  const work = reel.work
+  if (phase === 'render') return <div className="note" role="status"><b>{t(work.kind === 'final' ? 'renderFinal' : 'renderDraft')}: {t('percent', work.percent ?? 0)}</b><Bar value={work.percent ?? 0} /><span className="dim">{t('renderNote')}</span></div>
+  if (phase === 'final') return <div className="note" role="status"><b>{t('final')}</b><span className="mono">{t('finalSize', t('seconds', Math.round(reel.length / 30)), t('mb', megabytes(reel.final.size)))}</span><span className="dim">{t('finalNote')}</span></div>
+  if (phase === 'error') return <div className="note" data-tone="bad" role="alert"><b>{errorOf(t, work.code)}</b>{work.error && <span className="why" lang="en">{work.error}</span>}<div className="row">{work.kind !== 'prepare' && <button className="btn sm" data-act="retry" disabled={saving} onClick={() => make(work.kind)}>{t('again')}</button>}<button className="link" onClick={() => ask(`${errorOf(t, work.code)}. `)}>{t('askAgent')}</button></div></div>
+  if (phase === 'stale') return <div className="note" role="status"><span>{t('staleNote')}</span><div className="row"><button className="btn sm" data-act="update" disabled={saving} onClick={() => make('draft')}>{t('update')}</button></div></div>
+  if (phase === 'waiting' && reel.clips.length) return <div className="note" role="status"><span>{t('assembledText')}</span></div>
+  return null
+}
+
+const Trouble = ({ head, text, act }) => <div className="empty" role="alert"><h2>{head}</h2><p>{text}</p><button className="btn" onClick={act.run}>{act.label}</button></div>

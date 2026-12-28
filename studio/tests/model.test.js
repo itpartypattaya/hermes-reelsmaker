@@ -1,0 +1,168 @@
+import assert from 'node:assert/strict'
+import test from 'node:test'
+import { dropClip, marks, moveOver, pictureAt, plan, shiftClip, shots, stepOver, trimClip } from '../model.js'
+
+// c1: words w1..w4 of s1; c2: a silent shot; c3: words w9..w11 of s1. 10 frames a word.
+const word = (n, start) => ({ id: `w${n}`, to: `w${n}`, text: `слово${n}`, start, end: start + 8 })
+const reel = (more = {}) => ({
+  length: 130,
+  footage: 130,
+  clips: [
+    { clip: 'c1', src: 's1', at: 0, n: 40, first: 0, trim: [0, 0], limit: 300, kind: 'video', words: [1, 2, 3, 4].map((n, i) => word(n, i * 10)) },
+    { clip: 'c2', src: 's2', at: 40, n: 60, first: 20, trim: [0, 0], limit: 90, kind: 'video', words: [] },
+    { clip: 'c3', src: 's1', at: 100, n: 30, first: 80, trim: [0, 0], limit: 300, kind: 'video', words: [9, 10, 11].map((n, i) => word(n, 100 + i * 10)) }
+  ],
+  cuts: [], scenes: [], inserts: [], ...more
+})
+const insert = { type: 'insert', id: 'i1', src: 's3', in: 5, start: 10, end: 28, at: [{ clip: 'c1', from: 'w2', to: 'w3' }] }
+
+test('a clip dropped behind the middle of the next one goes after it', () => {
+  assert.deepEqual(dropClip(reel(), 'c1', 71).edit, { op: 'move', clip: 'c1', after: 'c2' })
+  assert.deepEqual(dropClip(reel(), 'c3', 5).edit, { op: 'move', clip: 'c3', after: 'start' })
+  assert.deepEqual(dropClip(reel(), 'c1', 900).edit, { op: 'move', clip: 'c1', after: 'c3' }, 'past the end is the end')
+})
+
+test('a clip dropped where it stood makes no revision', () => {
+  assert.equal(dropClip(reel(), 'c2', 69).edit, null)
+  assert.equal(dropClip(reel(), 'c1', 3).edit, null)
+})
+
+test('the keys move a clip one place and stop at the ends', () => {
+  assert.deepEqual(shiftClip(reel(), 'c1', 1), { op: 'move', clip: 'c1', after: 'c2' })
+  assert.deepEqual(shiftClip(reel(), 'c2', -1), { op: 'move', clip: 'c2', after: 'start' })
+  assert.equal(shiftClip(reel(), 'c1', -1), null)
+  assert.equal(shiftClip(reel(), 'c3', 1), null)
+})
+
+test('a trim adds to the shift made before and never goes past the source or eats the clip', () => {
+  const clip = { ...reel().clips[1], trim: [2, -4] }
+  assert.deepEqual(trimClip(clip, 0, 6), { by: 6, n: 54, edit: { op: 'trim', clip: 'c2', trim: [8, -4] } })
+  assert.equal(trimClip(clip, 0, -50).by, -20, 'the source begins 20 frames earlier')
+  assert.equal(trimClip(clip, 1, 50).by, 10, 'the source has 90 frames')
+  assert.equal(trimClip(clip, 1, -500).n, 15)
+})
+
+test('a clip of one short word is never made longer by a button that shortens', () => {
+  const short = { ...reel().clips[0], first: 30, n: 9 }
+  assert.equal(trimClip(short, 0, 6).edit, null)
+  assert.equal(trimClip(short, 1, -6).edit, null)
+  assert.equal(trimClip(short, 1, 6).n, 15)
+})
+
+test('a photo can stay longer, but has no beginning to cut from', () => {
+  const photo = { ...reel().clips[1], kind: 'photo', first: 0, limit: null }
+  assert.equal(trimClip(photo, 1, 900).n, 960)
+  assert.equal(trimClip(photo, 0, 10).edit, null)
+})
+
+test('an insert goes to the nearest word and keeps its length in words', () => {
+  const moved = moveOver(reel(), insert, 113)
+  assert.deepEqual(moved.edit, { op: 'change_insert', insert: 'i1', at: { clip: 'c3', from: 'w10', to: 'w11' } })
+  assert.equal(moved.said, 'слово10')
+  assert.deepEqual(moveOver(reel(), insert, 122).edit.at, { clip: 'c3', from: 'w11', to: 'w11' }, 'only one word is left there')
+})
+
+test('an insert put back on its own word makes no revision', () => {
+  assert.equal(moveOver(reel(), insert, 12).edit, null)
+})
+
+test('over a silent shot an insert holds on to frames of the source', () => {
+  assert.deepEqual(moveOver(reel(), insert, 50).edit.at, { clip: 'c2', frame: 30, to_frame: 48 })
+})
+
+test('the keys take an insert word by word', () => {
+  assert.deepEqual(stepOver(reel(), insert, 1).at, { clip: 'c1', from: 'w3', to: 'w4' })
+  assert.deepEqual(stepOver(reel(), insert, -1).at, { clip: 'c1', from: 'w1', to: 'w2' })
+  assert.equal(stepOver(reel(), { ...insert, start: 0, end: 18 }, -1), null)
+})
+
+test('the keys lead through a silent shot and out of it on the other side', () => {
+  let item = { ...insert, start: 30, end: 38, at: [{ clip: 'c1', from: 'w4', to: 'w4' }] }
+  const seen = []
+  for (let i = 0; i < 12; i++) {
+    const edit = stepOver(reel(), item, 1)
+    if (!edit) break
+    seen.push(edit.at.clip)
+    const start = edit.at.from ? reel().clips.flatMap(clip => clip.words).find(each => each.id === edit.at.from).start : 40 + edit.at.frame - 20
+    item = { ...item, start, end: start + 8, at: [edit.at] }
+  }
+  assert.deepEqual([...new Set(seen)], ['c2', 'c3'])
+})
+
+test('a word that a trim has taken away holds nothing', () => {
+  const edit = reel()
+  edit.clips[2].words[2].end = edit.clips[2].words[2].start
+  assert.equal(moveOver(edit, insert, 125).edit.at.from, 'w10')
+})
+
+test('a fix of two words is left whole by a move', () => {
+  const edit = reel()
+  edit.clips[2].words = [{ ...word(9, 100), to: 'w10' }, word(11, 120)]
+  assert.deepEqual(moveOver(edit, { ...insert, end: 18 }, 101).edit.at, { clip: 'c3', from: 'w9', to: 'w10' })
+})
+
+// --- the old video in the new order
+
+const old = [{ clip: 'c1', src: 's1', at: 0, n: 40, first: 0 }, { clip: 'c2', src: 's2', at: 40, n: 60, first: 20 }, { clip: 'c3', src: 's1', at: 100, n: 30, first: 80 }]
+const placed = list => { let at = 0; return list.map(piece => { const out = { ...piece, at }; at += piece.n; return out }) }
+
+test('an edit that did not touch the clips plays the video as it is', () => {
+  assert.deepEqual(plan(old, old).map(({ at, n, from }) => [at, n, from]), [[0, 130, 0]])
+})
+
+test('moved clips play from their old places', () => {
+  const now = placed([old[2], old[0], old[1]])
+  assert.deepEqual(plan(now, old).map(({ at, n, from }) => [at, n, from]), [[0, 30, 100], [30, 100, 0]])
+})
+
+test('what the old video never had is a gap, not a wrong picture', () => {
+  const now = placed([{ ...old[0], n: 60 }, old[2]])
+  assert.deepEqual(plan(now, old).map(({ at, n, from }) => [at, n, from]), [[0, 40, 0], [40, 20, null], [60, 30, 100]])
+})
+
+test('a phrase that stands in the reel twice plays from its own clip', () => {
+  const twice = placed([{ clip: 'c5', src: 's1', n: 20, first: 0 }, { clip: 'c1', src: 's1', n: 40, first: 0 }])
+  assert.deepEqual(plan(twice, twice).map(({ at, n, from }) => [at, n, from]), [[0, 60, 0]])
+})
+
+test('a clip made longer goes back to its own picture as soon as it has one', () => {
+  // another clip shows the same frames of the source with its own camera and inserts
+  const before = placed([{ clip: 'c7', src: 's1', n: 100, first: 0 }, { clip: 'c8', src: 's1', n: 40, first: 40 }])
+  const now = placed([{ clip: 'c8', src: 's1', n: 60, first: 20 }])
+  assert.deepEqual(plan(now, before).map(({ at, n, from }) => [at, n, from]), [[0, 20, 20], [20, 40, 100]])
+})
+
+test('every frame of the reel is in exactly one span', () => {
+  const now = placed([{ ...old[2], first: 70, n: 50 }, { ...old[0], first: 10, n: 45 }, old[1]])
+  const spans = plan(now, old)
+  let at = 0
+  for (const span of spans) { assert.equal(span.at, at); at += span.n }
+  assert.equal(at, 155)
+})
+
+// --- pictures
+
+test('the storyboard shows an insert as a picture of its own between two of the speaker', () => {
+  const list = shots(reel({ inserts: [insert], cuts: [{ id: 'c9', at: 40, n: 5 }] }))
+  assert.deepEqual(list.map(({ id, start, end, src, frame }) => [id, start, end, src, frame]), [
+    ['c1', 0, 10, 's1', 0], ['i1', 10, 28, 's3', 5], ['c1', 28, 40, 's1', 28], ['c2', 40, 100, 's2', 20], ['c3', 100, 130, 's1', 80]])
+  assert.equal(list[2].cut, true)
+  assert.equal(list[1].said, 'слово2 слово3')
+})
+
+test('an insert is over the speaker, the final card is over nothing', () => {
+  const edit = reel({ inserts: [insert] })
+  assert.deepEqual(pictureAt(edit, 12), { src: 's3', frame: 7, fit: undefined })
+  assert.deepEqual(pictureAt(edit, 101), { src: 's1', frame: 81, fit: undefined })
+  assert.equal(pictureAt(edit, 130), null)
+})
+
+test('a photo has one picture, whatever the frame', () => {
+  const edit = { inserts: [], pieces: [{ src: 's3', at: 0, n: 45, first: 0, kind: 'photo' }] }
+  assert.equal(pictureAt(edit, 30).frame, 0)
+})
+
+test('the ruler has few marks and always the end', () => {
+  assert.deepEqual(marks(38 * 30, 6), [0, 300, 600, 900, 1140])
+  assert.ok(marks(600 * 30, 6).length <= 8)
+})

@@ -1,0 +1,183 @@
+// The arithmetic of the screen, without the screen: what is where, what a drag means, which frame
+// of the old video shows a place of the new edit. Time is in frames, 30 a second, as in the project.
+export const FPS = 30
+export const KEEP = 15 // frames that a trim always leaves of a clip
+
+export const clock = frames => {
+  const seconds = Math.max(0, Math.floor(frames / FPS + 1e-6))
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`
+}
+export const tenths = (frames, lang) => (Math.round(frames / 3) / 10).toLocaleString(lang)
+export const clamp = (value, low, high) => Math.min(high, Math.max(low, value))
+export const hasCard = reel => reel.length > reel.footage
+
+// A shift by hand may have taken a word out of its clip: it has no length then and holds nothing.
+export const allWords = reel => reel.clips.flatMap(clip => clip.words.filter(word => word.end > word.start).map(word => ({ ...word, clip: clip.clip })))
+
+// The word being said; in a pause the last one said, so that a mark does not blink between words.
+export const wordAt = (words, frame) => words.findIndex(word => frame >= word.start && frame < word.end)
+
+export const find = (reel, id) => {
+  if (!id) return null
+  if (id === 'music') return reel.music && { type: 'music', id, start: 0, end: reel.length, ...reel.music }
+  const clip = reel.clips.findIndex(each => each.clip === id)
+  if (clip >= 0) return { type: 'clip', number: clip + 1, start: reel.clips[clip].at, end: reel.clips[clip].at + reel.clips[clip].n, ...reel.clips[clip], id }
+  const scene = reel.scenes.find(each => each.id === id)
+  if (scene) return { ...scene, type: 'scene', scene: scene.type }
+  const insert = reel.inserts.find(each => each.id === id)
+  if (insert) return { ...insert, type: 'insert', number: reel.inserts.indexOf(insert) + 1 }
+  const cut = reel.cuts.find(each => each.id === id)
+  return cut ? { ...cut, type: 'cut', start: cut.at, end: cut.at } : null
+}
+
+// --- the storyboard: one picture for every change of what is seen ---------------------------------
+
+export function shots(reel) {
+  const out = []
+  const inserts = [...reel.inserts].sort((a, b) => a.start - b.start)
+  for (const clip of reel.clips) {
+    const end = clip.at + clip.n
+    let at = clip.at
+    const own = to => {
+      if (to - at >= 6) out.push({ id: clip.clip, clip: clip.clip, start: at, end: to, src: clip.src, frame: clip.first + at - clip.at, fit: clip.fit })
+    }
+    for (const insert of inserts) {
+      const from = Math.max(insert.start, at), to = Math.min(insert.end, end)
+      if (from >= to) continue
+      own(from)
+      out.push({ id: insert.id, clip: clip.clip, start: from, end: to, src: insert.src, frame: insert.in + from - insert.start, fit: insert.fit })
+      at = to
+    }
+    own(end)
+    const last = out[out.length - 1]
+    if (last && reel.cuts.some(cut => cut.at === end)) last.cut = true
+  }
+  const words = allWords(reel)
+  for (const shot of out) shot.said = words.filter(word => word.start >= shot.start - 2 && word.start < shot.end - 2).map(word => word.text).join(' ')
+  const card = reel.scenes.find(scene => scene.fixed === 'end')
+  if (card) out.push({ id: card.id, start: card.start, end: card.end, card: true, said: card.text.replace(/\n/g, ' ') })
+  return out
+}
+
+// What is seen in one frame of an edit: `pieces` and `inserts` of the reel or of its last version.
+export function pictureAt(edit, frame) {
+  const insert = edit.inserts.find(each => frame >= each.start && frame < each.end)
+  const shown = (from, at) => ({ src: from.src, frame: from.kind === 'photo' ? 0 : at, fit: from.fit })
+  if (insert) return shown(insert, insert.in + frame - insert.start)
+  const piece = (edit.pieces ?? edit.clips).find(each => frame >= each.at && frame < each.at + each.n)
+  return piece ? shown(piece, piece.first + frame - piece.at) : null
+}
+
+// --- the old video in the order of the new edit ---------------------------------------------------
+
+// Spans [at, at + n) of the reel, each with the place `from` in the video that shows the same frames
+// of the source, or `from: null` when the video has no such frames.
+export function plan(clips, pieces) {
+  const out = []
+  const add = (at, n, from) => {
+    const last = out[out.length - 1]
+    if (last && from !== null && last.from !== null && last.from + last.n === from) last.n += n
+    else out.push({ at, n, from })
+  }
+  for (const clip of clips) {
+    // the same clip first: a phrase that is said twice in the reel keeps its own picture
+    const same = pieces.filter(piece => piece.src === clip.src).sort((a, b) => (b.clip === clip.clip) - (a.clip === clip.clip))
+    let done = 0
+    while (done < clip.n) {
+      const frame = clip.first + done
+      const piece = same.find(each => frame >= each.first && frame < each.first + each.n)
+      if (piece) {
+        // over the picture of another clip only as far as this clip has none of its own
+        const own = same.filter(each => each.clip === clip.clip && piece.clip !== clip.clip && each.first > frame).map(each => each.first - frame)
+        const n = Math.min(clip.n - done, piece.first + piece.n - frame, ...own)
+        add(clip.at + done, n, piece.at + frame - piece.first)
+        done += n
+      } else {
+        const next = Math.min(clip.first + clip.n, ...same.map(each => each.first).filter(first => first > frame))
+        add(clip.at + done, next - frame, null)
+        done += next - frame
+      }
+    }
+  }
+  return out
+}
+
+export const spanAt = (spans, frame) => spans.find(span => frame >= span.at && frame < span.at + span.n) ?? null
+
+// --- what a hand does ------------------------------------------------------------------------------
+
+// The place of a clip dropped with its middle over frame `middle`; null when it stays where it was.
+export function dropClip(reel, id, middle) {
+  const others = reel.clips.filter(clip => clip.clip !== id)
+  let place = others.findIndex(clip => middle < clip.at + clip.n / 2)
+  if (place < 0) place = others.length
+  const after = place ? others[place - 1].clip : 'start'
+  const at = place < others.length ? others[place].at : reel.footage
+  return { at, after, edit: place === reel.clips.findIndex(clip => clip.clip === id) ? null : { op: 'move', clip: id, after } }
+}
+
+export function shiftClip(reel, id, step) {
+  const place = reel.clips.findIndex(clip => clip.clip === id), to = place + step
+  if (place < 0 || to < 0 || to >= reel.clips.length) return null
+  const others = reel.clips.filter(clip => clip.clip !== id)
+  return { op: 'move', clip: id, after: to ? others[to - 1].clip : 'start' }
+}
+
+// An edge moved by `by` frames, to the right is plus. The source ends somewhere, and a bit stays.
+export function trimClip(clip, edge, by) {
+  if (edge === 0) by = clamp(by, -clip.first, Math.max(0, clip.n - KEEP))
+  else by = clamp(by, Math.min(0, KEEP - clip.n), clip.limit == null ? Infinity : clip.limit - clip.first - clip.n)
+  if (clip.kind === 'photo' && edge === 0) by = 0 // a photo has no beginning to cut from
+  const trim = [...clip.trim]
+  trim[edge] += by
+  return { by, n: clip.n + (edge ? by : -by), edit: by ? { op: 'trim', clip: clip.clip, trim } : null }
+}
+
+const partOf = (clip, first, last) => ({ clip: clip.clip, from: clip.words[first].id, to: clip.words[last].to })
+
+// A scene or an insert holds on to words, so it goes to the nearest word and keeps its length in
+// words; over a silent clip it holds on to frames. null: it is there already.
+export function moveOver(reel, item, frame) {
+  const field = item.type === 'scene' ? 'scene' : 'insert'
+  const clip = reel.clips.find(each => frame >= each.at && frame < each.at + each.n) ?? (frame < 0 ? reel.clips[0] : reel.clips[reel.clips.length - 1])
+  let at, start, said = ''
+  const words = allWords(reel)
+  if (words.some(word => word.clip === clip.clip)) {
+    let near = 0
+    words.forEach((word, i) => { if (Math.abs(word.start - frame) < Math.abs(words[near].start - frame)) near = i })
+    const word = words[near], home = reel.clips.find(each => each.clip === word.clip)
+    const first = home.words.findIndex(each => each.id === word.id)
+    const count = Math.max(1, words.filter(each => each.start >= item.start && each.start < item.end).length)
+    at = partOf(home, first, Math.min(home.words.length - 1, first + count - 1))
+    start = word.start
+    said = word.text
+  } else {
+    start = clamp(Math.round(frame), clip.at, Math.max(clip.at, clip.at + clip.n - KEEP))
+    const from = clip.first + start - clip.at
+    at = { clip: clip.clip, frame: from, to_frame: Math.min(clip.first + clip.n, from + item.end - item.start) }
+  }
+  const stays = item.at?.length === 1 && Object.keys(at).every(key => item.at[0][key] === at[key])
+  return { start, said, edit: stays ? null : { op: `change_${field}`, [field]: item.id, at } }
+}
+
+// By the keys: from word to word, and over silent clips by a fifth of a second.
+export function stepOver(reel, item, step) {
+  const words = allWords(reel)
+  const stops = reel.clips.flatMap(clip => {
+    const own = words.filter(word => word.clip === clip.clip)
+    return own.length ? own.map(word => word.start) : Array.from({ length: Math.max(1, Math.ceil((clip.n - KEEP) / 6)) }, (_, i) => clip.at + i * 6)
+  })
+  let now = 0
+  stops.forEach((at, i) => { if (Math.abs(at - item.start) < Math.abs(stops[now] - item.start)) now = i })
+  return stops[now + step] === undefined ? null : moveOver(reel, item, stops[now + step]).edit
+}
+
+export const restoring = cut => (cut.clip ? { op: 'join', clip: cut.clip } : { op: 'restore', piece: cut.id })
+
+// Marks for the ruler: round steps, about `most` of them at the largest, and the end.
+export function marks(length, most) {
+  const step = [1, 2, 4, 5, 10, 15, 30, 60, 120, 300].find(each => length / FPS / each <= most) ?? 600
+  const out = []
+  for (let at = 0; at < length - step * FPS * 0.6; at += step * FPS) out.push(at)
+  return [...out, length]
+}

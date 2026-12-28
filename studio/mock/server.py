@@ -1,0 +1,136 @@
+"""The Studio outside Hermes: the shipped `desktop/plugin.js` and the real backend on a plain page.
+
+    python studio/mock/server.py DATA PORT --modules NODE_MODULES [--tokens FILE.css] [--tempo S]
+        [--real]
+
+NODE_MODULES is a folder with react and react-dom. FILE.css gives the roles of the Hermes theme;
+without it the page uses plain colours of its own. The page takes ?view=panel|page|phone,
+?theme=light|dark, ?lang=ru|en and ?reel=ID. With --real the work is done by the engine of the
+plugin: it takes ffmpeg, Chromium and the media libraries.
+"""
+
+from __future__ import annotations
+
+import argparse
+import importlib.util
+import subprocess
+import types
+from pathlib import Path
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parent.parent
+TYPES = {".js": "text/javascript", ".css": "text/css", ".html": "text/html"}
+
+
+def load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def vendor(modules: Path, out: Path) -> None:
+    """React as one file: Hermes gives plugins its own copy, here it comes from NODE_MODULES."""
+    if out.exists():
+        return
+    entry = out.with_name("entry.js")
+    entry.write_text(
+        "import * as React from 'react'\nimport * as jsx from 'react/jsx-runtime'\n"
+        "import { createRoot } from 'react-dom/client'\n"
+        "export { React, jsx, createRoot }\n"
+    )
+    command = ["bun", "build", str(entry), "--outfile", str(out), "--target", "browser"]
+    command += ["--define", 'process.env.NODE_ENV="production"']
+    link = out.with_name("node_modules")
+    if not link.exists():
+        import shutil
+
+        shutil.copytree(modules, link)
+    subprocess.run(command, check=True, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL)
+
+
+def app(data: Path, tempo: float, tokens: Path | None, real: bool = False):
+    from fastapi import Body, FastAPI, HTTPException
+    from fastapi.responses import Response
+
+    backend = load("studio_backend", ROOT / "dashboard" / "plugin_api.py")
+    engine = load("studio_engine", HERE / "engine.py").make(backend.view, tempo)
+    demo = load("studio_demo", HERE / "demo.py")
+    panel = backend.Panel(None if real else engine)
+    events = types.SimpleNamespace(emit=lambda name, facts: True)
+    own = types.SimpleNamespace(data_dir=data, events=events, settings={})
+    page = FastAPI()
+    given = Body()  # noqa: F841
+    router = panel.build_router(types.SimpleNamespace(services=own))
+    page.include_router(router, prefix="/api/plugins/hermes-reelsmaker")
+    projects = data / "projects"
+
+    @page.post("/mock/demo")
+    def make_demo(base: bool = True):
+        name = demo.build(
+            backend.Project, backend.ops.edit, projects, data / "material", plain=real
+        )
+        project = backend.Project.open(projects, name)
+        if base and not real:
+            engine.join(project)
+        return {"id": name}
+
+    @page.post("/mock/base/{reel}/{kind}")
+    def join(reel: str, kind: str):
+        engine.join(backend.Project.open(projects, reel), kind)
+        return {}
+
+    @page.post("/mock/state/{reel}")
+    def state(reel: str, facts: dict = given):
+        project = backend.Project.open(projects, reel)
+        if facts:
+            engine.write(project, **facts)
+        else:
+            (project.folder / "jobs" / "state.json").unlink(missing_ok=True)
+        return {}
+
+    @page.post("/mock/agent/{reel}")
+    def agent(reel: str, edits: list = given):
+        project = backend.Project.open(projects, reel)
+        return backend.ops.edit(project, project.load().rev, "agent", edits)
+
+    @page.get("/mock/file/{reel}/{name}")
+    def raw(reel: str, name: str):
+        return backend.Project.open(projects, reel).load().data[name]
+
+    @page.get("/{path:path}")
+    def file(path: str):
+        if path == "tokens.css":
+            content = tokens.read_text("utf-8") if tokens else ""
+            return Response(content, media_type="text/css")
+        folder = {"vendor.js": data, "desktop/plugin.js": ROOT}.get(path, HERE)
+        found = (folder / (path or "index.html")).resolve()
+        if not found.is_relative_to(folder.resolve()) or not found.is_file():
+            raise HTTPException(404)
+        kind = TYPES.get(found.suffix, "application/octet-stream")
+        headers = {"cache-control": "no-store"}
+        return Response(found.read_bytes(), media_type=kind, headers=headers)
+
+    return page
+
+
+if __name__ == "__main__":
+    import uvicorn
+
+    options = argparse.ArgumentParser()
+    options.add_argument("data", type=Path)
+    options.add_argument("port", type=int)
+    options.add_argument("--modules", type=Path, required=True)
+    options.add_argument("--tokens", type=Path)
+    options.add_argument("--tempo", type=float, default=0.4)
+    options.add_argument("--real", action="store_true", help="the engine of the plugin itself")
+    given = options.parse_args()
+    folder = given.data.resolve()
+    folder.mkdir(parents=True, exist_ok=True)
+    vendor(given.modules.resolve(), folder / "vendor.js")
+    uvicorn.run(
+        app(folder, given.tempo, given.tokens, given.real),
+        host="127.0.0.1",
+        port=given.port,
+        log_level="warning",
+    )

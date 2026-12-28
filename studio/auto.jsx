@@ -1,0 +1,103 @@
+import { useMemo, useState } from 'react'
+import { Bar, describe, Icon, nameOf } from './bits.jsx'
+import { clock as clockText, find, pictureAt, shots, tenths } from './model.js'
+import { Picture, Player, useClock, useDrawings } from './player.jsx'
+
+const STEPS = 6
+
+// Where the work is, from what is there already: nothing here is remembered by the screen, so after
+// a restart it shows the same.
+export function stepOf(reel, phase) {
+  const step = reel.work?.step ?? ''
+  if (phase === 'transcribe') return 1
+  if (!reel.clips.length) return reel.sources.some(source => source.kind === 'video' && !source.said) && phase !== 'work' ? 1 : 2
+  if (phase !== 'work') return 2
+  if (step === 'sound') return 4
+  if (step === 'joining') return 5
+  return 3
+}
+
+function Steps({ t, now }) {
+  return <ol className="steps">{Array.from({ length: STEPS }, (_, i) => {
+    const state = i < now ? 'ok' : i === now ? 'on' : 'wait'
+    return <li data-s={state} key={i}><Icon name={{ ok: 'ok', on: 'spin', wait: 'wait' }[state]} className={state === 'on' ? 'spin' : ''} /><span>{t(`steps.${i}`)}</span></li>
+  })}</ol>
+}
+
+function readyShots(reel, list) {
+  const { ready, percent = 0 } = reel.work ?? {}
+  return list.filter(shot => shot.card ? false : ready ? ready.includes(shot.clip) : shot.end <= (percent / 90) * reel.footage).length
+}
+
+export function Storyboard({ studio, limit, onPick }) {
+  const { t, reel, net, clock, fontReady, lang } = studio
+  const list = useMemo(() => shots(reel), [reel])
+  const busy = limit != null
+  const shown = busy ? list.slice(0, limit) : list
+  const titles = useMemo(() => (reel.stage && (reel.stage.hook || reel.stage.end || reel.stage.frame) ? { ...reel.stage, captions: undefined } : null), [reel])
+  const middles = shown.map(shot => Math.floor(Math.min(shot.start + 20, (shot.start + shot.end) / 2)))
+  const [drawings, offstage] = useDrawings(titles, fontReady, middles)
+  const now = useClock(clock, at => list.findIndex(shot => at.frame >= shot.start && at.frame < shot.end))
+  return <>{offstage}<ul className="shots">{list.map((shot, i) => {
+    if (i >= shown.length) return <li key={`${shot.id}-${shot.start}`}><div className="ghost" /><span className="mono">&nbsp;</span></li>
+    const fresh = busy && i === shown.length - 1
+    const place = shot.card ? null : { ...pictureAt(reel, middles[i]) }
+    return <li key={`${shot.id}-${shot.start}`} data-cut={shot.cut && !busy ? '' : undefined}>
+      <button className="shot" data-new={fresh ? '' : undefined} aria-pressed={!busy && i === now} aria-label={`${clockText(shot.start)}, ${shot.said || nameOf(t, find(reel, shot.id))}`} onClick={() => { clock.play(false); clock.seek(middles[i]); onPick?.(shot) }}>
+        <Picture net={net} reel={reel.id} place={place} drawing={drawings[middles[i]]} />
+        <span className="mono">{fresh ? t('fresh') : t('seconds', tenths(shot.end - shot.start, lang))}</span><span className="ph">{shot.said}</span>
+      </button></li>
+  })}</ul></>
+}
+
+export function Task({ studio, task }) {
+  const { t, clock } = studio
+  const kind = task.state === 'done' ? (task.check === 'code' ? 'ok' : 'eye') : task.state === 'failed' ? 'bad' : 'wait'
+  const why = task.why || { eye: t('checkYourself'), bad: t('failed'), ok: '', wait: t(task.state === 'recheck' ? 'recheck' : 'todo') }[kind]
+  return <li className={kind}><Icon name={{ ok: 'ok', bad: 'warn', eye: 'eye', wait: 'wait' }[kind]} /><span className="t">{task.quote}</span>
+    {task.at != null && <button className="chip" onClick={() => clock.seek(task.at)} aria-label={t('goTo', clockText(task.at))}>{clockText(task.at)}</button>}
+    {why && <span className="why">{why}</span>}</li>
+}
+
+export const doneTasks = reel => reel.brief.tasks.filter(task => task.state === 'done' && task.check === 'code')
+
+function BeforeAfter({ studio }) {
+  const { t, reel, net, fontReady } = studio
+  const last = reel.last, moment = last?.frame
+  const frames = useMemo(() => (moment == null ? [] : [moment]), [moment])
+  const [old, offstage] = useDrawings(last?.before?.stage, fontReady, frames)
+  const compare = Boolean(last?.before)
+  return <div className={`top2 ${compare ? '' : 'one'}`}>{offstage}
+    {compare && <Picture net={net} reel={reel.id} place={pictureAt(last.before, moment)} drawing={old[moment]}><span className="tag old">{t('before')}</span></Picture>}
+    <Player {...studio} big>{compare && <span className="tag">{t('after')}</span>}</Player>
+    <p className="chg"><span className="mono">{t('version', reel.rev)}</span>{last ? describe(t, last.changes) : t('noChanges')}</p></div>
+}
+
+export function Auto({ studio, note, onPick }) {
+  const { t, reel, phase, lang, agentBusy } = studio
+  const [done, setDone] = useState(false), [past, setPast] = useState(false)
+  const working = phase === 'transcribe' || phase === 'work' || (phase === 'waiting' && agentBusy)
+  if (working) {
+    const now = stepOf(reel, phase), percent = reel.work && phase !== 'waiting' ? reel.work.percent ?? 0 : 0
+    const list = shots(reel), limit = phase === 'work' ? readyShots(reel, list) : list.length
+    return <div className="auto"><div className="now" role="status"><div className="l"><b>{t(`now.${now}`)}</b><span className="mono">{t('stepOf', now + 1, STEPS)}</span></div><Bar value={((now + percent / 100) / STEPS) * 100} /></div>
+      <div className="frames">{reel.clips.length ? <Storyboard studio={studio} limit={limit} /> : <><Materials studio={studio} /><p className="hint">{t('firstFrames')}</p></>}</div><Steps t={t} now={now} /></div>
+  }
+  if (!reel.video && !reel.clips.length) return <div className="auto">{note && <div className="nt">{note}</div>}<div className="now"><div className="l"><b>{t('waitingTitle')}</b></div><p className="dim">{t('waitingText')}</p></div><div className="frames"><Materials studio={studio} /></div></div>
+  const ready = doneTasks(reel), need = reel.brief.tasks.filter(task => !ready.includes(task)), all = reel.brief.tasks.length + reel.brief.gaps.length
+  const cut = reel.cuts.reduce((sum, each) => sum + each.n, 0)
+  return <div className="auto">{note && <div className="nt">{note}</div>}<BeforeAfter studio={studio} />
+    <div className="frames"><div className="hd"><h3>{t('frames')}</h3><span className="mono">{t('totals', tenths(reel.length, lang), Math.round(cut / 30))}</span></div><Storyboard studio={studio} onPick={onPick} /></div>
+    {all > 0 && <div className="attn"><div className="sec"><h3>{t('yourInstruction')}</h3><span className="mono">{t('doneOf', reel.brief.tasks.filter(task => task.state === 'done').length, all)}</span></div>
+      <ul className="list">{reel.brief.gaps.map(gap => <Gap t={t} text={gap} key={gap} />)}{need.map(task => <Task studio={studio} task={task} key={task.id} />)}{done && ready.map(task => <Task studio={studio} task={task} key={task.id} />)}</ul>
+      {ready.length > 0 && <button className="fold" onClick={() => setDone(!done)} aria-expanded={done}><Icon name="right" />{done ? t('hideDone') : t('moreDone', ready.length)}</button>}</div>}
+    {reel.history.length > 0 && <div className="histo"><button className="fold" onClick={() => setPast(!past)} aria-expanded={past}><Icon name="right" />{t('history')}</button>
+      {past && <ol className="steps past">{reel.history.map(each => <li key={each.rev}><span className="mono">{each.rev}</span><span>{describe(t, each.changes)}</span><span className="mono">{t(each.by === 'person' ? 'byPerson' : 'byAgent')}</span></li>)}</ol>}</div>}</div>
+}
+
+export const Gap = ({ t, text }) => <li className="bad"><Icon name="warn" /><span className="t">«{text.replace(/^[\s.,;:–—-]+|[\s,;:–—-]+$/g, '')}»</span><span className="why">{t('notUnderstood')}</span></li>
+
+function Materials({ studio }) {
+  const { reel, net, t, lang } = studio
+  return <ul className="shots">{reel.sources.map(source => <li key={source.id}><div className="shot"><Picture net={net} reel={reel.id} place={{ src: source.id, frame: Math.floor((source.frames ?? 0) / 4) }} /><span className="mono">{source.number}{source.frames ? ` · ${t('seconds', tenths(source.frames, lang))}` : ''}</span></div></li>)}</ul>
+}

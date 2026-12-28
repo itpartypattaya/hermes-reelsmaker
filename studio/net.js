@@ -1,0 +1,144 @@
+// Everything that goes to the machine of the agent and back.
+
+// The agent's side has understood the question and said no. A lost connection is any other error.
+export class Refused extends Error {
+  constructor({ code, text, rev }) {
+    super(text)
+    this.code = code
+    this.rev = rev
+  }
+}
+
+export const wait = ms => new Promise(done => setTimeout(done, ms))
+export const notThere = error => !(error instanceof Refused) && /\b(404|409)\b/.test(String(error?.message))
+
+const bytesOf = base64 => Uint8Array.from(atob(base64), char => char.charCodeAt(0))
+const base64Of = bytes => {
+  let text = ''
+  for (let at = 0; at < bytes.length; at += 32768) text += String.fromCharCode(...bytes.subarray(at, at + 32768))
+  return btoa(text)
+}
+const CHUNK = 1 << 20 // as in dashboard/plugin_api.py
+
+export function connect(ctx) {
+  const ask = async (path, options) => {
+    const answer = await ctx.rest(path, options)
+    if (answer.refused) throw new Refused(answer.refused)
+    return answer
+  }
+  const post = (path, body, timeoutMs) => ask(path, { method: 'POST', body: body ?? {}, ...(timeoutMs ? { timeoutMs } : {}) })
+  const pictures = new Map(), wanted = []
+  let font, drawing = false
+
+  // Pictures are asked for together: on the other side each question starts a process. The last
+  // asked go first, they are what the person looks at.
+  const draw = async () => {
+    if (drawing || !wanted.length) return
+    drawing = true
+    await wait(30)
+    const { reel } = wanted[wanted.length - 1], batch = []
+    for (let i = wanted.length - 1; i >= 0 && batch.length < 24; i--) if (wanted[i].reel === reel) batch.push(...wanted.splice(i, 1))
+    try {
+      const answer = await ask(`/reel/${reel}/stills?want=${batch.map(each => each.name).join()}`, { timeoutMs: 150000 })
+      for (const each of batch) { const data = answer.pictures[each.name]; data ? each.done(`data:image/jpeg;base64,${data}`) : each.fail(new Error('no picture')) }
+    } catch (error) { for (const each of batch) each.fail(error) }
+    drawing = false
+    draw()
+  }
+
+  return {
+    reels: () => ask('/reels').then(answer => answer.reels),
+    create: () => post('/reels').then(answer => answer.id),
+    look: (reel, have) => ask(`/reel/${reel}${have ? `?have=${have}` : ''}`),
+    edit: (reel, rev, edit) => post(`/reel/${reel}/edit`, { base_rev: rev, edits: [edit] }),
+    make: (reel, what, rev) => post(`/reel/${reel}/make`, { what, rev }),
+    stop: reel => post(`/reel/${reel}/stop`),
+    font: load => (font ??= ask('/font', { timeoutMs: 120000 }).then(answer => load(answer.data)).catch(error => { font = undefined; throw error })),
+
+    // A picture of a source. The address is kept as long as the Studio lives: sources never change.
+    still(reel, source, frame) {
+      const name = `${source}:${Math.max(0, Math.round(frame))}`, key = `${reel}/${name}`
+      if (!pictures.has(key)) {
+        const asked = new Promise((done, fail) => wanted.push({ reel, name, done, fail }))
+        asked.catch(() => pictures.delete(key))
+        draw()
+        pictures.set(key, asked)
+        if (pictures.size > 400) pictures.delete(pictures.keys().next().value)
+      }
+      return pictures.get(key)
+    },
+
+    // The whole file into memory, four pieces at a time: a far machine answers in 0.2 s, and one by
+    // one that adds up. A stream shows its first frame sooner, but gets stuck when it is wound.
+    async video(reel, kind, { file, size }, say, signal) {
+      const parts = []
+      let next = 0, got = 0, over = false
+      await Promise.all([0, 1, 2, 3].map(async () => {
+        while (next < size && !over) {
+          const at = next
+          next += CHUNK
+          for (let tries = 0; ; tries++) {
+            if (signal?.aborted) throw signal.reason
+            if (over) return
+            try {
+              const piece = bytesOf((await ask(`/reel/${reel}/video/${kind}/${file}?at=${at}`, { timeoutMs: 120000 })).data)
+              parts[at / CHUNK] = piece
+              got += piece.length
+              break
+            } catch (error) {
+              if (error instanceof Refused || tries >= 4) { over = true; throw error }
+              await wait(700 * (tries + 1))
+            }
+          }
+          if (!over && !signal?.aborted) say?.(Math.round((100 * got) / size))
+        }
+      }))
+      return new Blob(parts, { type: 'video/mp4' })
+    },
+
+    // `control.state` is changed from outside: 'go', 'pause', 'drop', and 'leave' when the Studio is
+    // closed. The same file offered again goes on from where it stopped, also after that: it is
+    // known by the hash of the hashes of its pieces, see `_mark` in dashboard/plugin_api.py.
+    async upload(reel, file, control, say) {
+      const digest = async bytes => new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)), hashes = []
+      for (let at = 0; at < file.size; at += CHUNK) {
+        if (control.state === 'leave' || control.state === 'drop') return null
+        hashes.push(await digest(await file.slice(at, at + CHUNK).arrayBuffer()))
+        if (at % (CHUNK * 32) === 0) say({ state: 'read', read: at })
+      }
+      const mark = [...(await digest(await new Blob(hashes).arrayBuffer()))].map(byte => byte.toString(16).padStart(2, '0')).join('')
+      let upload = '', have = 0, started = null
+      const begin = async () => {
+        ({ upload, have } = await post(`/reel/${reel}/upload`, { name: file.name, size: file.size, mark }))
+        started ??= { at: performance.now(), have }
+      }
+      const speed = () => (have - started.have) / Math.max(1, performance.now() - started.at)
+      let fails = 0
+      for (;;) {
+        if (control.state === 'leave') return null
+        if (control.state === 'drop') { if (upload) await post(`/reel/${reel}/upload/${upload}/forget`).catch(() => {}); return null }
+        if (control.state === 'pause') { say({ state: 'paused', have }); await wait(300); continue }
+        try {
+          if (!upload) await begin()
+          if (have < file.size) {
+            say({ state: fails ? 'broken' : 'go', have, left: speed() > 0 ? (file.size - have) / speed() / 60000 : null })
+            const piece = new Uint8Array(await file.slice(have, have + CHUNK).arrayBuffer())
+            have = (await post(`/reel/${reel}/upload/${upload}`, { at: have, data: base64Of(piece) }, 120000)).have
+          } else {
+            say({ state: 'check', have })
+            const answer = await post(`/reel/${reel}/upload/${upload}/end`, {}, 600000)
+            if (answer.source) return answer
+            have = answer.have
+          }
+          fails = 0
+        } catch (error) {
+          if (error instanceof Refused) throw error
+          fails++
+          say({ state: 'broken', have })
+          for (let i = Math.min(50, 4 * fails); i > 0 && control.state === 'go'; i--) await wait(300)
+          upload = '' // it is asked anew where to go on from
+        }
+      }
+    }
+  }
+}
