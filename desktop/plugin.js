@@ -342,7 +342,7 @@ var Bar = ({ value }) => /* @__PURE__ */ jsx("div", {
     style: { width: `${value}%` }
   })
 });
-var megabytes = (size) => size < 1e7 ? Math.max(0.1, Math.round(size / 1e5) / 10) : Math.round(size / 1e6);
+var megabytes = (size, lang) => (size < 1e7 ? Math.max(0.1, Math.round(size / 1e5) / 10) : Math.round(size / 1e6)).toLocaleString(lang);
 var said = (t, group, word) => {
   const own = t(`${group}.${word}`);
   return own === `${group}.${word}` ? word : own;
@@ -2028,9 +2028,9 @@ function Thumb({ studio, source }) {
     })
   });
 }
-function Upload({ t, each, control }) {
-  const total = megabytes(each.size), bad = each.state === "broken" || each.state === "failed";
-  const text = each.state === "failed" ? each.why : each.state === "broken" ? t("broken") : each.state === "paused" ? t("paused") : each.state === "libraries" ? t("libraries") : each.state === "read" ? t("reading") : each.state === "check" ? t("checking") : each.state === "done" ? each.why : t("uploading", megabytes(each.have), total, each.left == null ? "" : t("minutes", each.left));
+function Upload({ t, lang, each, control }) {
+  const total = megabytes(each.size, lang), bad = each.state === "broken" || each.state === "failed";
+  const text = each.state === "failed" ? each.why : each.state === "broken" ? t("broken") : each.state === "paused" ? t("paused") : each.state === "libraries" ? t("libraries") : each.state === "read" ? t("reading") : each.state === "check" ? t("checking") : each.state === "done" ? each.why : t("uploading", megabytes(each.have, lang), total, each.left == null ? "" : t("minutes", each.left));
   const percent = Math.round(100 * each.have / each.size);
   return /* @__PURE__ */ jsxs4("li", {
     className: bad ? "bad" : "",
@@ -2101,6 +2101,7 @@ function FilesTab({ studio, uploads, control, onFiles }) {
         children: [
           uploads.map((each) => /* @__PURE__ */ jsx4(Upload, {
             t,
+            lang,
             each,
             control
           }, each.key)),
@@ -2120,7 +2121,7 @@ function FilesTab({ studio, uploads, control, onFiles }) {
               }),
               /* @__PURE__ */ jsx4("span", {
                 className: "mono",
-                children: [source.frames && t("seconds", tenths(source.frames, lang)), source.size != null && t("mb", megabytes(source.size))].filter(Boolean).join(" · ")
+                children: [source.frames && t("seconds", tenths(source.frames, lang)), source.size != null && t("mb", megabytes(source.size, lang))].filter(Boolean).join(" · ")
               }),
               source.said && /* @__PURE__ */ jsxs4("span", {
                 className: "why",
@@ -2234,7 +2235,7 @@ function Block({ item, id, from, to, length, label, name, selected, changed, edi
   });
 }
 function ClipBlock({ studio, clip, ...rest }) {
-  const url = useStill(studio.net, studio.reel.id, { src: clip.src, frame: clip.first + Math.floor(clip.n / 3) });
+  const url = useStill(studio.net, studio.reel.id, { src: clip.src, frame: clip.first + Math.floor(Math.min(20, clip.n / 2)) });
   return /* @__PURE__ */ jsx5(Block, {
     ...rest,
     back: url ? { backgroundImage: `url(${url})` } : undefined
@@ -2909,7 +2910,7 @@ function connect(ctx) {
     drawing = true;
     await wait(30);
     const { reel } = wanted[wanted.length - 1], batch = [];
-    for (let i = wanted.length - 1;i >= 0 && batch.length < 24; i--)
+    for (let i = wanted.length - 1;i >= 0 && batch.length < 8; i--)
       if (wanted[i].reel === reel)
         batch.push(...wanted.splice(i, 1));
     try {
@@ -3347,7 +3348,7 @@ function Studio({ ctx, net, news }) {
   };
   const [tone, state, alive] = status(t, { reel, phase, offline, trouble, agentBusy, list });
   const versions = reel ? t("versions", reel.rev, reel.video ? reel.video.rev : t("noVideo")) : "";
-  const note = reel ? noteOf({ t, reel, phase, offline, make, saving: saving || agentBusy, retry: () => {
+  const note = reel ? noteOf({ t, lang, reel, phase, offline, make, saving: saving || agentBusy, retry: () => {
     stamp.current = "";
     look.current();
   }, ask: (text) => mark(clock2.frame, text, true) }) : null;
@@ -3707,7 +3708,7 @@ function status(t, { reel, phase, offline, trouble, agentBusy, list }) {
     return [grey, t(reel.clips.length ? "assembled" : "waiting")];
   return [{ draft: green, final: green, stale: amber, error: red }[phase] ?? grey, t(phase)];
 }
-function noteOf({ t, reel, phase, offline, make, saving, retry, ask }) {
+function noteOf({ t, lang, reel, phase, offline, make, saving, retry, ask }) {
   if (offline)
     return /* @__PURE__ */ jsxs6("div", {
       className: "note",
@@ -3762,7 +3763,7 @@ function noteOf({ t, reel, phase, offline, make, saving, retry, ask }) {
         }),
         /* @__PURE__ */ jsx6("span", {
           className: "mono",
-          children: t("finalSize", t("seconds", Math.round(reel.length / 30)), t("mb", megabytes(reel.final.size)))
+          children: t("finalSize", t("seconds", Math.round(reel.length / 30)), t("mb", megabytes(reel.final.size, lang)))
         }),
         /* @__PURE__ */ jsx6("span", {
           className: "dim",
@@ -4624,6 +4625,7 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
   .shot .ph{display:block;font-size:13px;line-height:1.35;margin-top:1px}
   .shot .mono{font-size:12px}
   .shot .pl .hook{font-size:14.5cqi}
+  .stepper{grid-template-columns:1fr 30px 30px}
   .man{gap:14px}.man .trans{padding:0}
   .man-top{gap:28px;height:clamp(280px,calc(100cqh - 350px),560px)}.man-top .insp{flex:0 0 15rem}
   .man-side{min-width:0;overflow:auto;flex:1;scrollbar-width:thin}.man-side .read .txt{font-size:16px}.man-side .gone{font-size:14px}.man-side .read{gap:8px}.trans>.play:first-child{margin-left:-8px}
@@ -4661,7 +4663,7 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 .steps.past li{grid-template-columns:28px 1fr auto}
 .blk[data-drag]{pointer-events:none}
 .drop{display:none}
-.gone{display:inline;margin-left:4px;text-align:left}
+.gone{display:inline;margin-inline:4px;text-align:left}
 .silent{font-size:14px}
 .dropz[data-over]{border-color:var(--portal-text-brand);background:var(--portal-surface-brand-selected)}
 .files .acts{grid-column:3/-1;display:flex;gap:8px;flex-wrap:wrap}

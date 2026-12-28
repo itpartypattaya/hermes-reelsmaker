@@ -12,7 +12,7 @@ const P = {
 }
 export const Icon = ({ name, className = '' }) => <svg className={`i ${className}`} viewBox="0 0 24 24" aria-hidden="true">{P[name]}</svg>
 export const Bar = ({ value }) => <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value)}><i style={{ width: `${value}%` }} /></div>
-export const megabytes = size => (size < 1e7 ? Math.max(0.1, Math.round(size / 1e5) / 10) : Math.round(size / 1e6))
+export const megabytes = (size, lang) => (size < 1e7 ? Math.max(0.1, Math.round(size / 1e5) / 10) : Math.round(size / 1e6)).toLocaleString(lang)
 
 // A word may be said in English by the core ("retake") or by the person's agent in any language.
 export const said = (t, group, word) => { const own = t(`${group}.${word}`); return own === `${group}.${word}` ? word : own }

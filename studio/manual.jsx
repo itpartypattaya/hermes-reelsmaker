@@ -54,7 +54,7 @@ function Block({ item, id, from, to, length, label, name, selected, changed, edi
 }
 
 function ClipBlock({ studio, clip, ...rest }) {
-  const url = useStill(studio.net, studio.reel.id, { src: clip.src, frame: clip.first + Math.floor(clip.n / 3) })
+  const url = useStill(studio.net, studio.reel.id, { src: clip.src, frame: clip.first + Math.floor(Math.min(20, clip.n / 2)) }) // the one the storyboard has asked for already
   return <Block {...rest} back={url ? { backgroundImage: `url(${url})` } : undefined} />
 }
 

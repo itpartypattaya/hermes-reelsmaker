@@ -208,7 +208,7 @@ export function Studio({ ctx, net, news }) {
   // --- states
   const [tone, state, alive] = status(t, { reel, phase, offline, trouble, agentBusy, list })
   const versions = reel ? t('versions', reel.rev, reel.video ? reel.video.rev : t('noVideo')) : ''
-  const note = reel ? noteOf({ t, reel, phase, offline, make, saving: saving || agentBusy, retry: () => { stamp.current = ''; look.current() }, ask: text => mark(clock.frame, text, true) }) : null
+  const note = reel ? noteOf({ t, lang, reel, phase, offline, make, saving: saving || agentBusy, retry: () => { stamp.current = ''; look.current() }, ask: text => mark(clock.frame, text, true) }) : null
   const manual = mode === 'manual' && tab === 'edit'
   let content
   if (trouble === 'enable' || (!reel && offline)) content = <Trouble t={t} text={t(trouble === 'enable' ? 'enable' : 'offlineNote')} head={t('offline')} act={{ label: t('again'), run: () => look.current() }} />
@@ -270,11 +270,11 @@ function status(t, { reel, phase, offline, trouble, agentBusy, list }) {
 }
 
 // The message about the state, above everything else in "Auto" and "By hand".
-function noteOf({ t, reel, phase, offline, make, saving, retry, ask }) {
+function noteOf({ t, lang, reel, phase, offline, make, saving, retry, ask }) {
   if (offline) return <div className="note" role="alert"><b>{t('offline')}</b><span className="dim">{t('offlineNote')}</span><div className="row"><button className="btn sm" onClick={retry}>{t('reconnect')}</button></div></div>
   const work = reel.work
   if (phase === 'render') return <div className="note" role="status"><b>{t(work.kind === 'final' ? 'renderFinal' : 'renderDraft')}: {t('percent', work.percent ?? 0)}</b><Bar value={work.percent ?? 0} /><span className="dim">{t('renderNote')}</span></div>
-  if (phase === 'final') return <div className="note" role="status"><b>{t('final')}</b><span className="mono">{t('finalSize', t('seconds', Math.round(reel.length / 30)), t('mb', megabytes(reel.final.size)))}</span><span className="dim">{t('finalNote')}</span></div>
+  if (phase === 'final') return <div className="note" role="status"><b>{t('final')}</b><span className="mono">{t('finalSize', t('seconds', Math.round(reel.length / 30)), t('mb', megabytes(reel.final.size, lang)))}</span><span className="dim">{t('finalNote')}</span></div>
   if (phase === 'error') return <div className="note" data-tone="bad" role="alert"><b>{errorOf(t, work.code)}</b>{work.error && <span className="why" lang="en">{work.error}</span>}<div className="row">{work.kind !== 'prepare' && <button className="btn sm" data-act="retry" disabled={saving} onClick={() => make(work.kind)}>{t('again')}</button>}<button className="link" onClick={() => ask(`${errorOf(t, work.code)}. `)}>{t('askAgent')}</button></div></div>
   if (phase === 'stale') return <div className="note" role="status"><span>{t('staleNote')}</span><div className="row"><button className="btn sm" data-act="update" disabled={saving} onClick={() => make('draft')}>{t('update')}</button></div></div>
   if (phase === 'waiting' && reel.clips.length) return <div className="note" role="status"><span>{t('assembledText')}</span></div>

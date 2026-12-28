@@ -30,14 +30,15 @@ export function connect(ctx) {
   const pictures = new Map(), wanted = []
   let font, drawing = false
 
-  // Pictures are asked for together: on the other side each question starts a process. The last
+  // Pictures are asked for together: on the other side each question starts a process, half a second
+  // by itself, and a picture takes a third of one. Eight at a time come in some two seconds. The last
   // asked go first, they are what the person looks at.
   const draw = async () => {
     if (drawing || !wanted.length) return
     drawing = true
     await wait(30)
     const { reel } = wanted[wanted.length - 1], batch = []
-    for (let i = wanted.length - 1; i >= 0 && batch.length < 24; i--) if (wanted[i].reel === reel) batch.push(...wanted.splice(i, 1))
+    for (let i = wanted.length - 1; i >= 0 && batch.length < 8; i--) if (wanted[i].reel === reel) batch.push(...wanted.splice(i, 1))
     try {
       const answer = await ask(`/reel/${reel}/stills?want=${batch.map(each => each.name).join()}`, { timeoutMs: 150000 })
       for (const each of batch) { const data = answer.pictures[each.name]; data ? each.done(`data:image/jpeg;base64,${data}`) : each.fail(new Error('no picture')) }

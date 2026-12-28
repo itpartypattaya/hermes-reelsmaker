@@ -25,6 +25,7 @@ from playwright.sync_api import sync_playwright
 
 LAYOUT = """()=>{const s=document.querySelector('.reel-studio .studio'),R=s.getBoundingClientRect(),out=[]
 const vis=e=>{const r=e.getBoundingClientRect();return r.width&&r.height&&getComputedStyle(e).visibility!=='hidden'}
+for(const e of s.querySelectorAll('.insp'))if(e.scrollWidth>e.clientWidth+1)out.push('insp overflow '+e.scrollWidth+'>'+e.clientWidth)
 if(document.documentElement.scrollWidth>innerWidth+1)out.push('page overflow')
 const body=s.querySelector('.st-body');if(body.scrollWidth>body.clientWidth+1)out.push('body overflow '+body.scrollWidth+'>'+body.clientWidth)
 const tabs=s.querySelector('.tabs');if(tabs&&tabs.scrollWidth>tabs.clientWidth+1)out.push('tabs overflow '+tabs.scrollWidth+'>'+tabs.clientWidth)

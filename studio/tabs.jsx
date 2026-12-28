@@ -66,10 +66,10 @@ function Thumb({ studio, source }) {
   return <span className="th">{url ? <img src={url} alt="" /> : <Icon name={source.kind === 'photo' ? 'image' : 'film'} />}</span>
 }
 
-export function Upload({ t, each, control }) {
-  const total = megabytes(each.size), bad = each.state === 'broken' || each.state === 'failed'
+export function Upload({ t, lang, each, control }) {
+  const total = megabytes(each.size, lang), bad = each.state === 'broken' || each.state === 'failed'
   const text = each.state === 'failed' ? each.why : each.state === 'broken' ? t('broken') : each.state === 'paused' ? t('paused') : each.state === 'libraries' ? t('libraries') : each.state === 'read' ? t('reading') : each.state === 'check' ? t('checking') : each.state === 'done' ? each.why
-    : t('uploading', megabytes(each.have), total, each.left == null ? '' : t('minutes', each.left))
+    : t('uploading', megabytes(each.have, lang), total, each.left == null ? '' : t('minutes', each.left))
   const percent = Math.round((100 * each.have) / each.size)
   return <li className={bad ? 'bad' : ''} data-upload={each.state}><span className="mono" /><span className="th"><Icon name="up" /></span><span className="t">{each.name}</span><span className="mono">{t('percent', percent)}</span>
     {each.state !== 'done' && each.state !== 'failed' && <Bar value={percent} />}<span className="why" role="status">{text}</span>
@@ -79,8 +79,8 @@ export function Upload({ t, each, control }) {
 
 export function FilesTab({ studio, uploads, control, onFiles }) {
   const { t, reel, lang } = studio
-  return <div className="wrap"><Drop t={t} onFiles={onFiles}><span className="dim">{t('bigFiles')}</span></Drop><ul className="list files">{uploads.map(each => <Upload t={t} each={each} control={control} key={each.key} />)}
-    {reel.sources.map(source => <li key={source.id}><span className="mono">{source.number}</span><Thumb studio={studio} source={source} /><span className="t">{t(source.kind)}</span><span className="mono">{[source.frames && t('seconds', tenths(source.frames, lang)), source.size != null && t('mb', megabytes(source.size))].filter(Boolean).join(' · ')}</span>{source.said && <span className="why">«{source.said}»</span>}</li>)}</ul>
+  return <div className="wrap"><Drop t={t} onFiles={onFiles}><span className="dim">{t('bigFiles')}</span></Drop><ul className="list files">{uploads.map(each => <Upload t={t} lang={lang} each={each} control={control} key={each.key} />)}
+    {reel.sources.map(source => <li key={source.id}><span className="mono">{source.number}</span><Thumb studio={studio} source={source} /><span className="t">{t(source.kind)}</span><span className="mono">{[source.frames && t('seconds', tenths(source.frames, lang)), source.size != null && t('mb', megabytes(source.size, lang))].filter(Boolean).join(' · ')}</span>{source.said && <span className="why">«{source.said}»</span>}</li>)}</ul>
     {reel.sources.length > 0 && <p className="hint">{t('numbers')}</p>}</div>
 }
 

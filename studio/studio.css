@@ -275,6 +275,7 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
   .shot .ph{display:block;font-size:13px;line-height:1.35;margin-top:1px}
   .shot .mono{font-size:12px}
   .shot .pl .hook{font-size:14.5cqi}
+  .stepper{grid-template-columns:1fr 30px 30px}
   .man{gap:14px}.man .trans{padding:0}
   .man-top{gap:28px;height:clamp(280px,calc(100cqh - 350px),560px)}.man-top .insp{flex:0 0 15rem}
   .man-side{min-width:0;overflow:auto;flex:1;scrollbar-width:thin}.man-side .read .txt{font-size:16px}.man-side .gone{font-size:14px}.man-side .read{gap:8px}.trans>.play:first-child{margin-left:-8px}
@@ -312,7 +313,7 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 .steps.past li{grid-template-columns:28px 1fr auto}
 .blk[data-drag]{pointer-events:none}
 .drop{display:none}
-.gone{display:inline;margin-left:4px;text-align:left}
+.gone{display:inline;margin-inline:4px;text-align:left}
 .silent{font-size:14px}
 .dropz[data-over]{border-color:var(--portal-text-brand);background:var(--portal-surface-brand-selected)}
 .files .acts{grid-column:3/-1;display:flex;gap:8px;flex-wrap:wrap}

@@ -94,6 +94,11 @@ def app(data: Path, tempo: float, tokens: Path | None, real: bool = False):
             (project.folder / "jobs" / "state.json").unlink(missing_ok=True)
         return {}
 
+    @page.post("/mock/make/{reel}/{kind}")
+    def make(reel: str, kind: str):
+        panel.engine.start(backend.Project.open(projects, reel), kind)
+        return {}
+
     @page.post("/mock/agent/{reel}")
     def agent(reel: str, edits: list = given):
         project = backend.Project.open(projects, reel)
