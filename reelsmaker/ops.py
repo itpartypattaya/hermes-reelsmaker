@@ -273,6 +273,9 @@ class _Draft:
         shown_from, shown_to = self.reel.span(clip)
         words = self.words(clip) if "from" in clip else None
         first_cut, first_kept = lo, hi
+        if (lo > start or hi < end) and "zoom" in clip.get("camera", {}):
+            # The zoom belongs to the whole of it: the parts go on with it and do not start anew.
+            clip["camera"] = {"over": [shown_from, shown_to], **clip["camera"]}
         if words:
             first_cut = words[lo - 1].last if lo > start else clip["in"]
             first_kept = words[hi].first if hi < end else clip["out"]
@@ -416,7 +419,7 @@ class _Draft:
             and self.continues(left, right)
             # A shift by hand at the joint was made after the cut: joining would undo it unsaid.
             and not (left["trim"][1] or right["trim"][0])
-            and all(left.get(name) == right.get(name) for name in LOOK)
+            and _same_look(left, right)
         )
 
     def glue(self, place: int, kept: str) -> None:
@@ -430,6 +433,9 @@ class _Draft:
         }
         if "to" in left:
             whole["to"] = right["to"]
+        if "over" in whole.get("camera", {}):
+            if whole["camera"]["over"] == list(self.reel.span(whole)):
+                whole["camera"] = _without(whole["camera"], "over")
         self.order[place : place + 2] = [whole]
         gone = {left["id"], right["id"]} - {kept}
 
@@ -614,7 +620,7 @@ def _join_next(draft: _Draft, args: dict) -> dict:
         raise Invalid(f"no clip stands right after {clip['id']}, restore what was cut there first")
     if not draft.next_words(clip, after):
         raise Invalid(f"clip {after['id']} does not go on with the words of {clip['id']}")
-    if any(clip.get(name) != after.get(name) for name in LOOK):
+    if not _same_look(clip, after):
         raise Invalid(f"clips {clip['id']} and {after['id']} look different")
     draft.glue(place, clip["id"])
     return {"clip": clip["id"], "text": f"Joined clip {after['id']} to {clip['id']}"}
@@ -639,6 +645,37 @@ def _move(draft: _Draft, args: dict) -> dict:
         "clip": args["clip"],
         "text": f"Moved clip {args['clip']} {where or 'after ' + args['after']}",
     }
+
+
+def _look(draft: _Draft, args: dict) -> dict:
+    """Change how a clip looks and sounds: its fit, its movement, its camera, its sound. null takes
+    a field back to the ordinary."""
+    clip = draft.playing(args["clip"])
+    fields = _without(args, "op", "clip")
+    if not fields:
+        raise Invalid(f"name what to change: {', '.join(_LOOK_OF_CLIP)}")
+    if fields.get("sound") == "on" and draft.reel.sources[clip["src"]]["kind"] == "photo":
+        raise Invalid(f"clip {clip['id']} is a photo, it has no sound")
+    for name, value in fields.items():
+        clip.pop(name, None)
+        if value is not None:
+            clip[name] = value
+    said = ", ".join(f"{name} {_look_in_words(name, value)}" for name, value in fields.items())
+    return {"clip": clip["id"], "text": f"Clip {clip['id']}: {said}"}
+
+
+def _look_in_words(name: str, value: Any) -> str:
+    if value is None:
+        return "as usual"
+    if name != "camera":
+        return str(value)
+    (a, b), focus = value["zoom"], value.get("focus", "face")
+    way = f"stays at {a:g}" if a == b else f"goes from {a:g} to {b:g}"
+    return f"{way}, on the {focus}"
+
+
+def _same_look(a: dict, b: dict) -> bool:
+    return all(a.get(name) == b.get(name) for name in LOOK)
 
 
 def _trim(draft: _Draft, args: dict) -> dict:
@@ -716,6 +753,7 @@ def _add_scene(draft: _Draft, args: dict) -> dict:
         draft.in_reel_at_once(args["at"])
     scene = {"id": draft.new_id("g"), "type": args["type"], "at": args["at"]}
     scene["props"] = args.get("props", {})
+    schema.scene(scene, args["type"])
     draft.data["scenes"].append(scene)
     return {"scene": scene["id"], "text": f"Added {_title(scene)}"}
 
@@ -728,6 +766,7 @@ def _change_scene(draft: _Draft, args: dict) -> dict:
     if "props" in args:
         scene["props"] = _merged(scene["props"], args["props"])
     scene.update(_without(args, "op", "scene", "props"))
+    schema.scene(scene, scene["type"])
     return {"scene": scene["id"], "text": f"Changed {_title(scene)}"}
 
 
@@ -779,7 +818,11 @@ def _set(draft: _Draft, args: dict) -> dict:
         draft.data["captions"] = _merged(draft.data["captions"], {"style": fields.pop("style")})
     for name in ("cover", "music"):
         if isinstance(fields.get(name), dict):
+            if name == "music" and "src" in fields[name]:
+                fields[name] = _track(draft, fields[name])
             fields[name] = _merged(draft.data.get(name, {}), fields[name])
+            check = {"cover": schema.COVER, "music": schema.MUSIC}[name]
+            check(fields[name], name)
     draft.data.update(_merged(draft.data, fields))
     for name, value in fields.items():
         if value is None:
@@ -794,6 +837,21 @@ def _set(draft: _Draft, args: dict) -> dict:
         "fields": sorted(_without(args, "op")),
         "text": f"Set {', '.join(_without(args, 'op'))}",
     }
+
+
+def _track(draft: _Draft, music: dict) -> dict:
+    """The music named by its source, as the files are named everywhere else. Another track starts
+    from its own beginning; how loud it is and where it comes in belongs to the reel."""
+    source = draft.element("sources", music["src"])
+    if source["kind"] == "photo":
+        raise Invalid(f"music: {music['src']} is a photo, it has no sound")
+    fields = {**_without(music, "src"), "file": source["file"]}
+    if source["file"] != draft.data.get("music", {}).get("file"):
+        fields.setdefault("skip", None)
+    skip = fields.get("skip")
+    if skip is not None and skip >= source["frames"]:
+        raise Invalid(f"music: the track has only {source['frames']} frames to skip")
+    return fields
 
 
 def _add_brief(draft: _Draft, args: dict) -> dict:
@@ -965,7 +1023,21 @@ def _args(required: dict | None = None, optional: dict | None = None) -> Callabl
 
 
 _RANGE = {"from": schema.ident, "to": schema.ident, "frame": schema.frame, "to_frame": schema.frame}
+_CAMERA = schema.shape(
+    {"zoom": schema.pair_of(schema.closeness)}, {"focus": schema.one_of("face", "center")}
+)
+_LOOK_OF_CLIP = {**{name: LOOK[name] for name in ("fit", "move", "sound")}, "camera": _CAMERA}
 _LOOK_OF_INSERT = {name: LOOK[name] for name in ("fit", "move", "sound")}
+_MUSIC = schema.shape(
+    {},
+    {
+        "src": schema.ident,
+        "file": schema.inner_path,
+        "level": schema.loudness,
+        "at": schema.frame,
+        "skip": schema.frame,
+    },
+)
 _STATE = schema.one_of("todo", "done", "failed")
 _TASK = {"state": _STATE, "by": schema.list_of(schema.name), "why": schema.text}
 
@@ -976,7 +1048,7 @@ OPS: dict[str, tuple[Callable[[_Draft, dict], dict], Callable]] = {
             {
                 "file": schema.inner_path,
                 "sha256": schema.sha256,
-                "kind": schema.one_of("video", "photo"),
+                "kind": schema.one_of("video", "photo", "music"),
             },
             {"frames": schema.frame, "transcript": schema.ident},
         ),
@@ -991,8 +1063,15 @@ OPS: dict[str, tuple[Callable[[_Draft, dict], dict], Callable]] = {
                 "to": schema.ident,
                 "in": schema.frame,
                 "out": schema.frame,
-                **LOOK,
+                **_LOOK_OF_CLIP,
             },
+        ),
+    ),
+    "look": (
+        _look,
+        _args(
+            {"clip": schema.ident},
+            {name: _or_null(check) for name, check in _LOOK_OF_CLIP.items()},
         ),
     ),
     "cut": (_cut, _args({"clip": schema.ident}, {**_RANGE, "why": schema.text})),
@@ -1072,7 +1151,7 @@ OPS: dict[str, tuple[Callable[[_Draft, dict], dict], Callable]] = {
                 "max_frames": _or_null(schema.frame),
                 "style": _or_null(schema.name),
                 "cover": _or_null(schema.COVER),
-                "music": _or_null(schema.MUSIC),
+                "music": _or_null(_MUSIC),
             },
         ),
     ),

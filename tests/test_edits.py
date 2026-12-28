@@ -287,10 +287,10 @@ def test_new_caption_fix_replaces_the_one_it_overlaps(talk):
 
 def test_scene_is_changed_and_removed(talk):
     talk.edit(scene(words("c1", 1, 3), "Три ошибки"))
-    talk.edit({"op": "change_scene", "scene": "g1", "props": {"sub": "и цена"}})
-    assert talk.reel.data["scenes"][0]["props"] == {"text": "Три ошибки", "sub": "и цена"}
+    talk.edit({"op": "change_scene", "scene": "g1", "props": {"small": "и цена"}})
+    assert talk.reel.data["scenes"][0]["props"] == {"text": "Три ошибки", "small": "и цена"}
     talk.edit(
-        {"op": "change_scene", "scene": "g1", "at": words("c1", 8, 10), "props": {"sub": None}}
+        {"op": "change_scene", "scene": "g1", "at": words("c1", 8, 10), "props": {"small": None}}
     )
     assert talk.reel.data["scenes"][0]["props"] == {"text": "Три ошибки"}
     assert talk.frames("g1") == (84, 117)

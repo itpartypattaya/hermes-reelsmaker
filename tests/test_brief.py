@@ -71,8 +71,8 @@ def briefed(talk):
     """A photo first, a scene on w8-w10, an address at the end; every task is done."""
     talk.edit(
         {"op": "add_clip", "src": "s3", "out": 60, "after": "start"},
-        {"op": "add_scene", "type": "hook", "at": words("c1", 8, 10)},
-        {"op": "add_scene", "type": "cta", "at": "end"},
+        {"op": "add_scene", "type": "hook", "at": words("c1", 8, 10), "props": {"text": "Цена"}},
+        {"op": "add_scene", "type": "cta", "at": "end", "props": {"text": "Приходи"}},
         {"op": "add_brief", "text": "Фото первым. Не длиннее 40 с. Список про цену. Адрес в конце"},
         task("Фото первым", by=["c2"], state="done"),
         task("Не длиннее 40 с", "code", state="done"),

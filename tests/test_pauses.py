@@ -85,9 +85,13 @@ def test_tighten_only_the_named_words(spoken):
     assert [span[1:] for span in spans(spoken)] == [(4, 217), (281, 364)]
 
 
+def note(at: dict) -> dict:
+    return {"op": "add_scene", "type": "title", "at": at, "props": {"text": "Цена"}}
+
+
 def test_a_phrase_over_a_pause_keeps_its_scene(spoken):
     at = {"clip": "c1", "from": "w3", "to": "w4"}
-    scene = spoken.edit({"op": "add_scene", "type": "note", "at": at})["changes"][0]["scene"]
+    scene = spoken.edit(note(at))["changes"][0]["scene"]
     spoken.edit({"op": "tighten", "clip": "c1"})
     # w3 is heard from 60: frame 56 of the reel; w4 until 150: 83 frames of c1, then 19 more.
     assert spoken.frames(scene) == (56, 102)
@@ -126,7 +130,7 @@ def test_a_word_heard_outside_of_its_sound_keeps_its_caption_and_its_scene(empty
     empty.edit({**source, "frames": 90, "transcript": transcript})
     empty.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w2", "after": "end"})
     at = {"clip": "c1", "from": "w1", "to": "w1"}
-    scene = empty.edit({"op": "add_scene", "type": "note", "at": at})["changes"][0]["scene"]
+    scene = empty.edit(note(at))["changes"][0]["scene"]
     assert empty.frames(scene) == (0, 11)
 
 
