@@ -15,6 +15,7 @@ import re
 import shutil
 import signal
 import subprocess
+import sys
 import tempfile
 import threading
 import time
@@ -50,6 +51,17 @@ FLAGS = [
     "--remote-debugging-pipe",
 ]
 PROFILE = "reelsmaker-chrome-"
+# Chromium expects its pipe on descriptors 3 and 4. A shell could put it there, but that of Debian
+# and Ubuntu knows only descriptors of one digit. Copies first, high up: either may be 3 or 4 now.
+TO_3_AND_4 = """
+import fcntl, os, sys
+ends = [fcntl.fcntl(int(end), fcntl.F_DUPFD_CLOEXEC, 10) for end in sys.argv[1:3]]
+for end in sys.argv[1:3]:
+    os.close(int(end))
+for end, place in zip(ends, (3, 4)):
+    os.dup2(end, place)
+os.execv(sys.argv[3], sys.argv[3:])
+"""
 PLACES = {
     "Windows": "chrome-win64/chrome.exe",
     "Linux": "chrome-linux64/chrome",
@@ -131,10 +143,10 @@ class Chrome:
             startup.lpAttributeList = {"handle_list": handles}
             args.insert(1, f"--remote-debugging-io-pipes={handles[0]},{handles[1]}")
             self.process = subprocess.Popen([*args, "about:blank"], startupinfo=startup, **quiet)
-        else:  # Chromium expects the pipe on descriptors 3 and 4
-            shell = 'exec 3<&"$0" 4>&"$1"; shift; exec "$@"'
+        else:
+            ends = [str(their_in), str(their_out)]
             self.process = subprocess.Popen(
-                ["/bin/sh", "-c", shell, str(their_in), str(their_out), *args, "about:blank"],
+                [sys.executable, "-I", "-S", "-c", TO_3_AND_4, *ends, *args, "about:blank"],
                 pass_fds=(their_in, their_out),
                 start_new_session=True,
                 **quiet,

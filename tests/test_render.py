@@ -217,6 +217,22 @@ def test_the_base_is_the_same_reel_without_graphics_and_outlives_a_caption(bench
     assert len(set(after) - set(before)) == 1
 
 
+def test_the_browser_starts_when_many_files_are_open(exe, tmp_path):
+    """The descriptors of its pipe have two digits then; the shell of Debian cannot pass them."""
+    from reelsmaker.chrome import Chrome
+
+    files = [open(tmp_path / f"{i}", "w") for i in range(20)]
+    try:
+        chrome = Chrome(exe, tmp_path)
+        try:
+            assert chrome.js("1 + 1") == 2
+        finally:
+            chrome.close()
+    finally:
+        for file in files:
+            file.close()
+
+
 def test_the_studio_gets_the_graphics_even_when_the_reel_cannot_be_made_yet(bench):
     bench.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w3", "after": "end"})
     job = render.job_of(bench.project, bench.reel)
