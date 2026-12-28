@@ -42,7 +42,7 @@ def photo(tmp_path):
 def test_a_photo_and_an_instruction_become_a_reel(host, photo):
     text = "Фото вывески первым, 3 секунды"
     opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo], "instruction": text})
-    assert opened["sources"] == [{"number": 1, "id": "s1", "kind": "photo"}]
+    assert [(s["number"], s["id"], s["kind"]) for s in opened["sources"]] == [(1, "s1", "photo")]
     assert opened["instruction"] == text
     edits = [{"op": "add_clip", "src": "s1", "out": 90, "after": "end"}]
     done = host.call_tool("reelsmaker_edit", {"rev": opened["rev"], "edits": edits})
@@ -76,11 +76,58 @@ def test_an_outdated_edit_is_refused_in_words(host, photo):
     assert "Read the project again" in answer.message
 
 
-def test_a_scene_is_refused_and_not_left_out_of_the_video(host, photo):
+def test_titles_a_card_and_a_cover_are_made_and_seen_by_the_agent(host, photo):
     opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
-    edits = [{"op": "add_scene", "type": "hook", "at": "start"}]
-    answer = host.call_tool("reelsmaker_edit", {"rev": opened["rev"], "edits": edits})
-    assert "no scenes yet" in answer.message
+    edits = [
+        {"op": "add_clip", "src": "s1", "out": 150, "after": "end"},
+        {"op": "add_scene", "type": "hook", "at": "start", "props": {"text": "Всего 90 бат"}},
+        {"op": "add_scene", "type": "cta", "at": "end", "props": {"text": "Заходите"}},
+        {"op": "set", "layout": "framed", "cover": {"text": "Чай"}},
+    ]
+    done = host.call_tool("reelsmaker_edit", {"rev": opened["rev"], "edits": edits})
+    assert done["length_seconds"]["after"] == 7
+    read = host.call_tool("reelsmaker_read", {})
+    assert [(scene["type"], scene["at"]) for scene in read["scenes"]] == [
+        ("hook", "0:00.0"),
+        ("cta", "0:05.0"),
+    ]
+    assert (read["layout"], read["cover"]) == ("framed", {"text": "Чай"})
+    assert [found["code"] for found in read["findings"]] == ["number"], "nobody has said 90"
+
+
+def test_a_brand_is_given_once_and_new_reels_have_it(host, photo, tmp_path):
+    fields = {"name": "Kettle & Fern", "colors": {"primary": "#1F6F5C"}, "contacts": ["90 бат"]}
+    asked = {"what": "save", "brand_name": "kettle", "fields": fields}
+    assert host.call_tool("reelsmaker_brand", asked)["default"] is True
+    host.call_tool("reelsmaker_brand", {"what": "rule", "rule": "Без восклицаний"})
+    opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
+    assert opened["brand"] == "kettle"
+    read = host.call_tool("reelsmaker_read", {})
+    assert read["brand"]["rules"] == "- Без восклицаний\n"
+    shown = host.call_tool("reelsmaker_brand", {})
+    assert (shown["brand"], shown["brands"]) == ("kettle", ["kettle"])
+
+
+def test_the_files_of_a_brand_are_read_only_where_hermes_allows(host, photo, tmp_path):
+    for asked in (
+        {"what": "import", "folder": "brands/mine"},
+        {"what": "save", "brand_name": "a", "fields": {"logos": {"on_dark": "logo.png"}}},
+    ):
+        assert "absolute" in host.call_tool("reelsmaker_brand", asked).message
+    logo = {"logos": {"on_dark": photo}}
+    made = host.call_tool(
+        "reelsmaker_brand", {"what": "save", "brand_name": "kettle", "fields": logo}
+    )
+    assert made["logos"]["on_dark"].startswith("assets/")
+
+
+def test_music_is_a_material_with_a_number(host, tmp_path):
+    from films import ffmpeg
+
+    ffmpeg("-f", "lavfi", "-i", "sine=duration=2", tmp_path / "song.mp3")
+    song = str(tmp_path / "song.mp3")
+    opened = host.call_tool("reelsmaker_open", {"new": True, "files": [song]})
+    assert (opened["sources"][0]["kind"], opened["sources"][0]["id"]) == ("music", "s1")
 
 
 def test_the_sheet_is_a_picture_in_the_project(host, photo):

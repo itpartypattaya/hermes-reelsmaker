@@ -5,6 +5,7 @@ author: itpartypattaya
 license: MIT
 requires_hermes: ">=1.1.0"
 provides_tools:
+  - reelsmaker_brand
   - reelsmaker_edit
   - reelsmaker_look
   - reelsmaker_make
