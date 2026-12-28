@@ -108,6 +108,18 @@ def test_words_have_their_time_in_the_reel_not_in_the_source(screen, cut):
     assert first["start"] == after["at"], "the word right behind the cut starts with its clip"
 
 
+def test_a_word_heard_too_early_is_shown_where_it_sounds_as_in_the_file(screen, empty):
+    # The recogniser heard the second word at 0.4 s, the sound of it begins with frame 24.
+    spoken = [("Раз", 0.0, 0.3, 0, 9), ("два", 0.4, 1.2, 24, 36)]
+    source = {"op": "add_source", "file": "sources/s1.mp4", "sha256": "a" * 64, "kind": "video"}
+    empty.edit({**source, "frames": 60, "transcript": empty.project.write_transcript(spoken)})
+    empty.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w2", "after": "end"})
+    reel = look(screen, empty)
+    second = reel["clips"][0]["words"][1]
+    assert second["start"] == 24
+    assert reel["stage"]["captions"]["words"][1]["start"] == 24 / 30
+
+
 def test_a_caption_fix_of_two_words_is_one_word_on_the_screen(screen, talk):
     talk.edit({"op": "caption", "clip": "c1", "words": ["w2", "w3"], "text": "Сегодня 3"})
     words = look(screen, talk)["clips"][0]["words"]
@@ -368,8 +380,11 @@ def test_a_final_is_made_only_of_the_version_on_the_screen(screen, talk):
     talk.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w2"})
     path = f"/reel/{talk.project.id}/make"
     assert screen.post(path, {"what": "final", "rev": seen})["refused"]["code"] == "conflict"
+    start, asked = screen.engine.start, []
+    screen.engine.start = lambda *args: (asked.append(args[1:]), start(*args))
     answer = screen.post(path, {"what": "final", "rev": talk.reel.rev})
     assert answer["reel"]["phase"] == "render"
+    assert asked == [("final", talk.reel.rev)], "the agent may edit before the renderer has begun"
     stopped = screen.post(f"/reel/{talk.project.id}/stop")
     assert stopped["reel"]["phase"] == "waiting"
 
@@ -583,6 +598,9 @@ def test_the_panel_opens_in_hermes_which_gives_services_only_inside_a_request(sc
     answer = TestClient(app).get(f"/reel/{talk.project.id}").json()
     assert answer["reel"]["phase"] == "waiting"
     assert answer["reel"]["stage"]["captions"]["words"][0]["text"] == "Привет"
+    own.settings["python"] = "/opt/media/python"  # the settings are those of the plugin, too
+    body = {"name": "a.mp4", "size": 10, "mark": "0" * 64}
+    assert TestClient(app).post(f"/reel/{talk.project.id}/upload", json=body).json()["have"] == 0
 
 
 def test_the_plugin_finds_the_python_with_the_libraries_as_the_tools_do(screen, tmp_path):
