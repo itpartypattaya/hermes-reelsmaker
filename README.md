@@ -2,7 +2,7 @@
 
 A plugin for [Hermes Agent](https://github.com/NousResearch/hermes-agent) that edits vertical short videos (Reels, Shorts, TikTok) in a conversation. The idea: send your clips, photos and a few words about what you want, get a finished reel back, and correct it in plain language.
 
-> **Status: early development, not installable yet.** The core that keeps the edit is written and tested. Transcription, rendering, the chat tools and the Studio are not. This page says which is which.
+> **Status: early development, not installable yet.** The way from footage to a captioned video works inside Hermes, from the command line and from Telegram, and has been tried there on generated footage. Titles, brands and the Studio are not written. This page says which is which.
 
 ## What it is going to be
 
@@ -20,9 +20,10 @@ Not planned: publishing to social networks, stock footage, generated video.
 | Part | State |
 |---|---|
 | Project file, edits, undo, the instruction and its tasks | done |
-| Transcription, cutting by sound, loudness | being tried out |
-| Rendering: subtitles, scenes, camera | being tried out |
-| Chat tools and the skill for Hermes, Telegram | being tried out |
+| Taking in videos and photos, transcription, the offered cut, edges by sound | works, tested on generated films and one real voice |
+| Rendering: captions, photos and video over speech, even loudness, draft and final | works on Windows and Linux; on macOS not tried yet |
+| Chat tools and the skill for Hermes | a live agent has made a draft, three corrections and a final; Hermes Desktop not tried yet |
+| Titles, final card, cover, framing by face, brand | not yet |
 | Studio in Hermes Desktop | being tried out |
 
 ## What works today: the core
@@ -70,8 +71,15 @@ All edits and their fields are listed in `OPS` at the end of [`reelsmaker/ops.py
 | `reelsmaker/schema.py` | the shape of `reel.json` and the checks of its fields |
 | `reelsmaker/project.py` | the project folder, revisions, the lock, recovery, addresses to frames |
 | `reelsmaker/ops.py` | the edits, undo and the messages for the person |
+| `reelsmaker/media.py` | files of the person coming into a project |
+| `reelsmaker/speech.py` | words by Whisper, edges of words by the sound |
+| `reelsmaker/repeats.py`, `cutting.py` | repeated takes, phrases, the offered cut |
+| `reelsmaker/render.py`, `chrome.py`, `sound.py` | the picture, the captions, the sound |
+| `reelsmaker/jobs.py`, `wait.py` | long work in its own process |
+| `stage/` | the page that draws captions; `reelsmaker/stage/stage.js` is built from it |
+| `__init__.py`, `skills/` | the tools and the skill for Hermes |
 
-The core uses only the standard library and knows nothing about Hermes.
+The first three files use only the standard library, and only `__init__.py` knows about Hermes. After a change in `stage/` run `bun build stage/stage.ts --outfile reelsmaker/stage/stage.js --format iife --target browser`.
 
 ## Tests
 
@@ -79,11 +87,13 @@ Python 3.11–3.14 on Windows, macOS and Linux:
 
 ```
 python -m pip install pytest
-python -m pytest
+python -m pytest tests
 ```
+
+Tests that need ffmpeg, a browser or the speech library are skipped without them. For all of them install the dependencies from `pyproject.toml` and set `REELSMAKER_CHROMIUM` to a Chromium or Chrome when Hermes is not installed.
 
 The speech in the tests is made up. The project never contains anyone's recordings.
 
 ## License
 
-[MIT](LICENSE)
+[MIT](LICENSE). The Inter font has its own licence, [OFL 1.1](reelsmaker/stage/fonts/OFL.txt).

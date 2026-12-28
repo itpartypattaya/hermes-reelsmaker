@@ -1,0 +1,186 @@
+"""The tools as Hermes calls them. Needs the SDK of Hermes: PYTHONPATH=<folder of hermes-agent>."""
+
+import importlib.util
+import sys
+from pathlib import Path
+
+import pytest
+
+pytest.importorskip("hermes_sdk", reason="the SDK comes with Hermes")
+Image = pytest.importorskip("PIL.Image", reason="photos are read with Pillow")
+
+from hermes_sdk import ToolError  # noqa: E402
+from hermes_sdk.testing import FakeServices, TestHost  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+@pytest.fixture(scope="session")
+def plugin():
+    """Loaded the way Hermes does it: a package under a name of its own."""
+    spec = importlib.util.spec_from_file_location(
+        "reel_plugin", ROOT / "__init__.py", submodule_search_locations=[str(ROOT)]
+    )
+    module = importlib.util.module_from_spec(spec)
+    sys.modules["reel_plugin"] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+@pytest.fixture
+def host(plugin):
+    with TestHost(plugin.plugin, services=FakeServices(session_id="chat")) as running:
+        yield running
+
+
+@pytest.fixture
+def photo(tmp_path):
+    Image.new("RGB", (300, 400), "#305090").save(tmp_path / "Вывеска 1.jpg")
+    return str(tmp_path / "Вывеска 1.jpg")
+
+
+def test_a_photo_and_an_instruction_become_a_reel(host, photo):
+    text = "Фото вывески первым, 3 секунды"
+    opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo], "instruction": text})
+    assert opened["sources"] == [{"number": 1, "id": "s1", "kind": "photo"}]
+    assert opened["instruction"] == text
+    edits = [{"op": "add_clip", "src": "s1", "out": 90, "after": "end"}]
+    done = host.call_tool("reelsmaker_edit", {"rev": opened["rev"], "edits": edits})
+    assert done["length_seconds"] == {"before": 0, "after": 3}
+    read = host.call_tool("reelsmaker_read", {})
+    assert read["parts_of_instruction_without_task"] == [text]
+    assert [row["seconds"] for row in read["phrases"]] == [3]
+    assert "what=draft" in host.call_tool("reelsmaker_open", {})["next"]
+
+
+def test_the_next_step_is_told_whole(host, photo):
+    opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
+    assert "reelsmaker_edit, then reelsmaker_make what=draft." in opened["next"]
+
+
+def test_one_bad_file_does_not_stop_the_others(host, photo, tmp_path):
+    broken = tmp_path / "broken.mp4"
+    broken.write_bytes(b"not a video")
+    opened = host.call_tool("reelsmaker_open", {"new": True, "files": [str(broken), photo]})
+    assert [source["id"] for source in opened["sources"]] == ["s1"]
+    assert "broken.mp4" in opened["refused_files"][0]
+
+
+def test_an_outdated_edit_is_refused_in_words(host, photo):
+    opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
+    edits = [{"op": "add_clip", "src": "s1", "out": 90, "after": "end"}]
+    host.call_tool("reelsmaker_edit", {"rev": opened["rev"], "edits": edits})
+    other = [{"op": "set", "style": "none"}]
+    answer = host.call_tool("reelsmaker_edit", {"rev": opened["rev"], "edits": other})
+    assert isinstance(answer, ToolError)
+    assert "Read the project again" in answer.message
+
+
+def test_a_scene_is_refused_and_not_left_out_of_the_video(host, photo):
+    opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
+    edits = [{"op": "add_scene", "type": "hook", "at": "start"}]
+    answer = host.call_tool("reelsmaker_edit", {"rev": opened["rev"], "edits": edits})
+    assert "no scenes yet" in answer.message
+
+
+def test_the_sheet_is_a_picture_in_the_project(host, photo):
+    host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
+    file = Path(host.call_tool("reelsmaker_look", {})["file"])
+    assert Image.open(file).format == "JPEG"
+
+
+def test_nobody_sees_the_reels_of_another_person(plugin, photo):
+    from hermes_sdk.services import SessionOrigin
+
+    with TestHost(plugin.plugin, services=FakeServices(session_id="chat")) as host:
+        who = {"id": "1"}
+        origin = lambda self: SessionOrigin("telegram", "5", user_id=who["id"])  # noqa: E731
+        service = type(host._session)
+        before = service.origin
+        service.origin = property(origin)
+        try:
+            mine = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})["project"]
+            who["id"] = "2"
+            for name in ("reelsmaker_open", "reelsmaker_read", "reelsmaker_look"):
+                answer = host.call_tool(name, {"project": mine})
+                assert isinstance(answer, ToolError), name
+            assert "no reels yet" in host.call_tool("reelsmaker_open", {}).message
+            who["id"] = "1"
+            assert host.call_tool("reelsmaker_open", {})["project"] == mine
+        finally:
+            service.origin = before
+
+
+def test_removing_a_reel_leaves_the_files_of_the_person(host, photo):
+    project = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})["project"]
+    assert isinstance(host.call_tool("reelsmaker_open", {"remove": True}), ToolError)
+    host.call_tool("reelsmaker_open", {"project": project, "remove": True})
+    assert Path(photo).exists()
+    assert isinstance(host.call_tool("reelsmaker_open", {"project": project}), ToolError)
+
+
+@pytest.mark.parametrize("name", ["..", "../secrets", "r-7f3a/..", "."])
+def test_a_project_name_is_never_a_path(host, photo, name):
+    """The named folders exist and look like projects, and still nothing opens or removes them."""
+    import shutil
+
+    mine = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})["project"]
+    root = Path(host.services.data_dir) / "projects"
+    for place in (root.parent, root.parent / "secrets", root, root / "r-7f3a"):
+        shutil.copytree(root / mine, place, dirs_exist_ok=True)
+    for asked in ({"project": name}, {"project": name, "remove": True}):
+        assert isinstance(host.call_tool("reelsmaker_open", asked), ToolError)
+    assert (root / mine / "reel.json").exists()
+    assert (root.parent / "secrets" / "reel.json").exists()
+
+
+def test_a_reel_is_removed_while_its_watcher_still_looks(host, photo):
+    from reel_plugin.reelsmaker import jobs
+
+    project = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})["project"]
+    root = Path(host.services.data_dir) / "projects"
+    import threading
+    import time
+
+    ready = threading.Event()
+
+    def watcher():
+        with jobs.hold(root / project / "jobs" / "watch.lock"):
+            ready.set()
+            time.sleep(1)
+
+    thread = threading.Thread(target=watcher)
+    thread.start()
+    ready.wait()
+    host.call_tool("reelsmaker_open", {"project": project, "remove": True})
+    thread.join()
+    assert list(root.glob("*r-*")) == []
+
+
+def test_doctor_names_everything_a_reel_needs(host):
+    said = str(host.run_command("reelsmaker"))
+    for need in ("System", "ffmpeg", "Chromium", "peech", "Free disk"):
+        assert need in said
+
+
+def test_a_decoder_that_crashes_does_not_take_hermes_with_it(host, photo, monkeypatch, plugin):
+    """The process that opens files ends in the middle, as a native crash does."""
+    from reel_plugin.reelsmaker import jobs
+
+    host.call_tool("reelsmaker_open", {"new": True})
+    real = jobs.subprocess.run
+
+    def crash(command, **options):
+        return real([command[0], "-c", "import os; os._exit(139)"], **options)
+
+    monkeypatch.setattr(jobs.subprocess, "run", crash)
+    opened = host.call_tool("reelsmaker_open", {"files": [photo]})
+    assert opened["sources"] == []
+    assert "broke" in opened["refused_files"][0]
+
+
+def test_the_media_libraries_may_live_in_another_python(plugin, photo, tmp_path):
+    named = {"python": str(tmp_path / "no-such-python")}
+    with TestHost(plugin.plugin, services=FakeServices(settings=named)) as host:
+        opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
+        assert "did not start" in opened["refused_files"][0]

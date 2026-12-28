@@ -78,10 +78,23 @@ class Conflict(ProjectError):
 
 
 class Word(NamedTuple):
+    """`start` and `end` are when the recogniser heard the word: good for captions, off by up to
+    half a second for a cut. `first` and `last` are where the sound lets a clip begin with this
+    word and end with it; between two words of running speech they are the same frame."""
+
     id: str
     text: str
     start: int
     end: int
+    first: int
+    last: int
+
+    @property
+    def shown(self) -> tuple[int, int]:
+        """When it is on screen: as heard, but never outside of where it can sound. Otherwise a
+        word that was heard half a second early would be cut away from its own clip."""
+        start, end = max(self.start, self.first), min(self.end, self.last)
+        return (start, end) if start < end else (self.first, self.last)
 
 
 class Transcript:
@@ -106,15 +119,23 @@ def _parse_words(items: list[dict]) -> Transcript:
     Both ends are rounded, so words that touch in seconds touch in frames too. A word always gets
     at least one frame: recognisers do return words of zero length.
     """
-    words, previous = [], 0.0
+    words, previous, free = [], 0.0, 0
     for item in items:
         start, end = item["start"], item["end"]
         schema.text(item["text"], item["id"])
         if not (schema.is_number(start) and schema.is_number(end) and previous <= start <= end):
             raise Invalid(f"{item['id']}: bad time {start}..{end}")
         previous = start
-        first = _to_frame(start)
-        words.append(Word(item["id"], item["text"], first, max(_to_frame(end), first + 1)))
+        begin = _to_frame(start)
+        finish = max(_to_frame(end), begin + 1)
+        first, last = item.get("cut", (begin, finish))
+        if "cut" in item:
+            schema.frame(first, item["id"])
+            schema.frame(last, item["id"])
+            if not free <= first < last:
+                raise Invalid(f"{item['id']}: bad edges {first}..{last}")
+            free = last
+        words.append(Word(item["id"], item["text"], begin, finish, first, last))
     transcript = Transcript(words)
     if not words or len(transcript.index) != len(words):
         raise Invalid("no words, or two words with the same id")
@@ -374,9 +395,9 @@ class Reel:
         first, last = self.clips[run[0]["clip"]], self.clips[run[-1]["clip"]]
         lo, hi = self.range_of(run[0])[0], self.range_of(run[-1])[1]
         if "from" in run[0]:
-            lo = self.words_of(first).words[lo].start
+            lo = self.words_of(first).words[lo].shown[0]
         if "from" in run[-1]:
-            hi = self.words_of(last).words[hi - 1].end
+            hi = self.words_of(last).words[hi - 1].shown[1]
         elif hi is None:
             hi = self.span(last)[1]
         start, end = self._in_reel(first, lo), self._in_reel(last, hi)
@@ -560,14 +581,18 @@ class Project:
 
     # -- writing
 
-    def write_transcript(self, words: Iterable[tuple[str, float, float]]) -> str:
+    def write_transcript(self, words: Iterable[tuple]) -> str:
         """Store (text, start, end) in seconds as a new transcript and return its id.
+
+        A word may carry two more values, the frames `first` and `last` between which the sound
+        lets it be cut out (see `Word`). They come from `speech.edges`.
 
         A transcript is never rewritten: the numbers of its words are addresses.
         """
         items = [
             {"id": f"w{i}", "text": text, "start": start, "end": end}
-            for i, (text, start, end) in enumerate(words, 1)
+            | ({"cut": list(cut)} if cut else {})
+            for i, (text, start, end, *cut) in enumerate(words, 1)
         ]
         try:
             _parse_words(items)
@@ -723,7 +748,7 @@ def _patiently(action: Callable[[], Any]) -> Any:
 def _write(path: Path, value: Any) -> None:
     """Replace the file in one step: after a crash it holds either the old content or the new."""
     content = json.dumps(value, ensure_ascii=False, indent=1, allow_nan=False).encode("utf-8")
-    draft = path.with_name(path.name + ".tmp")
+    draft = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     with open(draft, "wb") as file:
         file.write(content)
         file.flush()
