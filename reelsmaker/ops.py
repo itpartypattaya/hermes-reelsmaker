@@ -88,18 +88,23 @@ def edit_now(project: Project, by: str, edits: list[dict]) -> dict:
 def _apply(project: Project, first: Reel, edits: list[dict]) -> tuple[dict, dict, None]:
     reel, changes, notes = first, [], []
     recheck: dict[str, None] = {}
-    new = None
+    new: list[str] = []  # the clip added last in this batch and all that was divided off it
     for number, args in enumerate(edits, 1):
         draft = _Draft(reel)
         try:
             if args.get("clip") == NEW:
-                if new is None:
+                if not new:
                     raise Invalid(f"no clip was added before {NEW!r} in this batch")
-                args = {**args, "clip": new}
+                if args["op"] == "tighten":
+                    args = {**_without(args, "clip"), "among": new}
+                else:
+                    args = {**args, "clip": new[0]}
             changes.append({"op": args["op"], **OPS[args["op"]][0](draft, args)})
             after = Reel(draft.stored(), project.transcript)
             if args["op"] == "add_clip":
-                new = changes[-1]["clip"]
+                new = [changes[-1]["clip"]]
+            elif args.get("clip") in new or "among" in args:
+                new = [*new, *(name for name in after.clips if name not in reel.clips)]
         except Invalid as error:
             raise EditRefused(
                 f"Edit {number} ({args['op']}): {error}. Nothing was changed."
@@ -409,6 +414,8 @@ class _Draft:
             left["id"] not in self.off
             and right["id"] not in self.off
             and self.continues(left, right)
+            # A shift by hand at the joint was made after the cut: joining would undo it unsaid.
+            and not (left["trim"][1] or right["trim"][0])
             and all(left.get(name) == right.get(name) for name in LOOK)
         )
 
@@ -553,7 +560,7 @@ def _restore(draft: _Draft, args: dict) -> dict:
 
 
 def _tighten(draft: _Draft, args: dict) -> dict:
-    """Shorten the pauses inside a clip, in all speech of a source, or in the whole reel.
+    """Shorten the pauses inside a clip, or in the whole reel when no clip is named.
 
     At each pause the clip is divided and the silence left out. A pause is not a cut piece,
     nothing was said in it: `join` puts it back.
@@ -569,9 +576,8 @@ def _tighten(draft: _Draft, args: dict) -> dict:
         raise Invalid("name the clip that has these words")
     else:
         clips = [clip for clip in draft.order if clip["id"] not in draft.off and "from" in clip]
-        if "src" in args:
-            draft.element("sources", args["src"])
-            clips = [clip for clip in clips if clip["src"] == args["src"]]
+        if "among" in args:
+            clips = [clip for clip in clips if clip["id"] in args["among"]]
     made, removed = [], 0
     for clip in clips:
         lo, hi = draft.range_in(clip, args)
@@ -661,7 +667,8 @@ def _explain_trim(draft: _Draft, clip: dict, before: tuple, after: tuple) -> Non
     lo, hi = draft.reel.units(clip)
 
     def heard(word: Any, span: tuple) -> int:
-        return max(0, min(word.end, span[1]) - max(word.start, span[0]))
+        start, end = word.shown
+        return max(0, min(end, span[1]) - max(start, span[0]))
 
     clipped = [word.text for word in words[lo:hi] if heard(word, after) < heard(word, before)]
     let_in = [
@@ -997,7 +1004,6 @@ OPS: dict[str, tuple[Callable[[_Draft, dict], dict], Callable]] = {
             {},
             {
                 "clip": schema.ident,
-                "src": schema.ident,
                 "from": schema.ident,
                 "to": schema.ident,
                 "over": schema.frame,

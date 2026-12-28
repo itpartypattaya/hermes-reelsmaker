@@ -66,7 +66,7 @@ def offer(source_id: str, words: Transcript, lang: str | None) -> dict:
     for take in reversed(cut):
         why = f"said again in {take['again']['from']}..{take['again']['to']}"
         edits.append({"op": "cut", "clip": NEW, "from": take["from"], "to": take["to"], "why": why})
-    edits.append({"op": "tighten", "src": source_id})
+    edits.append({"op": "tighten", "clip": NEW})
     pauses = [
         after.first - before.last
         for before, after in zip(words.words, words.words[1:], strict=False)

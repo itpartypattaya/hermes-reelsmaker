@@ -150,7 +150,13 @@ def stage_of(project: Project, reel: Reel) -> dict:
     stage: dict = {"font": FONT[0], "brand": PLAIN}
     words = caption_words(reel) if reel.data["captions"].get("style", "plate") == "plate" else []
     if words:
-        stage["captions"] = {"words": words}
+        spans = [
+            [round(reel.starts[clip["id"]] / FPS, 4), round((reel.starts[clip["id"]] + n) / FPS, 4)]
+            for clip in reel.data["clips"]
+            for first, last in [reel.span(clip)]
+            for n in [last - first]
+        ]
+        stage["captions"] = {"words": words, "spans": spans}
     return stage
 
 
