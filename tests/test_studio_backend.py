@@ -154,6 +154,7 @@ def test_states_of_a_reel_from_the_first_cut_to_the_final(screen, talk):
 
 
 def test_a_project_recovered_from_an_older_revision_opens(screen, talk):
+    video(talk, "base", talk.reel.rev)
     talk.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w2"})
     video(talk, "base", talk.reel.rev)
     screen.engine.write(talk.project, kind="draft", state="done", rev=talk.reel.rev)
@@ -162,8 +163,8 @@ def test_a_project_recovered_from_an_older_revision_opens(screen, talk):
     lost = json.loads((talk.project.folder / "jobs" / "state.json").read_text("utf-8"))["rev"]
     talk.project.recover()
     assert lost > talk.reel.rev
-    # the only video there is shows a revision that is no more
-    assert look(screen, talk)["phase"] == "waiting"
+    # The last work and the last video are of a revision that is no more.
+    assert look(screen, talk)["phase"] == "draft"
 
 
 def test_the_numbers_of_versions_agree_after_an_undo(screen, talk):
