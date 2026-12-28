@@ -184,3 +184,62 @@ def test_the_media_libraries_may_live_in_another_python(plugin, photo, tmp_path)
     with TestHost(plugin.plugin, services=FakeServices(settings=named)) as host:
         opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
         assert "did not start" in opened["refused_files"][0]
+
+
+def test_files_wait_for_the_libraries_and_nobody_sends_them_again(plugin, photo, monkeypatch):
+    from reel_plugin.reelsmaker import environment
+
+    with TestHost(plugin.plugin, services=FakeServices(session_id="chat")) as host:
+        monkeypatch.setattr(environment, "NEEDED", ("no_such_module",))
+        asked = {"new": True, "files": [photo], "instruction": "Фото первым"}
+        opened = host.call_tool("reelsmaker_open", asked)
+        assert opened["sources"] == []
+        assert "Ask the person" in opened["next"]
+        assert isinstance(host.call_tool("reelsmaker_make", {"what": "prepare"}), ToolError)
+        monkeypatch.undo()  # the setup is done, and it is another day
+        later = host.call_tool("reelsmaker_open", {})
+        assert later["instruction"] == "Фото первым"
+        assert "files=files_waiting" in later["next"]
+        taken = host.call_tool("reelsmaker_open", {"files": later["files_waiting"]})
+        assert [source["kind"] for source in taken["sources"]] == ["photo"]
+        assert "files_waiting" not in host.call_tool("reelsmaker_open", {})
+
+
+@pytest.fixture
+def without_libraries(plugin, monkeypatch):
+    from reel_plugin.reelsmaker import environment
+
+    def switch(on: bool):
+        monkeypatch.setattr(environment, "NEEDED", ("no_such_module",) if on else ("json",))
+
+    switch(True)
+    return switch
+
+
+def pictures(folder, *names):
+    out = []
+    for i, name in enumerate(names):
+        Image.new("RGB", (30, 40), (i * 90, 80, 80)).save(folder / f"{name}.png")
+        out.append(str(folder / f"{name}.png"))
+    return out
+
+
+def test_files_sent_one_by_one_all_wait_in_their_order(host, tmp_path, without_libraries):
+    """A messenger brings them in separate messages, and one of them twice."""
+    a, b, c = pictures(tmp_path, "a", "b", "c")
+    host.call_tool("reelsmaker_open", {"new": True, "files": [b]})
+    host.call_tool("reelsmaker_open", {"files": [a, b]})
+    assert host.call_tool("reelsmaker_open", {"files": [c]})["files_waiting"] == [b, a, c]
+
+
+def test_a_new_file_does_not_make_the_others_forgotten(host, tmp_path, without_libraries):
+    a, b, c = pictures(tmp_path, "a", "b", "c")
+    host.call_tool("reelsmaker_open", {"new": True, "files": [a, b]})
+    without_libraries(False)
+    answer = host.call_tool("reelsmaker_open", {"files": [c]})
+    assert len(answer["taken"]) == 1
+    assert answer["files_waiting"] == [a, b]
+    Path(a).write_bytes(b"spoilt")  # refused is an answer too: it does not wait for ever
+    answer = host.call_tool("reelsmaker_open", {"files": answer["files_waiting"]})
+    assert len(answer["taken"]) == len(answer["refused_files"]) == 1
+    assert "files_waiting" not in answer

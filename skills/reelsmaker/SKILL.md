@@ -16,6 +16,8 @@ Speak the person's language and plain words: no ids, frames or tool names in you
    one first". `reelsmaker_look what=sheet` shows them all in one picture.
 2. **Begin or wait.** Instruction and files are here: go on at once. A lone file without words:
    prepare it, and ask whether more is coming.
+   The very first time the media libraries may be missing: `next` says so. Pass on the sizes and
+   where they come from, wait for a yes, call `reelsmaker_make what=setup`. The files are kept.
 3. **Prepare.** `reelsmaker_make what=prepare`. If it answers that a speech model has to be
    downloaded, tell the size and wait for a yes. Never pass `download=true` without it.
 4. **Choose the cut.** `reelsmaker_read source=s1` for every file with speech. Its `offer.edits`

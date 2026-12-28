@@ -23,11 +23,12 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from . import environment
 from .ops import edit_now
 from .project import Project, ProjectError, Reel, _patiently, _try_lock, _unlock, _write
 from .schema import montage
 
-KINDS = ("prepare", "draft", "final")
+KINDS = ("setup", "prepare", "draft", "final")
 BUSY = ("start", "wait", "run")
 TRIES = 3  # starts of one work that keeps dying; after that the person has to know
 SLOW_START = 20  # s a worker may take to appear on a loaded machine
@@ -130,7 +131,7 @@ def start(
             return {**(now or {}), "already": True}
         reel = project.load() if rev is None else project.revision(rev)
         rev = reel.rev
-        if kind != "prepare":
+        if kind in ("draft", "final"):
             ready = result_path(project, kind, reel)
             if ready.exists() and result_path(project, "base", reel).exists():
                 done = {"state": "done", "percent": 100, "file": str(ready)}
@@ -188,17 +189,23 @@ def _environment(python: str) -> dict:
     return {**os.environ, "PYTHONPATH": os.pathsep.join(path), "PYTHONUTF8": "1"}
 
 
-def helper(python: str, *arguments: object, limit: float = 390) -> Any:
-    """Run a command of `__main__` and return its answer. Hermes gives a tool 420 s."""
+def helper(python: str, *arguments: object, limit: float = 390, say: Any = None) -> Any:
+    """Run a command of `__main__` and return its answer. Hermes gives a tool 420 s.
+
+    With `say` it is a part of a work that the person may stop."""
+    command = [python, "-P", "-m", "reelsmaker", *map(str, arguments)]
     try:
-        done = subprocess.run(
-            [python, "-P", "-m", "reelsmaker", *map(str, arguments)],
-            env=_environment(python),
-            stdin=subprocess.DEVNULL,
-            capture_output=True,
-            timeout=limit,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-        )
+        if say:
+            done = environment.watched(command, say, limit, _environment(python))
+        else:
+            done = subprocess.run(
+                command,
+                env=_environment(python),
+                stdin=subprocess.DEVNULL,
+                capture_output=True,
+                timeout=limit,
+                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
+            )
     except subprocess.TimeoutExpired:
         raise ProjectError(f"It took more than {limit:.0f} s and was given up.") from None
     except OSError as error:
@@ -216,7 +223,7 @@ def _spawn(project: Project, python: str, state: dict) -> None:
     # -P: not a package of the same name from the folder Hermes happened to be started in.
     command = [python, "-P", "-m", "reelsmaker", "work", str(project.folder), state["launch"]]
     settings = _environment(python)
-    if not state["options"].get("download"):
+    if state["kind"] != "setup" and not state["options"].get("download"):
         settings["HF_HUB_OFFLINE"] = "1"  # nothing under us may go to the network by itself
     apart: dict = {"start_new_session": True}
     if os.name == "nt":
@@ -270,7 +277,7 @@ def work(folder: Path, launch: str) -> None:
                 with hold(folder.parent / "heavy.lock", wait=1) as free:
                     if free:
                         reporter(state="run", percent=0)
-                        make = _prepare if state["kind"] == "prepare" else _render
+                        make = {"setup": _setup, "prepare": _prepare}.get(state["kind"], _render)
                         done = make(project, state, reporter)
                         break
                 reporter(state="wait")
@@ -308,6 +315,14 @@ class _Reporter:
     def _write(self) -> None:
         _write(_file(self.project, "state.json"), {**self.state, "at": time.time()})
         self.written = time.monotonic()
+
+
+def _setup(project: Project, state: dict, say: _Reporter) -> dict:
+    """The media libraries and a speech model, after the person's yes. Knows only what Python
+    itself has: the libraries are what it is here to bring."""
+    python = environment.install(Path(state["options"]["home"]), say)
+    say(step="downloading the speech model", percent=30)
+    return {"model": helper(python, "model", project.folder, limit=3 * 3600, say=say)}
 
 
 def _render(project: Project, state: dict, say: _Reporter) -> dict:

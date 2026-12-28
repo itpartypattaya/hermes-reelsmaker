@@ -90,7 +90,7 @@ python -m pip install pytest
 python -m pytest tests
 ```
 
-Tests that need ffmpeg, a browser or the speech library are skipped without them. For all of them install the dependencies from `pyproject.toml` and set `REELSMAKER_CHROMIUM` to a Chromium or Chrome when Hermes is not installed.
+Tests that need ffmpeg, a browser or the speech library are skipped without them. For all of them install `reelsmaker/requirements.txt` and set `REELSMAKER_CHROMIUM` to a Chromium or Chrome when Hermes is not installed.
 
 The speech in the tests is made up. The project never contains anyone's recordings.
 

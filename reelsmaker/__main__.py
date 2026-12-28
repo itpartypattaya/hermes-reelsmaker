@@ -3,6 +3,7 @@
     python -m reelsmaker work <project folder> <launch>                the worker, see `jobs`
     python -m reelsmaker take <project folder> <file> [agent|person]   copy a file in
     python -m reelsmaker look <project folder> <picture> [file frame...]     a picture
+    python -m reelsmaker model <project folder>                        download a speech model
     python -m reelsmaker doctor <folder of projects>
 
 Files from outside are opened by native decoders. A damaged file may bring such a decoder down,
@@ -25,6 +26,13 @@ def answer(command: str, folder: Path, rest: list[str]) -> Any:
         from . import doctor
 
         return doctor.check(folder)
+    if command == "model":
+        from . import speech
+
+        have = speech.installed()
+        if not have:
+            speech.download(next(iter(speech.MODELS)))
+        return (have or speech.installed())[0]
     project = Project.open(folder.parent, folder.name)
     from . import media
 
