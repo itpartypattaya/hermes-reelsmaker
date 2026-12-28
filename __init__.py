@@ -114,14 +114,10 @@ def reelsmaker_open(
         else:
             opened = _project(ctx, project)
         taken, refused = [], []
-        waiting = opened.folder / "jobs" / "waiting.json"
         if files and _lacks(ctx):
             # Kept, so that nobody has to send them again after the setup.
-            waiting.parent.mkdir(exist_ok=True)
-            _write(waiting, {"files": files})
+            _keep_waiting(opened, add=files)
             files = []
-        elif files:
-            waiting.unlink(missing_ok=True)
         for name in files or []:
             why = ctx.services.policy.check_read(name)
             try:
@@ -132,6 +128,7 @@ def reelsmaker_open(
                 taken.append(jobs.helper(_python(ctx), "take", opened.folder, name))
             except ProjectError as error:
                 refused.append(str(error))
+            _keep_waiting(opened, drop=name)
         if instruction.strip():
             edit_now(opened, "agent", [{"op": "add_brief", "text": instruction}])
         answer = _overview(ctx, opened)
@@ -143,6 +140,22 @@ def reelsmaker_open(
         return answer
     except ProjectError as error:
         return _refused(error)
+
+
+def _waiting(project: Project) -> list[str]:
+    """Files sent before the media libraries were there, in the order they were sent."""
+    file = project.folder / "jobs" / "waiting.json"
+    return json.loads(file.read_text(encoding="utf-8"))["files"] if file.exists() else []
+
+
+def _keep_waiting(project: Project, add: list[str] | None = None, drop: str = "") -> None:
+    """Add files to those that wait, or let go of one that has got its answer."""
+    # A messenger brings files in separate messages, and the calls may overlap.
+    with jobs.hold(project.folder / "jobs" / "waiting.lock", wait=10):
+        before = _waiting(project)
+        now = [name for name in dict.fromkeys([*before, *(add or [])]) if name != drop]
+        if now != before:
+            _write(project.folder / "jobs" / "waiting.json", {"files": now})
 
 
 def _remove(ctx: ToolCall, project: str) -> dict:
@@ -191,9 +204,8 @@ def _overview(ctx: ToolCall, project: Project) -> dict:
         "other_projects": others,
     }
     out["next"] = _next(project, reel, state)
-    waiting = project.folder / "jobs" / "waiting.json"
-    if waiting.exists():
-        out["files_waiting"] = json.loads(waiting.read_text(encoding="utf-8"))["files"]
+    if waiting := _waiting(project):
+        out["files_waiting"] = waiting
         if state is None or state["state"] not in jobs.BUSY:
             take = "Call reelsmaker_open with files=files_waiting."
             out["next"] = _lacks(ctx) or take
