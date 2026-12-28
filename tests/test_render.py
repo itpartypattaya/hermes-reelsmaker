@@ -135,6 +135,23 @@ def test_an_insert_covers_its_phrase_and_nothing_more(bench, exe):
     assert dark == list(range(12, 36))
 
 
+def test_a_caption_ends_with_its_clip_and_does_not_stand_on_the_next_photo(bench, exe):
+    bench.edit(
+        {"op": "add_clip", "src": "s2", "out": 30, "after": "end"},
+        {"op": "add_clip", "src": "s1", "from": "w1", "to": "w3", "after": "end"},
+        {"op": "add_clip", "src": "s2", "out": 30, "after": "end"},
+    )
+    stage = render.Stage(
+        exe, render.job_of(bench.project, bench.reel)["stage"], bench.project.folder
+    )
+    try:
+        page = stage.open()
+        drawn = [bool(page.js(f"S.seek({frame}, 'front').box")) for frame in range(96)]
+    finally:
+        stage.close()
+    assert drawn == [False] * 30 + [True] * 36 + [False] * 30
+
+
 def test_the_words_of_the_person_are_text_and_not_markup(bench, exe):
     bench.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w8", "after": "end"})
     bench.edit({"op": "caption", "clip": "c1", "words": ["w3"], "text": "<img src=x> &amp;"})
@@ -254,18 +271,22 @@ def test_a_cut_at_the_beginning_keeps_the_later_pieces(bench, exe):
 def test_killed_ffmpeg_and_killed_browser_do_not_spoil_the_reel(bench, exe):
     bench.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w8", "after": "end"})
     victims = iter(["ffmpeg", "browser"])
+    browsers = {}
     calls = 0
 
     def hook(piece, process, page):
         nonlocal calls
         calls += 1
+        browsers[page.process.pid] = page.process
         if calls in (2, 4):
             (process if next(victims) == "ffmpeg" else page.process).kill()
 
     out, made = make(bench, exe, hook=hook)
     assert len(made["retries"]) == 2
     assert len(pictures(out, 54, 96)) == 96
-    assert not list(bench.project.folder.glob("work/reelsmaker-chrome-*"))
+    assert len(browsers) == 3
+    assert all(process.poll() is not None for process in browsers.values())
+    assert not list(bench.project.folder.glob("work/**/reelsmaker-chrome-*"))
 
 
 def test_the_final_file_is_loud_as_the_networks_want(bench, exe):

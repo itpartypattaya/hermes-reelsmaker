@@ -35,13 +35,13 @@ def slow(empty, monkeypatch):
         "    if state['options'].get('fail'): raise RuntimeError('the disk is full')\n"
         "    return {'started_at': done}\n"
         "jobs._prepare = count\n"
-        "jobs.work(pathlib.Path(sys.argv[1]))\n",
+        "jobs.work(pathlib.Path(sys.argv[1]), sys.argv[2])\n",
         encoding="utf-8",
     )
     started = []
 
-    def spawn(project, python):
-        command = [sys.executable, str(script), str(project.folder)]
+    def spawn(project, python, state):
+        command = [sys.executable, str(script), str(project.folder), state["launch"]]
         quiet = dict.fromkeys(("stdin", "stdout", "stderr"), subprocess.DEVNULL)
         started.append(subprocess.Popen(command, **quiet))
 

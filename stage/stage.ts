@@ -9,7 +9,7 @@ type Css = Partial<CSSStyleDeclaration>;
 type Props = {
   brand: { primary: string; accent: string; light: string; textOnPrimary: string; textOnAccent: string };
   font: string;
-  captions?: { words: Word[]; top?: number };
+  captions?: { words: Word[]; top?: number; spans?: [number, number][] };   // spans: seconds of each clip, by "seg" of a word
   hook?: { from: number; to: number; lines: string[]; y?: number };          // frames of the reel
   frame?: { window: [number, number, number, number]; radius: number; label?: string };
   end?: { from: number; to: number; lines: string[] };                        // full-screen end card
@@ -60,7 +60,7 @@ export const createStage = (host: HTMLElement, P: Props) => {
   }
 
   // captions, mode "plate": lines are fixed in advance, words are added as they are said
-  type Block = { words: Word[]; lines: Word[][]; size: number; top: number; start: number; end: number };
+  type Block = { words: Word[]; lines: Word[][]; size: number; top: number; start: number; end: number; from?: number };
   const text = (l: Word[]) => l.map((w, k) => (k && !w.glue ? " " : "") + w.text).join("");
   const blocks: Block[] = [];
   const subs = layer();
@@ -79,6 +79,12 @@ export const createStage = (host: HTMLElement, P: Props) => {
       blocks.push({ words: wl, lines, size, start: i ? wl[0].start : c0.start, end: i + 1 < all.length ? all[i + 1][0].start : c0.end,
         top: Math.min(top, Math.floor(SUB_BOTTOM - height(g, size, lines.length))) });
     }));
+    // the kit holds a block a little longer and shows it a little earlier; never over a neighbour clip
+    blocks.forEach((b) => {
+      const span = P.captions!.spans?.[b.words[0].seg];
+      b.from = Math.max(b.start - 0.05, span ? span[0] : -Infinity);
+      if (span) b.end = Math.min(b.end, span[1]);
+    });
   }
   const col = el(subs, { position: "absolute", left: px(LEFT), display: "flex", flexDirection: "column", alignItems: "flex-start", gap: px(g.gap) });
   const plates = [0, 1].map(() => el(col, { fontFamily: font, fontWeight: String(g.weight), lineHeight: String(g.lh), letterSpacing: px(TRACK), whiteSpace: "pre",
@@ -114,7 +120,7 @@ export const createStage = (host: HTMLElement, P: Props) => {
       box.style.transform = `translateY(${((1 - p) * 30 - q * 24).toFixed(3)}px)`;
     });
     const covered = hookOn && (H!.y ?? 330) + 400 > top;
-    const b = covered || (P.end && f >= P.end.from) ? undefined : blocks.find((c) => t >= c.start - 0.05 && t < c.end);
+    const b = covered || (P.end && f >= P.end.from) ? undefined : blocks.find((c) => t >= c.from! - 1e-4 && t < c.end - 1e-4);
     show(subs, !!b);
     if (b) {
       col.style.top = px(b.top);

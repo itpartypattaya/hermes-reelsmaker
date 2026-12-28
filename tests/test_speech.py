@@ -81,5 +81,69 @@ def test_a_file_whose_clock_starts_late_keeps_sound_and_picture_together(tmp_pat
 
 def test_a_work_cut_off_between_the_words_and_the_transcript_listens_again(empty, tmp_path):
     source = media.take(empty.project, film(tmp_path / "a.mp4", 1))
-    jobs._write(jobs._analysis_path(empty.project, source["id"]), {"words": 5, "unsure": []})
+    note = {"sha256": source["sha256"], "words": 5, "speech": [[0, 1]]}
+    jobs._write(jobs._analysis_path(empty.project, source["id"]), note)
     assert [each["id"] for each in jobs.unheard(empty.project)] == ["s1"]
+
+
+def test_a_word_the_detector_did_not_hear_is_not_cut_as_a_pause(empty):
+    """Quiet "no" between two loud words: the recogniser has it, the detector has not."""
+    heard = [
+        speech.Heard("да", 0, 1, 1),
+        speech.Heard("нет", 1.65, 1.85, 1),
+        speech.Heard("спасибо", 3, 4, 1),
+    ]
+    level = speech.loudness(np.full(5 * speech.RATE, 1e-4, np.float32))
+    cuts = speech.edges(heard, [(0, 1), (3, 4)], level, 150)
+    assert cuts[1][0] <= 1.65 * 30
+    assert cuts[1][1] >= 1.85 * 30
+
+
+def test_a_second_hearing_that_says_something_else_is_doubted(monkeypatch):
+    def word(text, start, end):
+        return SimpleNamespace(word=text, start=start, end=end, probability=0.99)
+
+    class Model:
+        def __init__(self, *args, **options):
+            pass
+
+        def transcribe(self, piece, **options):
+            whole = len(piece) > 3 * speech.RATE
+            words = [word("расскажу", 0.5, 1.5), word("нет", 3.1, 3.4)]
+            if not whole:
+                words = [word("возвращаем", 0.4, 1.1)]
+            return [SimpleNamespace(words=words, end=1.5)], SimpleNamespace(language="ru")
+
+    monkeypatch.setattr(sys.modules["faster_whisper"], "WhisperModel", Model)
+    sound = np.zeros(5 * speech.RATE, np.float32)
+    words, _ = speech.hear(sound, [(0.5, 1.5), (3.0, 4.0)], "small", None)
+    (changed,) = [word for word in words if word.start > 2]
+    assert changed.text == "возвращаем"
+    assert changed.sure < speech.DOUBT
+
+
+def test_a_short_sound_at_the_edge_that_nobody_understood_is_named():
+    words = [speech.Heard("привет", 1, 2, 1)]
+    assert speech.unowned([(0.2, 0.4), (1, 2)], words) == [(0.2, 0.4)]
+
+
+def test_speech_without_a_single_word_is_not_called_silence(empty, tmp_path, monkeypatch):
+    source = media.take(empty.project, film(tmp_path / "a.mp4", 1))
+    monkeypatch.setattr(speech, "stretches", lambda sound: [(0.1, 0.9)])
+    monkeypatch.setattr(speech, "installed", lambda: ["small"])
+    monkeypatch.setattr(speech, "hear", lambda *arguments: ([], "ru"))
+    jobs._prepare(empty.project, {"options": {}}, lambda **state: None)
+    known = jobs.analysis(empty.project, source["id"])
+    assert known["words"] == 0
+    assert known["unheard"] == [[0.1, 0.9]]
+    # Not again by itself, but again when the person names the language or a model.
+    assert jobs.unheard(empty.project) == []
+    assert jobs.unheard(empty.project, again=True) != []
+
+
+def test_a_model_without_its_tokenizer_does_not_count(tmp_path, monkeypatch):
+    """The library would fetch the tokenizer from the network by itself."""
+    monkeypatch.setattr("faster_whisper.utils.download_model", lambda *a, **o: str(tmp_path))
+    assert speech.installed() == []
+    (tmp_path / "tokenizer.json").touch()
+    assert speech.installed() == list(speech.MODELS)

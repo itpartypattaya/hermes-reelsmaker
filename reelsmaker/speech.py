@@ -47,11 +47,13 @@ def installed() -> list[str]:
     """The models that are already on this machine, the best first."""
     from faster_whisper.utils import download_model
 
+    # Without its tokenizer the library would fetch one from the network by itself.
     found = []
     for name in MODELS:
         try:
-            download_model(name, local_files_only=True)
-            found.append(name)
+            folder = download_model(name, local_files_only=True)
+            if (Path(folder) / "tokenizer.json").exists():
+                found.append(name)
         except Exception:  # not there: each version of the hub library says it by its own error
             continue
     return found
@@ -128,6 +130,8 @@ def hear(
         before = [word for word in words if _inside(word, start, end)]
         progress(0.95)
         if _letters(again) > _letters(before):
+            if not _said(before) <= _said(again):  # it says something else: the person decides
+                again = [word._replace(sure=min(word.sure, DOUBT / 2)) for word in again]
             words = [word for word in words if word not in before] + again
     progress(1.0)
     return sorted(words, key=lambda word: (word.start, word.end)), language
@@ -135,6 +139,10 @@ def hear(
 
 def _letters(words: list[Heard]) -> int:
     return sum(char.isalnum() for word in words for char in word.text)
+
+
+def _said(words: list[Heard]) -> set[str]:
+    return {"".join(char for char in word.text.lower() if char.isalnum()) for word in words}
 
 
 def _inside(word: Heard, start: float, end: float) -> bool:
@@ -154,6 +162,17 @@ def missed(speech: list[tuple[float, float]], words: list[Heard]) -> list[tuple[
         for start, end, rate in rows
         if end - start >= 0.3 and (not rate or (end - start >= 0.8 and rate < 0.55 * usual))
     ]
+
+
+def unowned(speech: list[tuple[float, float]], words: list[Heard]) -> list[tuple[float, float]]:
+    """All that sounds like speech and has no words or too few: what the person has to hear about.
+    Shorter places than `missed` would listen to again."""
+    empty = [
+        (start, end)
+        for start, end in speech
+        if not any(_inside(word, start, end) for word in words)
+    ]
+    return sorted({*missed(speech, words), *empty})
 
 
 # --- edges by the sound -----------------------------------------------------------------------
@@ -196,7 +215,7 @@ def edges(
     """For each word the frames between which it can be cut out; see `project.Word`."""
     if not words:
         return []
-    speech = widened(speech, level) or [(words[0].start, words[-1].end)]
+    speech = _with_quiet_words(widened(speech, level), words)
     owners: list[int] = []
     for word in words:
         overlap = [min(word.end, end) - max(word.start, start) for start, end in speech]
@@ -220,6 +239,25 @@ def edges(
     firsts = [begin, *(first for _, first in borders)]
     lasts = [*(last for last, _ in borders), finish]
     return _in_order(firsts, lasts, frames)
+
+
+def _with_quiet_words(
+    speech: list[tuple[float, float]], words: list[Heard]
+) -> list[tuple[float, float]]:
+    """The detector may miss a quiet word that the recogniser has. Its place counts as speech:
+    a little silence too much is better than a word cut out as a pause."""
+    quiet = [
+        (word.start, max(word.end, word.start + 0.1))
+        for word in words
+        if not any(word.start < end and start < word.end for start, end in speech)
+    ]
+    out: list[tuple[float, float]] = []
+    for start, end in sorted([*speech, *quiet]):
+        if out and start <= out[-1][1]:
+            out[-1] = (out[-1][0], max(out[-1][1], end))
+        else:
+            out.append((start, end))
+    return out
 
 
 def _to_frame(seconds: float) -> int:

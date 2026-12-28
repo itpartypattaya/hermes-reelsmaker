@@ -15,6 +15,7 @@ import contextlib
 import hashlib
 import json
 import os
+import secrets
 import subprocess
 import sys
 import time
@@ -91,12 +92,16 @@ def result_path(project: Project, kind: str, reel: Reel) -> Path:
     """A file is named by the revision whose edit it shows, not by later paperwork.
 
     `kind` is draft, final or base, the reel without graphics for the player of the Studio.
-    And by the edit itself: after a recovery the same number may stand for another edit.
+    And by the edit itself with the films it is made of: after a recovery the same number and the
+    same name of a source may stand for something else.
     """
     rev = reel.rev
     while (same := project.entry(rev)["same_as"]) != rev:
         rev = same
-    what = json.dumps(montage(reel.data), sort_keys=True).encode()
+    films = {source["id"]: source["sha256"] for source in reel.data["sources"]}
+    used = {item["src"] for item in reel.data["clips"] + reel.data["inserts"]}
+    shown = [montage(reel.data), {name: films[name] for name in sorted(used)}]
+    what = json.dumps(shown, sort_keys=True).encode()
     mark = hashlib.sha256(what).hexdigest()[:6]
     return project.folder / "out" / f"{project.id}-{kind}-{rev}-{mark}.mp4"
 
@@ -107,11 +112,13 @@ def start(
     python: str = sys.executable,
     wait: float = 6.0,
     tries: int = 1,
+    rev: int | None = None,
     **options: Any,
 ) -> dict:
     """Start a worker unless one is at it, wait a moment for a quick end and return the state.
 
-    `python` is the interpreter that has the media libraries.
+    `python` is the interpreter that has the media libraries. `rev` is for a work that goes on:
+    the person asked for that edit, whatever has been changed since.
     """
     if kind not in KINDS:
         raise ProjectError(f"There is no work called {kind!r}: use {', '.join(KINDS)}.")
@@ -121,7 +128,7 @@ def start(
         now = status(project)
         if not mine or (now and now["state"] in BUSY):
             return {**(now or {}), "already": True}
-        reel = project.load()
+        reel = project.load() if rev is None else project.revision(rev)
         rev = reel.rev
         if kind != "prepare":
             ready = result_path(project, kind, reel)
@@ -130,12 +137,15 @@ def start(
                 done["ready"] = [clip["id"] for clip in reel.data["clips"]]
                 state = {"kind": kind, "rev": rev, "options": options, "at": time.time(), **done}
                 _write(_file(project, "state.json"), state)
+                # The Studio keeps the base before this one: this is the one seen last.
+                os.utime(result_path(project, "base", reel))
                 return state
         _file(project, "stop").unlink(missing_ok=True)
         state = {"kind": kind, "rev": rev, "options": options, "state": "start", "percent": 0}
         state["tries"] = tries
+        state["launch"] = secrets.token_hex(4)
         _write(_file(project, "state.json"), {**state, "at": time.time()})
-        _spawn(project, python)
+        _spawn(project, python, state)
     end = time.monotonic() + wait
     while time.monotonic() < end:
         now = status(project)
@@ -158,7 +168,8 @@ def go_on(project: Project, python: str = sys.executable) -> dict:
             "error": f"The work was cut off {TRIES} times in a row. Most likely the machine has "
             "too little free memory: close other programs and try again.",
         }
-    return start(project, state["kind"], python, tries=tries, **state["options"])
+    again = {"tries": tries, "rev": state["rev"], **state["options"]}
+    return start(project, state["kind"], python, **again)
 
 
 class Told(ProjectError):
@@ -181,7 +192,7 @@ def helper(python: str, *arguments: object, limit: float = 390) -> Any:
     """Run a command of `__main__` and return its answer. Hermes gives a tool 420 s."""
     try:
         done = subprocess.run(
-            [python, "-m", "reelsmaker", *map(str, arguments)],
+            [python, "-P", "-m", "reelsmaker", *map(str, arguments)],
             env=_environment(python),
             stdin=subprocess.DEVNULL,
             capture_output=True,
@@ -201,8 +212,12 @@ def helper(python: str, *arguments: object, limit: float = 390) -> Any:
     return said["answer"]
 
 
-def _spawn(project: Project, python: str) -> None:
-    command = [python, "-m", "reelsmaker", "work", str(project.folder)]
+def _spawn(project: Project, python: str, state: dict) -> None:
+    # -P: not a package of the same name from the folder Hermes happened to be started in.
+    command = [python, "-P", "-m", "reelsmaker", "work", str(project.folder), state["launch"]]
+    settings = _environment(python)
+    if not state["options"].get("download"):
+        settings["HF_HUB_OFFLINE"] = "1"  # nothing under us may go to the network by itself
     apart: dict = {"start_new_session": True}
     if os.name == "nt":
         apart_flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
@@ -212,7 +227,7 @@ def _spawn(project: Project, python: str) -> None:
     with open(_file(project, "worker.log"), "ab") as log:
         subprocess.Popen(
             command,
-            env=_environment(python),
+            env=settings,
             stdin=subprocess.DEVNULL,
             stdout=log,
             stderr=log,
@@ -235,14 +250,18 @@ def stop(project: Project, wait: float = 10.0) -> dict | None:
 # --- the worker -------------------------------------------------------------------------------
 
 
-def work(folder: Path) -> None:
-    """What the worker process does: the work named in the state file of the project."""
+def work(folder: Path, launch: str) -> None:
+    """What the worker process does: the work named in the state file of the project.
+
+    `launch` says which start this worker belongs to. One that took too long to appear finds
+    another in the file, and that work is not its own.
+    """
     project = Project.open(folder.parent, folder.name)
     with hold(_file(project, "worker.lock"), wait=30) as mine:  # the last one may be ending
         if not mine:
             return
         state = _read(_file(project, "state.json")) or {}
-        if state.get("state") not in BUSY:
+        if state.get("state") not in BUSY or state.get("launch") != launch:
             return
         reporter = _Reporter(project, state)
         try:
@@ -317,7 +336,7 @@ def _prepare(project: Project, state: dict, say: _Reporter) -> dict:
     from .media import probe
 
     options = state["options"]
-    waiting = unheard(project)
+    waiting = unheard(project, again=bool(options.get("lang") or options.get("model")))
     heard = []
     model = None
     for number, source in enumerate(waiting):
@@ -327,6 +346,7 @@ def _prepare(project: Project, state: dict, say: _Reporter) -> dict:
 
         part(0)
         note: dict = {"words": 0, "speech": [], "unheard": [], "unsure": []}
+        note["sha256"] = source["sha256"]
         words: list = []
         path = project.folder / source["file"]
         sound = speech.sound_of(path) if probe(path).sound else []
@@ -335,12 +355,12 @@ def _prepare(project: Project, state: dict, say: _Reporter) -> dict:
             model = model or _model(options, say)
             lang = options.get("lang") or project.load().data.get("lang")
             words, lang = speech.hear(sound, talk, model, lang, part)
-            note = {
+            note |= {
                 "model": model,
                 "lang": lang,
                 "words": len(words),
                 "speech": talk,
-                "unheard": speech.missed(talk, words),
+                "unheard": speech.unowned(talk, words),
                 "unsure": [
                     [f"w{i}", round(word.sure, 2)]
                     for i, word in enumerate(words, 1)
@@ -363,14 +383,15 @@ def _prepare(project: Project, state: dict, say: _Reporter) -> dict:
     return {"heard": heard, "files": len(waiting)}
 
 
-def unheard(project: Project) -> list[dict]:
-    """The videos nobody has listened to yet."""
+def unheard(project: Project, again: bool = False) -> list[dict]:
+    """The videos nobody has listened to yet; with `again` also those where somebody speaks and
+    not a word was recognised."""
     out = []
     for source in project.load().data["sources"]:
         if source["kind"] == "video" and "transcript" not in source:
             known = analysis(project, source["id"])
             # With words but without a transcript: it was cut off between the two, listen again.
-            if known is None or known["words"]:
+            if known is None or known["words"] or (again and known["speech"]):
                 out.append(source)
     return out
 
@@ -407,9 +428,13 @@ def _analysis_path(project: Project, source_id: str) -> Path:
 
 def analysis(project: Project, source_id: str) -> dict | None:
     """What was learned about the speech of a source, besides the words themselves."""
-    return _read(_analysis_path(project, source_id))
+    note = _read(_analysis_path(project, source_id))
+    film = project.load().sources.get(source_id)
+    # After a recovery the same name may belong to another film.
+    return note if note and film and note.get("sha256") == film["sha256"] else None
 
 
 def is_current(project: Project, state: dict) -> bool:
     """Whether the edit is still the one this result shows."""
-    return montage(project.revision(state["rev"]).data) == montage(project.load().data)
+    file = Path(state["file"])
+    return file.exists() and file == result_path(project, state["kind"], project.load())

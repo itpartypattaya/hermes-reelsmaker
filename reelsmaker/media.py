@@ -71,10 +71,7 @@ def probe(path: Path) -> Video:
             picture = next(file.decode(stream))
             if picture.rotation % 180:
                 width, height = height, width
-            # A copy that broke off opens well and ends early: go on until a picture near the end.
-            if seconds > 2:
-                file.seek(int((end - 1) * av.time_base))
-                next(shown for shown in file.decode(stream) if shown.time >= end - 1.2)
+            _check_end(file, [stream, *file.streams.audio[:1]], end)
             return Video(
                 int(seconds * FPS + 1e-6),
                 width,
@@ -86,6 +83,36 @@ def probe(path: Path) -> Video:
     except (av.FFmpegError, StopIteration) as error:
         reason = str(error) or "there are no pictures where they should be"
         raise BadFile(f"{path.name} cannot be read to its end: {reason}.") from error
+
+
+def _check_end(file: Any, streams: list, end: float) -> None:
+    """A copy that broke off opens well and ends early.
+
+    MP4 and MOV keep a list of all their packets: the last one of the picture and of the sound have
+    to be there. A picture may stand still for long before the end, so its time says nothing.
+    Without a list there has to be something in the last second.
+    """
+    import av
+
+    last = {
+        stream.index: stream.index_entries[len(stream.index_entries) - 1].timestamp
+        for stream in streams
+        if len(stream.index_entries) > 1
+    }
+    whole = file.format.name.startswith("mov") and streams[0].index in last
+    if not whole:
+        if end > 2:
+            file.seek(int((end - 1) * av.time_base))
+            next(shown for shown in file.decode(streams[0]) if shown.time >= end - 1.2)
+        return
+    for stream in streams:
+        if stream.index not in last:
+            continue
+        file.seek(last[stream.index], stream=stream)
+        packets = (packet for packet in file.demux(stream) if packet.dts is not None)
+        next(p for p in packets if p.dts >= last[stream.index] and p.size and not p.is_corrupt)
+    file.seek(last[streams[0].index], stream=streams[0])
+    next(file.decode(streams[0]))
 
 
 def _picture_of(file: Any, path: Path) -> Any:

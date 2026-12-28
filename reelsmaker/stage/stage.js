@@ -479,6 +479,12 @@
           top: Math.min(top, Math.floor(SUB_BOTTOM - height(g, size, lines.length)))
         });
       }));
+      blocks.forEach((b) => {
+        const span = P.captions.spans?.[b.words[0].seg];
+        b.from = Math.max(b.start - 0.05, span ? span[0] : -Infinity);
+        if (span)
+          b.end = Math.min(b.end, span[1]);
+      });
     }
     const col = el(subs, { position: "absolute", left: px(LEFT), display: "flex", flexDirection: "column", alignItems: "flex-start", gap: px(g.gap) });
     const plates = [0, 1].map(() => el(col, {
@@ -518,7 +524,7 @@
           box.style.transform = `translateY(${((1 - p) * 30 - q * 24).toFixed(3)}px)`;
         });
       const covered = hookOn && (H.y ?? 330) + 400 > top;
-      const b = covered || P.end && f >= P.end.from ? undefined : blocks.find((c) => t >= c.start - 0.05 && t < c.end);
+      const b = covered || P.end && f >= P.end.from ? undefined : blocks.find((c) => t >= c.from - 0.0001 && t < c.end - 0.0001);
       show(subs, !!b);
       if (b) {
         col.style.top = px(b.top);
