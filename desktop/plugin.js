@@ -3065,7 +3065,8 @@ function connect(ctx) {
           say({ state: "broken", have });
           for (let i = Math.min(50, 4 * fails);i > 0 && control.state === "go"; i--)
             await wait(300);
-          upload = "";
+          if (control.state === "go")
+            upload = "";
         }
       }
     }
@@ -3253,6 +3254,7 @@ function Studio({ ctx, net, news }) {
   }, [reel]);
   const refused = (error) => say(t(`refused.${{ no_libraries: 1, conflict: 1, working: 1, busy: 1, no_space: 1, bad_file: 1, gone: 1, refused: 1 }[error.code] ? error.code : "other"}`, error.rev), "bad", error.code === "no_libraries" ? { label: t("install"), run: install } : null);
   const act = async (job) => {
+    const about = here.current;
     setSaving(true);
     setMessage(null);
     try {
@@ -3262,6 +3264,8 @@ function Studio({ ctx, net, news }) {
       take(answer);
       return answer;
     } catch (error) {
+      if (here.current !== about)
+        return;
       if (error instanceof Refused)
         refused(error);
       else

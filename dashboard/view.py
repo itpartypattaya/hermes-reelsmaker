@@ -22,22 +22,25 @@ def describe(project: Project, engine: Engine, seen: dict) -> dict:
     reel = project.load()
     # What the recogniser doubted is written next to the project a moment after its words.
     heard = sum(path.stat().st_mtime_ns for path in (project.folder / "analysis").glob("*.json"))
-    key = (str(project.folder), reel.rev, heard)
+    # Not the number alone: after a recovery it may stand for another edit.
+    written = f"{(project.folder / 'reel.json').stat().st_mtime_ns}.{heard}"
+    key = (str(project.folder), reel.rev, written)
     still = seen.get(key)
     if still is None:
         still = _still_part(project, reel, engine)
         if len(seen) > 100:  # the list of reels alone asks for thirty
             seen.clear()
         seen[key] = still
-    out = {**still, "heard": str(heard)}
+    out = {**still, "written": written}
     edit = _origin(project, reel.rev)
     bases, finals = engine.videos(project, "base"), engine.videos(project, "final")
     out["video"] = _video(project, reel.rev, edit, bases)
     out["final"] = _video(project, reel.rev, edit, finals)
     out["work"] = _work(work)
     # Its own video is there a moment before the work ends: that is not yet an update of a draft.
-    own = _origin(project, work["rev"]) if work and "rev" in work else None
-    again = any(number != own for number in bases)
+    again = bool(bases)
+    if work and work["state"] in BUSY and work.get("rev", reel.rev + 1) <= reel.rev:
+        again = any(number != _origin(project, work["rev"]) for number in bases)
     out["phase"] = _phase(reel, work, out["video"], out["final"], again)
     return out
 
@@ -47,8 +50,10 @@ def _phase(
 ) -> str:
     state = work["state"] if work else ""
     if state in BUSY:
-        if work["kind"] in ("setup", "prepare"):
-            return {"setup": "setup", "prepare": "transcribe"}[work["kind"]]
+        if work["kind"] == "setup":
+            return "setup"
+        if work["kind"] == "prepare":
+            return "transcribe"
         return "render" if work["kind"] == "final" or again else "work"
     broken = state in ("failed", "cut_off")
     if not reel.data["sources"]:  # the first thing that can go wrong is the setup

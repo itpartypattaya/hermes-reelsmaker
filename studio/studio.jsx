@@ -119,6 +119,7 @@ export function Studio({ ctx, net, news }) {
   // --- what the person does
   const refused = error => say(t(`refused.${{ no_libraries: 1, conflict: 1, working: 1, busy: 1, no_space: 1, bad_file: 1, gone: 1, refused: 1 }[error.code] ? error.code : 'other'}`, error.rev), 'bad', error.code === 'no_libraries' ? { label: t('install'), run: install } : null)
   const act = async job => {
+    const about = here.current
     setSaving(true)
     setMessage(null)
     try {
@@ -128,6 +129,7 @@ export function Studio({ ctx, net, news }) {
       take(answer)
       return answer
     } catch (error) {
+      if (here.current !== about) return // another reel is open: this is not news about it
       if (error instanceof Refused) refused(error)
       else say(t('lostAnswer'), 'bad')
       stamp.current = ''

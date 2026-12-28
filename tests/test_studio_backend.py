@@ -156,9 +156,12 @@ def test_states_of_a_reel_from_the_first_cut_to_the_final(screen, talk):
 def test_a_project_recovered_from_an_older_revision_opens(screen, talk):
     talk.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w2"})
     video(talk, "base", talk.reel.rev)
+    screen.engine.write(talk.project, kind="draft", state="done", rev=talk.reel.rev)
     (talk.project.folder / "history" / f"{talk.reel.rev:06d}.json").write_bytes(b"{")
     (talk.project.folder / "reel.json").write_bytes(b"{")
+    lost = json.loads((talk.project.folder / "jobs" / "state.json").read_text("utf-8"))["rev"]
     talk.project.recover()
+    assert lost > talk.reel.rev
     # the only video there is shows a revision that is no more
     assert look(screen, talk)["phase"] == "waiting"
 
@@ -460,6 +463,35 @@ def test_pictures_that_are_ready_do_not_wait_for_those_that_are_not(screen, stoc
         over.set()
 
 
+def test_the_numbers_of_a_recovered_project_do_not_bring_the_old_edit_back(screen, talk):
+    path = f"/reel/{talk.project.id}"
+    talk.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w2"})
+    stamp, lost = screen.get(path)["stamp"], talk.reel.rev
+    (talk.project.folder / "history" / f"{lost:06d}.json").write_bytes(b"{")
+    (talk.project.folder / "reel.json").write_bytes(b"{")
+    talk.project.recover()
+    talk.edit({"op": "cut", "clip": "c1", "from": "w9", "to": "w20"})
+    assert talk.reel.rev == lost
+    words = screen.get(path, have=stamp)["reel"]["clips"][0]["words"]
+    assert [word["text"] for word in words][:2] == ["Привет", "сегодня"]
+
+
+def test_one_place_that_cannot_be_drawn_leaves_the_rest_of_the_film(screen, stock):
+    calls = []
+
+    def stills(project, wanted):
+        calls.append(len(wanted))
+        for _, frame, out in wanted:
+            if frame != 299:  # the film is cut short near its end
+                out.write_bytes(b"x")
+
+    screen.engine.stills = stills
+    path = f"/reel/{stock.project.id}/stills"
+    for _ in range(2):
+        assert screen.get(path, want="s1:1,s1:299,s1:5")["pictures"].keys() == {"s1:1", "s1:5"}
+    assert calls == [3]
+
+
 def mark_of(content: bytes) -> str:
     pieces = [content[at : at + (1 << 20)] for at in range(0, len(content), 1 << 20)]
     return hashlib.sha256(b"".join(hashlib.sha256(p).digest() for p in pieces)).hexdigest()
@@ -569,6 +601,24 @@ def test_while_a_large_file_is_taken_in_others_hear_of_it_and_do_not_hang(screen
         over.set()
         assert first.result()["source"] == "s4"
     assert screen.post(f"{path}/{number}/end")["source"] == "s4"
+
+
+def test_a_file_that_came_whole_is_kept_while_the_project_is_busy(screen, stock):
+    content, take = b"0123456789" * 30_000, screen.engine.take
+
+    def busy(project, path):
+        error = screen.backend.ProjectError("being changed by someone else")
+        error.code = "busy"
+        raise error
+
+    screen.engine.take = busy
+    assert send(screen, stock, content)["refused"]["code"] == "taking"
+    screen.engine.lacks = "removed meanwhile"
+    number = next((stock.project.folder / "inbox").glob("*.json")).stem
+    path = f"/reel/{stock.project.id}/upload/{number}/end"
+    assert screen.post(path)["refused"]["code"] == "no_libraries"
+    screen.engine.take, screen.engine.lacks = take, ""
+    assert screen.post(path)["new"] is True, "not a byte was sent again"
 
 
 def test_only_videos_and_photos_are_taken(screen, stock):

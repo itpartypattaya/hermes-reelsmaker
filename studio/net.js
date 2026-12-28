@@ -145,7 +145,7 @@ export function connect(ctx) {
           fails++
           say({ state: 'broken', have })
           for (let i = Math.min(50, 4 * fails); i > 0 && control.state === 'go'; i--) await wait(300)
-          upload = '' // it is asked anew where to go on from
+          if (control.state === 'go') upload = '' // it is asked anew where to go on from
         }
       }
     }

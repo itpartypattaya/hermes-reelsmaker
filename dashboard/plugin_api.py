@@ -130,7 +130,7 @@ class Panel:
         self.seen: dict = {}
         self.drawing = threading.Lock()  # one process at a time looks into the sources
         self.acting = threading.Lock()  # an edit and a render do not begin at the same moment
-        self.damaged: set[Path] = set()  # files that no picture could be taken from
+        self.damaged: set[Path] = set()  # films that broke the decoder, pictures that failed
         self.locks = threading.Lock()
         self.files: dict[str, threading.Lock] = {}
 
@@ -211,7 +211,7 @@ class Panel:
         def look(reel: str, have: str = "") -> dict:
             def act() -> dict:
                 now = show(opened(reel))
-                names = ("rev", "work", "video", "final", "heard")
+                names = ("rev", "work", "video", "final", "written")
                 facts = json.dumps([now[name] for name in names])
                 stamp = hashlib.sha256(facts.encode()).hexdigest()[:16]
                 return {"same": True} if have == stamp else {"stamp": stamp, "reel": now}
@@ -278,7 +278,11 @@ class Panel:
             """All together; when that breaks, file by file, so a damaged one hides only itself."""
             try:
                 engine().stills(project, missing)
-            except ProjectError:
+                self.damaged |= {out for _, _, out in missing if not out.exists()}
+            except ProjectError as error:
+                if error.code == "no_libraries":
+                    raise
+                missing = [each for each in missing if not each[2].exists()]
                 files = {each[0] for each in missing}
                 if len(files) == 1:  # its place stays empty on the screen, and nobody waits again
                     self.damaged |= files
@@ -296,7 +300,10 @@ class Panel:
                 sources, folder = project.load().sources, project.folder / "stills"
                 folder.mkdir(exist_ok=True)
                 asked = {}
-                for name in dict.fromkeys(want.split(",")):
+                names = dict.fromkeys(want.split(","))
+                if len(names) > 24:
+                    raise Refused("refused", "Too many pictures at once.")
+                for name in names:
                     source, _, frame = name.partition(":")
                     if source not in sources or not re.fullmatch(r"\d{1,9}", frame):
                         raise Refused("not_found", f"There is no picture {name}.")
@@ -307,8 +314,11 @@ class Panel:
                     asked[name] = (project.folder / known["file"], place, path)
 
                 def lacking() -> list[tuple[Path, int, Path]]:
-                    wanted = [each for each in asked.values() if each[0] not in self.damaged]
-                    return [each for each in wanted if not each[2].exists()]
+                    return [
+                        each
+                        for each in {each[2]: each for each in asked.values()}.values()
+                        if not each[2].exists() and self.damaged.isdisjoint(each)
+                    ]
 
                 if lacking():
                     with self.drawing:
@@ -342,6 +352,11 @@ class Panel:
                 raise Refused("gone", "This upload is not there, choose the file again.")
             return path, json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
 
+        def finished(project: Any, facts: dict) -> str:
+            """The source that this upload has become, unless a recovery has taken it back."""
+            source = facts.get("source", "")
+            return source if source in project.load().sources else ""
+
         def note(path: Path, facts: dict) -> None:
             draft = path.with_suffix(".part")
             draft.write_text(json.dumps(facts), encoding="utf-8")
@@ -365,7 +380,7 @@ class Panel:
                 with self.sending(project, path.name):
                     if path.with_suffix(".json").exists():
                         _, facts = upload(project, path.name)
-                        if facts.get("source") in project.load().sources:
+                        if finished(project, facts):
                             return {"upload": path.name, "have": body.size}
                     have = path.stat().st_size if path.exists() else 0
                     if 2 * body.size - have + SPARE > shutil.disk_usage(inbox).free:
@@ -385,7 +400,7 @@ class Panel:
                     raise Refused("bad_file", "A damaged piece of the file.") from error
                 with self.sending(project, number):
                     path, facts = upload(project, number)
-                    if "source" in facts:
+                    if finished(project, facts):
                         return {"have": facts["size"]}
                     have = path.stat().st_size if path.exists() else 0
                     if body.at != have:  # sent twice, or something before it was lost
@@ -404,11 +419,12 @@ class Panel:
                 project = opened(reel)
                 with self.sending(project, number):
                     path, facts = upload(project, number)
-                    if facts.get("source") in project.load().sources:
-                        return taken(project, facts["source"], new=False)
+                    if source := finished(project, facts):
+                        return taken(project, source, new=False)
                     have = path.stat().st_size if path.exists() else 0
                     if have < facts["size"]:
                         return {"have": have}
+                    engine().python()  # before anything is moved: without it the file only waits
                     named = path.with_name(path.name + facts["suffix"])
                     try:
                         if _mark(path) != facts["mark"]:
@@ -416,11 +432,14 @@ class Panel:
                         path.replace(named)
                         source = engine().take(project, named)
                         note(path, {**facts, "source": source["id"]})
-                    except ProjectError:
+                    except ProjectError as error:
+                        if error.code == "busy":  # somebody writes into the project right now
+                            named.replace(path)
+                            raise Refused("taking", str(error)) from error
                         path.with_suffix(".json").unlink()
+                        path.unlink(missing_ok=True)
                         raise
                     finally:  # taken or refused, this copy is not needed
-                        path.unlink(missing_ok=True)
                         named.unlink(missing_ok=True)
                 return taken(project, source["id"], source["new"])
 
