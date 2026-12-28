@@ -22,6 +22,8 @@ from .project import FPS, Project, ProjectError
 CONTAINERS = "mov,mp4,m4a,3gp,3g2,mj2,matroska,webm,avi,mpegts"
 LOCAL = {"protocol_whitelist": "file,pipe", "format_whitelist": CONTAINERS}
 VIDEOS = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".3gp", ".ts", ".mts", ".m2ts"}
+MUSIC = {".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus"}
+TRACKS = {**LOCAL, "format_whitelist": "mp3,mov,mp4,m4a,aac,wav,flac,ogg"}
 PHOTOS = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp"}
 PHOTO_BOX = (2160, 3840)  # twice the reel: enough for any zoom
 SPARE = 1 << 30  # bytes that must stay free on the disk
@@ -126,10 +128,11 @@ def _picture_of(file: Any, path: Path) -> Any:
 def take(project: Project, path: Path, by: str = "agent") -> dict:
     """Copy a file into the project and add it as a source. The same file twice is one source."""
     path = Path(path)
-    kind = "video" if path.suffix.lower() in VIDEOS else "photo"
-    if kind == "photo" and path.suffix.lower() not in PHOTOS:
+    kinds = {"video": VIDEOS, "photo": PHOTOS, "music": MUSIC}
+    kind = next((kind for kind, ends in kinds.items() if path.suffix.lower() in ends), "")
+    if not kind:
         raise BadFile(
-            f"{path.name}: only videos and photos can be taken, not {path.suffix or path}"
+            f"{path.name}: only videos, photos and music can be taken, not {path.suffix or path}"
         )
     if not path.is_file():
         raise BadFile(f"There is no file {path}.")
@@ -144,11 +147,12 @@ def take(project: Project, path: Path, by: str = "agent") -> dict:
         )
     draft = folder / f".{os.getpid()}.part"
     try:
-        if kind == "video":
+        if kind != "photo":
             digest = _copy(path, draft)
             name = f"{digest[:12]}{path.suffix.lower()}"
-            frames = {"frames": probe_as(draft, path.name).frames}
-            if not frames["frames"]:
+            long = probe_as(draft, path.name).frames if kind == "video" else track(draft, path.name)
+            frames = {"frames": long}
+            if not long:
                 raise BadFile(f"{path.name} is shorter than one frame.")
         else:
             content = upright(path)
@@ -165,6 +169,26 @@ def take(project: Project, path: Path, by: str = "agent") -> dict:
     answer = edit_now(project, by, [{**added, **frames}])
     source_id = answer["changes"][0]["source"]
     return {**project.load().sources[source_id], "new": True}
+
+
+def track(path: Path, name: str) -> int:
+    """The length of a music file in frames of the grid, by reading it to its end: many MP3 say
+    nothing true about it, and a copy that broke off has to be noticed here."""
+    import av
+
+    try:
+        with av.open(str(path), options=TRACKS) as file:
+            if not file.streams.audio:
+                raise BadFile(f"{name} has no sound in it.")
+            stream = file.streams.audio[0]
+            samples = sum(frame.samples for frame in file.decode(stream))
+            seconds = samples / stream.rate
+            named = float((stream.duration or 0) * (stream.time_base or 0))
+    except av.FFmpegError as error:
+        raise BadFile(f"{name} cannot be read as music: {error}.") from error
+    if named and seconds < named - 2:
+        raise BadFile(f"{name} cannot be read to its end: a part is missing.")
+    return int(seconds * FPS)
 
 
 def probe_as(path: Path, name: str) -> Video:
@@ -247,17 +271,21 @@ def sheet(project: Project, sources: list[dict], tile: int = 270) -> bytes:
     """A numbered sheet of the materials, for the person to say "the third one"."""
     from PIL import Image, ImageDraw, ImageFont, ImageOps
 
-    columns = min(5, len(sources))
-    rows = -(-len(sources) // columns)
+    # A number is that of the list, so music keeps its own and is not drawn.
+    seen = [(i, source) for i, source in enumerate(sources, 1) if source["kind"] != "music"]
+    if not seen:
+        raise BadFile("There are no pictures among the materials yet, only music.")
+    columns = min(5, len(seen))
+    rows = -(-len(seen) // columns)
     high = tile * 16 // 9
     page = Image.new("RGB", (columns * (tile + 12) + 12, rows * (high + 12) + 12), "#202124")
     draw = ImageDraw.Draw(page)
     font = ImageFont.load_default(size=40)
-    for i, source in enumerate(sources):
+    for i, (place, source) in enumerate(seen):
         picture = still(project.folder / source["file"], source.get("frames", 0) // 4)
         x, y = 12 + i % columns * (tile + 12), 12 + i // columns * (high + 12)
         page.paste(ImageOps.pad(picture, (tile, high), color="#000000"), (x, y))
-        label = str(i + 1)
+        label = str(place)
         if "frames" in source:
             seconds = round(source["frames"] / FPS)
             label += f"  {seconds // 60}:{seconds % 60:02d}"

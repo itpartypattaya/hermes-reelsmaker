@@ -4,6 +4,9 @@ Bringing the whole track to -14 LUFS leaves the jumps inside it: a take from the
 take from a room, a speaker who turns away. So the speech is levelled first, and measured only
 where somebody speaks: pauses and the noise of the room never set the gain.
 
+The music lies under that: brought to one loudness first, whatever the track is, then put `level` dB
+below, and pressed down further while somebody speaks. The sound of an insert goes the same way.
+
 Whole samples all the way, 1600 per frame, so the sound cannot drift from the picture. AAC once.
 """
 
@@ -29,6 +32,11 @@ SMOOTH = 0.4  # s: half the window that smooths the gain
 SLEW = 3.0  # dB a second inside a piece
 QUIETEST = -60.0  # dB: nothing quieter is speech
 TARGET, PEAK = -14.0, -1.5
+VOICE = -20.0  # dB the speech is brought to before anything is mixed with it
+LEVEL, ALONE = -22, -8  # the usual level of the music: under a voice, and when nobody speaks
+FULL = 8.0  # dB: music at level 0 is so much louder than the voice
+INSERT = -6.0  # dB: the sound of an insert against the voice, before it is pressed down
+FADE_IN, FADE_OUT, FADE_CARD = 0.3, 1.0, 1.5  # s; the last one when a card closes the reel
 
 
 class SoundError(RuntimeError):
@@ -190,7 +198,7 @@ def spoken(job: dict, work: Path) -> tuple[Any, list[tuple[str, float, float]]]:
     """The sound of all clips one after another, and where the speech is in it."""
     import numpy as np
 
-    total = sum(clip["out"] - clip["in"] for clip in job["clips"])
+    total = sum(clip["out"] - clip["in"] for clip in job["clips"]) + job.get("card", 0)
     voice = np.zeros((total * PER_FRAME, 2), np.float32)
     used: dict[str, list[int]] = {}
     for clip in job["clips"]:
@@ -220,24 +228,91 @@ def spoken(job: dict, work: Path) -> tuple[Any, list[tuple[str, float, float]]]:
     return voice, speech
 
 
+def _loudness_of(samples: Any, spans: list[tuple[int, int]]) -> float | None:
+    """The mean level in dB of what is heard in these samples; None for silence."""
+    import numpy as np
+
+    levels = [envelope(samples[a:b]) for a, b in spans]
+    level = np.concatenate([part for part in levels if len(part)] or [np.zeros(0)])
+    if not len(level):
+        return None
+    heard = level[level >= max(QUIETEST, float(np.percentile(level, 95)) - 20)]
+    return _power_mean(heard) if len(heard) else None
+
+
+def _inserts(job: dict, count: int, voice: bool, work: Path) -> Any:
+    """The sound of the inserts that have it on, each at its place; None when there is none."""
+    import numpy as np
+
+    track = None
+    fade = np.linspace(0, 1, RATE // 20, dtype=np.float32)[:, None]
+    for number, insert in enumerate(job["inserts"]):
+        if not insert.get("sound"):
+            continue
+        out = work / f"insert-{number}.f32"
+        piece = np.array(decoded(insert["file"], insert["in"], insert["in"] + insert["n"], out))
+        level = _loudness_of(piece, [(0, len(piece))])
+        if level is None:
+            continue
+        if voice:
+            gain = float(np.clip(VOICE + INSERT - level, -12, 12))
+            piece *= 10 ** (gain / 20)
+        ends = min(len(fade), len(piece) // 2)
+        if ends:
+            piece[:ends] *= fade[:: len(fade) // ends][:ends]
+            piece[-ends:] *= fade[:: len(fade) // ends][:ends][::-1]
+        if track is None:
+            track = np.zeros((count, 2), np.float32)
+        start = insert["at"] * PER_FRAME
+        piece = piece[: count - start]
+        track[start : start + len(piece)] += piece
+    return track
+
+
 def make(job: dict, work: Path) -> Path:
     """The finished track of a job, see `render.job_of`."""
     voice, speech = spoken(job, work)
+    count = len(voice)
+    even = levelled(voice, speech)
+    places = [(round(at * RATE), round((at + long) * RATE)) for _, at, long in speech]
+    level = _loudness_of(even, places)
+    if level is not None:
+        even = even * 10 ** ((VOICE - level) / 20)
     mix = work / "mix.wav"
     given = ["-f", "f32le", "-ar", str(RATE), "-ac", "2", "-i", "pipe:0"]
+    graph, under = [], []
     music = job.get("music")
-    if music:
-        given += ["-stream_loop", "-1", "-i", music["file"], "-filter_complex"]
-        given.append(
-            f"[0:a]asplit[v1][v2];[1:a:0]aresample={RATE},"
-            f"aformat=sample_fmts=fltp:channel_layouts=stereo,volume={music['level']}dB,"
-            f"atrim=end_sample={len(voice)}[m];"
-            "[m][v2]sidechaincompress=threshold=0.03:ratio=6:attack=20:release=400[d];"
-            "[v1][d]amix=inputs=2:normalize=0:duration=first[mix]"
+    if music and music["at"] * PER_FRAME < count:
+        plays = count - music["at"] * PER_FRAME
+        gain = VOICE + FULL + music["level"] - track_loudness(Path(music["file"]))
+        out = min(FADE_CARD if job.get("card") else FADE_OUT, plays / RATE / 2)
+        given += ["-stream_loop", "-1", "-i", music["file"]]
+        graph.append(
+            f"[1:a:0]aresample={RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,"
+            f"atrim=start_sample={music['skip'] * PER_FRAME},asetpts=PTS-STARTPTS,"
+            f"atrim=end_sample={plays},volume={gain:.2f}dB,afade=t=in:d={FADE_IN},"
+            f"afade=t=out:st={plays / RATE - out:.3f}:d={out:.3f},"
+            f"adelay={music['at'] * PER_FRAME}S:all=1[m]"
         )
-        given += ["-map", "[mix]"]
-    even = levelled(voice, speech).astype("<f4").tobytes()
-    ffmpeg([*given, "-c:a", "pcm_f32le", str(mix)], 600, "mix", feed=even)
+        under.append("[m]")
+    inserts = _inserts(job, count, bool(speech), work)
+    if inserts is not None:
+        path = work / "inserts.f32"
+        path.write_bytes(inserts.astype("<f4").tobytes())
+        given += ["-f", "f32le", "-ar", str(RATE), "-ac", "2", "-i", str(path)]
+        graph.append(f"[{len(under) + 1}:a]aformat=sample_fmts=fltp:channel_layouts=stereo[i]")
+        under.append("[i]")
+    if under:
+        joined = f"{''.join(under)}amix=inputs={len(under)}:normalize=0:duration=longest[u]"
+        graph += [
+            joined if len(under) > 1 else f"{under[0]}anull[u]",
+            "[0:a]asplit[v1][v2]",
+            "[u][v2]sidechaincompress=threshold=0.03:ratio=3:attack=20:release=400[d]",
+            "[v1][d]amix=inputs=2:normalize=0:duration=first[mix]",
+        ]
+        given += ["-filter_complex", ";".join(graph), "-map", "[mix]"]
+    feed = even.astype("<f4").tobytes()
+    ffmpeg([*given, "-c:a", "pcm_f32le", str(mix)], 600, "mix", feed=feed)
     track = work / "sound.m4a"
     chain = f"{master(mix)},atrim=end_sample={len(voice)}"
     ffmpeg(["-i", str(mix), "-af", chain, "-c:a", "aac", "-b:a", "192k", str(track)], 600, "AAC")
@@ -248,6 +323,12 @@ def loudness(path: Path, first: str = "") -> dict:
     chain = f"{first}loudnorm=I={TARGET}:TP={PEAK}:LRA=11:print_format=json"
     said = ffmpeg(["-i", str(path), "-af", chain, "-f", "null", "-"], 600, "loudness").stderr
     return json.loads(re.search(rb"\{[^{}]*\}", said[said.rfind(b"{") :]).group())
+
+
+def track_loudness(path: Path) -> float:
+    """LUFS of a whole music file; what cannot be measured is taken for an ordinary track."""
+    value = float(loudness(path)["input_i"])
+    return value if value > -60 else TARGET
 
 
 def master(mix: Path) -> str:
