@@ -329,3 +329,6 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 :scope[data-touch] .rcard .btn{min-height:44px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 }
+.cover{display:flex;gap:14px;align-items:flex-start;margin-top:18px}
+.cover img{width:108px;aspect-ratio:9/16;object-fit:cover;border-radius:var(--portal-radius-surface);display:block}
+.cover>div{display:grid;gap:8px;justify-items:start}

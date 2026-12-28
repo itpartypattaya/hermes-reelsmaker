@@ -19,7 +19,7 @@ export const wordAt = (words, frame) => words.findIndex(word => frame >= word.st
 
 export const find = (reel, id) => {
   if (!id) return null
-  if (id === 'music') return reel.music && { type: 'music', id, start: 0, end: reel.length, ...reel.music }
+  if (id === 'music') return reel.music && { type: 'music', id, start: reel.music.at ?? 0, end: reel.length, ...reel.music }
   const clip = reel.clips.findIndex(each => each.clip === id)
   if (clip >= 0) return { type: 'clip', number: clip + 1, start: reel.clips[clip].at, end: reel.clips[clip].at + reel.clips[clip].n, ...reel.clips[clip], id }
   const scene = reel.scenes.find(each => each.id === id)
@@ -39,13 +39,13 @@ export function shots(reel) {
     const end = clip.at + clip.n
     let at = clip.at
     const own = to => {
-      if (to - at >= 6) out.push({ id: clip.clip, clip: clip.clip, start: at, end: to, src: clip.src, frame: clip.first + at - clip.at, fit: clip.fit })
+      if (to - at >= 6) out.push({ id: clip.clip, clip: clip.clip, start: at, end: to, src: clip.src, frame: clip.first + at - clip.at, fit: clip.fit, aim: clip.aim })
     }
     for (const insert of inserts) {
       const from = Math.max(insert.start, at), to = Math.min(insert.end, end)
       if (from >= to) continue
       own(from)
-      out.push({ id: insert.id, clip: clip.clip, start: from, end: to, src: insert.src, frame: insert.in + from - insert.start, fit: insert.fit })
+      out.push({ id: insert.id, clip: clip.clip, start: from, end: to, src: insert.src, frame: insert.in + from - insert.start, fit: insert.fit, aim: insert.aim })
       at = to
     }
     own(end)
@@ -62,7 +62,7 @@ export function shots(reel) {
 // What is seen in one frame of an edit: `pieces` and `inserts` of the reel or of its last version.
 export function pictureAt(edit, frame) {
   const insert = edit.inserts.find(each => frame >= each.start && frame < each.end)
-  const shown = (from, at) => ({ src: from.src, frame: from.kind === 'photo' ? 0 : at, fit: from.fit })
+  const shown = (from, at) => ({ src: from.src, frame: from.kind === 'photo' ? 0 : at, fit: from.fit, aim: from.aim })
   if (insert) return shown(insert, insert.in + frame - insert.start)
   const piece = (edit.pieces ?? edit.clips).find(each => frame >= each.at && frame < each.at + each.n)
   return piece ? shown(piece, piece.first + frame - piece.at) : null
@@ -102,6 +102,20 @@ export function plan(clips, pieces) {
   return out
 }
 
+// The card after the last clip has a sound of its own, the end of the music: the old video gives it.
+export const withCard = (spans, reel, video) => {
+  const n = reel.length - reel.footage
+  if (!n || !video) return spans
+  return [...spans, { at: reel.footage, n, from: video.length - video.footage >= n ? video.footage : null }]
+}
+
+// Where a small picture stands in a frame of the reel, and which part of it shows.
+export const standing = (place, stage) => {
+  const [x, y, w, h] = stage?.frame?.window ?? [0, 0, 1080, 1920], part = (value, whole) => `${(value / whole) * 100}%`
+  const [across, down] = place?.aim ?? [0.5, 0.5]
+  return { left: part(x, 1080), top: part(y, 1920), width: part(w, 1080), height: part(h, 1920), objectFit: place?.fit ?? 'cover', objectPosition: `${across * 100}% ${down * 100}%` }
+}
+
 export const spanAt = (spans, frame) => spans.find(span => frame >= span.at && frame < span.at + span.n) ?? null
 
 // --- what a hand does ------------------------------------------------------------------------------
@@ -131,6 +145,12 @@ export function trimClip(clip, edge, by) {
   const trim = [...clip.trim]
   trim[edge] += by
   return { by, n: clip.n + (edge ? by : -by), edit: by ? { op: 'trim', clip: clip.clip, trim } : null }
+}
+
+// The music comes in at a frame of the reel, by itself: it holds on to nothing. A second of it stays.
+export function shiftMusic(reel, by) {
+  const now = reel.music.at ?? 0, at = clamp(Math.round(now + by), 0, Math.max(0, reel.length - FPS))
+  return { at, edit: at === now ? null : { op: 'set', music: { at } } }
 }
 
 const partOf = (clip, first, last) => ({ clip: clip.clip, from: clip.words[first].id, to: clip.words[last].to })

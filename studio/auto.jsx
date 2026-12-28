@@ -1,5 +1,5 @@
-import { useMemo, useState } from 'react'
-import { Bar, describe, Icon, nameOf } from './bits.jsx'
+import { useEffect, useMemo, useState } from 'react'
+import { Bar, describe, findingOf, Icon, nameOf } from './bits.jsx'
 import { clock as clockText, find, pictureAt, shots, tenths } from './model.js'
 import { Picture, Player, useClock, useDrawings } from './player.jsx'
 
@@ -34,7 +34,7 @@ export function Storyboard({ studio, limit, onPick }) {
   const list = useMemo(() => shots(reel), [reel])
   const busy = limit != null
   const shown = busy ? list.slice(0, limit) : list
-  const titles = useMemo(() => (reel.stage && (reel.stage.hook || reel.stage.end || reel.stage.frame) ? { ...reel.stage, captions: undefined } : null), [reel])
+  const titles = useMemo(() => (reel.stage && (reel.stage.scenes || reel.stage.frame) ? { ...reel.stage, captions: undefined } : null), [reel])
   const middles = shown.map(shot => Math.floor(Math.min(shot.start + 20, (shot.start + shot.end) / 2)))
   const [drawings, offstage] = useDrawings(titles, fontReady, middles)
   const now = useClock(clock, at => list.findIndex(shot => at.frame >= shot.start && at.frame < shot.end))
@@ -44,7 +44,7 @@ export function Storyboard({ studio, limit, onPick }) {
     const place = shot.card ? null : { ...pictureAt(reel, middles[i]) }
     return <li key={`${shot.id}-${shot.start}`} data-cut={shot.cut && !busy ? '' : undefined}>
       <button className="shot" data-new={fresh ? '' : undefined} aria-pressed={!busy && i === now} aria-label={`${clockText(shot.start)}, ${shot.said || nameOf(t, find(reel, shot.id))}`} onClick={() => { clock.play(false); clock.seek(middles[i]); onPick?.(shot) }}>
-        <Picture net={net} reel={reel.id} place={place} drawing={drawings[middles[i]]} />
+        <Picture net={net} reel={reel.id} place={place} stage={reel.stage} drawing={drawings[middles[i]]} />
         <span className="mono">{fresh ? t('fresh') : t('seconds', tenths(shot.end - shot.start, lang))}</span><span className="ph">{shot.said}</span>
       </button></li>
   })}</ul></>
@@ -68,9 +68,32 @@ function BeforeAfter({ studio }) {
   const [old, offstage] = useDrawings(last?.before?.stage, fontReady, frames)
   const compare = Boolean(last?.before)
   return <div className={`top2 ${compare ? '' : 'one'}`}>{offstage}
-    {compare && <Picture net={net} reel={reel.id} place={pictureAt(last.before, moment)} drawing={old[moment]}><span className="tag old">{t('before')}</span></Picture>}
+    {compare && <Picture net={net} reel={reel.id} place={pictureAt(last.before, moment)} stage={last.before.stage} drawing={old[moment]}><span className="tag old">{t('before')}</span></Picture>}
     <Player {...studio} big>{compare && <span className="tag">{t('after')}</span>}</Player>
     <p className="chg"><span className="mono">{t('version', reel.rev)}</span>{last ? describe(t, last.changes) : t('noChanges')}</p></div>
+}
+
+// What an attentive viewer would point at. The agent hears the same and puts it right or explains.
+function Findings({ studio }) {
+  const { t, reel, clock } = studio
+  if (!reel.findings?.length) return null
+  return <div className="attn" data-findings=""><div className="sec"><h3>{t('findings')}</h3><span className="mono">{reel.findings.length}</span></div>
+    <ul className="list">{reel.findings.map((found, i) => <li className="bad" key={`${found.code}-${i}`}><Icon name="warn" /><span className="t">{findingOf(t, found)}</span>
+      {found.at != null && <button className="chip" onClick={() => { clock.play(false); clock.seek(found.at) }} aria-label={t('goTo', clockText(found.at))}>{clockText(found.at)}</button>}</li>)}</ul></div>
+}
+
+function Cover({ studio }) {
+  const { t, reel, net } = studio, [picture, setPicture] = useState({ key: '', url: '' })
+  const key = reel.cover ? `${reel.id}/${reel.cover.rev}/${reel.cover.size}` : ''
+  useEffect(() => {
+    if (!key) return
+    let live = true
+    net.cover(reel.id).then(url => live && setPicture({ key, url }), () => {})
+    return () => { live = false }
+  }, [key, net])
+  if (!key || picture.key !== key) return null
+  return <div className="cover"><img src={picture.url} alt={t('cover')} /><div><h3>{t('cover')}</h3><p className="dim">{t('coverNote')}</p>
+    <a className="btn sm" data-act="cover" href={picture.url} download={`${(reel.title || reel.id).replace(/[\\/:*?"<>|…]+/g, ' ').trim()}.jpg`}>{t('downloadCover')}</a></div></div>
 }
 
 export function Auto({ studio, note, onPick }) {
@@ -88,7 +111,9 @@ export function Auto({ studio, note, onPick }) {
   const ready = doneTasks(reel), need = reel.brief.tasks.filter(task => !ready.includes(task)), all = reel.brief.tasks.length + reel.brief.gaps.length
   const cut = reel.cuts.reduce((sum, each) => sum + each.n, 0)
   return <div className="auto">{note && <div className="nt">{note}</div>}<BeforeAfter studio={studio} />
+    <Findings studio={studio} />
     <div className="frames"><div className="hd"><h3>{t('frames')}</h3><span className="mono">{t('totals', tenths(reel.length, lang), Math.round(cut / 30))}</span></div><Storyboard studio={studio} onPick={onPick} /></div>
+    <Cover studio={studio} />
     {all > 0 && <div className="attn"><div className="sec"><h3>{t('yourInstruction')}</h3><span className="mono">{t('doneOf', reel.brief.tasks.filter(task => task.state === 'done').length, all)}</span></div>
       <ul className="list">{reel.brief.gaps.map(gap => <Gap t={t} text={gap} key={gap} />)}{need.map(task => <Task studio={studio} task={task} key={task.id} />)}{done && ready.map(task => <Task studio={studio} task={task} key={task.id} />)}</ul>
       {ready.length > 0 && <button className="fold" onClick={() => setDone(!done)} aria-expanded={done}><Icon name="right" />{done ? t('hideDone') : t('moreDone', ready.length)}</button>}</div>}
@@ -100,5 +125,5 @@ export const Gap = ({ t, text }) => <li className="bad"><Icon name="warn" /><spa
 
 function Materials({ studio }) {
   const { reel, net, t, lang } = studio
-  return <ul className="shots">{reel.sources.map(source => <li key={source.id}><div className="shot"><Picture net={net} reel={reel.id} place={{ src: source.id, frame: Math.floor((source.frames ?? 0) / 4) }} /><span className="mono">{source.number}{source.frames ? ` · ${t('seconds', tenths(source.frames, lang))}` : ''}</span></div></li>)}</ul>
+  return <ul className="shots">{reel.sources.filter(source => source.kind !== 'music').map(source => <li key={source.id}><div className="shot"><Picture net={net} reel={reel.id} place={{ src: source.id, frame: Math.floor((source.frames ?? 0) / 4) }} /><span className="mono">{source.number}{source.frames ? ` · ${t('seconds', tenths(source.frames, lang))}` : ''}</span></div></li>)}</ul>
 }

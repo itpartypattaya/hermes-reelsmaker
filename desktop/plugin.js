@@ -3,14 +3,14 @@ import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA, TOOL_MEDIA_
 
 // studio/card.jsx
 import { usePluginI18n as usePluginI18n2 } from "@hermes/plugin-sdk";
-import { useEffect as useEffect4, useState as useState6 } from "react";
+import { useEffect as useEffect5, useState as useState6 } from "react";
 
 // studio/studio.jsx
 import { host, usePluginI18n, useI18n, useValue } from "@hermes/plugin-sdk";
-import { useCallback as useCallback2, useEffect as useEffect3, useMemo as useMemo5, useRef as useRef4, useState as useState5 } from "react";
+import { useCallback as useCallback2, useEffect as useEffect4, useMemo as useMemo5, useRef as useRef4, useState as useState5 } from "react";
 
 // studio/auto.jsx
-import { useMemo as useMemo2, useState as useState2 } from "react";
+import { useEffect as useEffect2, useMemo as useMemo2, useState as useState2 } from "react";
 
 // studio/model.js
 var FPS = 30;
@@ -27,7 +27,7 @@ var find = (reel, id) => {
   if (!id)
     return null;
   if (id === "music")
-    return reel.music && { type: "music", id, start: 0, end: reel.length, ...reel.music };
+    return reel.music && { type: "music", id, start: reel.music.at ?? 0, end: reel.length, ...reel.music };
   const clip = reel.clips.findIndex((each) => each.clip === id);
   if (clip >= 0)
     return { type: "clip", number: clip + 1, start: reel.clips[clip].at, end: reel.clips[clip].at + reel.clips[clip].n, ...reel.clips[clip], id };
@@ -48,14 +48,14 @@ function shots(reel) {
     let at = clip.at;
     const own = (to) => {
       if (to - at >= 6)
-        out.push({ id: clip.clip, clip: clip.clip, start: at, end: to, src: clip.src, frame: clip.first + at - clip.at, fit: clip.fit });
+        out.push({ id: clip.clip, clip: clip.clip, start: at, end: to, src: clip.src, frame: clip.first + at - clip.at, fit: clip.fit, aim: clip.aim });
     };
     for (const insert of inserts) {
       const from = Math.max(insert.start, at), to = Math.min(insert.end, end);
       if (from >= to)
         continue;
       own(from);
-      out.push({ id: insert.id, clip: clip.clip, start: from, end: to, src: insert.src, frame: insert.in + from - insert.start, fit: insert.fit });
+      out.push({ id: insert.id, clip: clip.clip, start: from, end: to, src: insert.src, frame: insert.in + from - insert.start, fit: insert.fit, aim: insert.aim });
       at = to;
     }
     own(end);
@@ -73,7 +73,7 @@ function shots(reel) {
 }
 function pictureAt(edit, frame) {
   const insert = edit.inserts.find((each) => frame >= each.start && frame < each.end);
-  const shown = (from, at) => ({ src: from.src, frame: from.kind === "photo" ? 0 : at, fit: from.fit });
+  const shown = (from, at) => ({ src: from.src, frame: from.kind === "photo" ? 0 : at, fit: from.fit, aim: from.aim });
   if (insert)
     return shown(insert, insert.in + frame - insert.start);
   const piece = (edit.pieces ?? edit.clips).find((each) => frame >= each.at && frame < each.at + each.n);
@@ -108,6 +108,17 @@ function plan(clips, pieces) {
   }
   return out;
 }
+var withCard = (spans, reel, video) => {
+  const n = reel.length - reel.footage;
+  if (!n || !video)
+    return spans;
+  return [...spans, { at: reel.footage, n, from: video.length - video.footage >= n ? video.footage : null }];
+};
+var standing = (place, stage) => {
+  const [x, y, w, h] = stage?.frame?.window ?? [0, 0, 1080, 1920], part = (value, whole) => `${value / whole * 100}%`;
+  const [across, down] = place?.aim ?? [0.5, 0.5];
+  return { left: part(x, 1080), top: part(y, 1920), width: part(w, 1080), height: part(h, 1920), objectFit: place?.fit ?? "cover", objectPosition: `${across * 100}% ${down * 100}%` };
+};
 var spanAt = (spans, frame) => spans.find((span) => frame >= span.at && frame < span.at + span.n) ?? null;
 function dropClip(reel, id, middle) {
   const others = reel.clips.filter((clip) => clip.clip !== id);
@@ -135,6 +146,10 @@ function trimClip(clip, edge, by) {
   const trim = [...clip.trim];
   trim[edge] += by;
   return { by, n: clip.n + (edge ? by : -by), edit: by ? { op: "trim", clip: clip.clip, trim } : null };
+}
+function shiftMusic(reel, by) {
+  const now = reel.music.at ?? 0, at = clamp(Math.round(now + by), 0, Math.max(0, reel.length - FPS));
+  return { at, edit: at === now ? null : { op: "set", music: { at } } };
 }
 var partOf = (clip, first, last) => ({ clip: clip.clip, from: clip.words[first].id, to: clip.words[last].to });
 function moveOver(reel, item, frame) {
@@ -364,14 +379,27 @@ function nameOf(t, item) {
 }
 function describe(t, changes) {
   const lines = changes.map((change) => {
-    if (change.fields?.music?.level != null)
-      return t("musicLevel", change.fields.music.level);
+    const fields = change.fields ?? {};
+    if (fields.music?.level != null && fields.music.src == null)
+      return t("musicLevel", fields.music.level);
+    if (fields.music?.at != null && fields.music.src == null)
+      return t("musicFrom", clock(fields.music.at));
+    if ("music" in fields)
+      return t(fields.music ? "musicAdded" : "musicGone");
+    if ("cover" in fields)
+      return t("coverChanged");
+    if ("brand" in fields || "layout" in fields)
+      return t("brandChanged");
     const text = t(`did.${change.op}`, change.op === "undo" ? change.to : change.said ?? "");
     return text.startsWith("did.") ? change.op : text;
   });
   const once = [...new Set(lines)];
   return once.length > 3 ? `${once.slice(0, 3).join(". ")}…` : once.join(". ");
 }
+var findingOf = (t, found) => {
+  const text = t(`found.${found.code}`, found.what);
+  return text.startsWith("found.") ? found.text : text;
+};
 var notesOf = (t, notes) => [...new Set(notes.map((note) => {
   const text = t(`notes.${note.code}`, /“(.*)”/.exec(note.text)?.[1] ?? "");
   return text.startsWith("notes.") ? "" : text;
@@ -779,12 +807,93 @@ var clamp2 = (v) => Math.min(1, Math.max(0, v));
 var out3 = (p) => 1 - (1 - p) ** 3;
 var in3 = (p) => p ** 3;
 var px = (v) => `${v}px`;
+var SET = {
+  hook: { most: 112, least: 60, lines: 3, wide: 880, weight: 700 },
+  title: { most: 58, least: 44, lines: 2, wide: 880, weight: 700 },
+  cover: { most: 136, least: 72, lines: 4, wide: 940, weight: 800 },
+  cta: { most: 104, least: 56, lines: 4, wide: 940, weight: 800 }
+};
+var PITCH = 1.21;
+var IN = 14;
+var OUT = 9;
+var NEXT = 4;
+var divide = (text, count, width) => {
+  const words = glue(text.trim()).split(" ");
+  if (count >= words.length)
+    return words;
+  let best = [], least = Infinity;
+  const go = (from, left, lines, most) => {
+    if (most >= least)
+      return;
+    if (left === 1) {
+      const line = words.slice(from).join(" "), all = Math.max(most, width(line));
+      if (all < least)
+        [least, best] = [all, [...lines, line]];
+      return;
+    }
+    for (let to = from + 1;to <= words.length - left + 1; to++) {
+      const line = words.slice(from, to).join(" ");
+      go(to, left - 1, [...lines, line], Math.max(most, width(line)));
+    }
+  };
+  go(0, count, [], 0);
+  return best;
+};
+var setTitle = (s, font) => {
+  const rule = SET[s.type], width = (line) => measureText({ text: line, fontFamily: font, fontSize: 100, fontWeight: rule.weight, letterSpacing: "-1px" }).width / 100 + 0.4;
+  const own = s.text.trim().split(`
+`).map((line) => line.trim()).filter(Boolean);
+  const ways = own.length > 1 ? [own.map(glue)] : Array.from({ length: rule.lines }, (_, i) => divide(own[0], i + 1, width));
+  const zones = s.zones?.length ? s.zones : [[330, 1500]];
+  let last = null;
+  for (const [top, bottom] of zones) {
+    let found = null;
+    for (const lines of ways) {
+      const over = s.small ? 0.62 : 0;
+      const size = Math.floor(Math.min(rule.most, ...lines.map((line) => rule.wide / width(line)), (bottom - top) / (lines.length * PITCH + over)));
+      if (found && size <= found.size)
+        continue;
+      const high = size * (lines.length * PITCH + over), spare = bottom - top - high;
+      found = { lines, size, small: 0, top: Math.round(top + Math.max(0, Math.min(80, spare / 2))) };
+    }
+    if (found && found.size >= rule.least) {
+      last = found;
+      break;
+    }
+    if (!last || found && found.size > last.size)
+      last = found;
+  }
+  const out = last;
+  if (out.size < rule.least) {
+    out.size = Math.floor(Math.min(rule.least, ...out.lines.map((line) => rule.wide / width(line))));
+  }
+  if (s.small) {
+    const line = measureText({ text: s.small, fontFamily: font, fontSize: 100, fontWeight: 600 }).width / 100 + 0.7;
+    out.small = Math.floor(Math.min(Math.max(34, out.size * 0.42), rule.wide / line));
+  }
+  return out;
+};
+var sign = (data) => {
+  let h = data.length;
+  for (let i = 0;i < data.length; i += 7)
+    h = h * 31 + data.charCodeAt(i) | 0;
+  return String(h);
+};
 var createStage = (host, P) => {
   host.textContent = "";
   const root = el(host, { position: "absolute", left: "0", top: "0", width: "1080px", height: "1920px", overflow: "hidden" });
   root.style.clipPath = "polygon(1px 0, 100% 0, 100% 100%, 0 100%, 0 1px, 1px 1px)";
   setMeasureHost(host, root);
-  const { brand, font } = P;
+  const { brand } = P, { heading, body } = P.fonts;
+  const pictures = [];
+  const picture = (parent, data, css) => {
+    const e = document.createElement("img");
+    e.src = data;
+    e.dataset.mark = sign(data);
+    Object.assign(e.style, { objectFit: "contain", display: "block", ...css });
+    pictures.push(e);
+    parent.appendChild(e);
+  };
   const layer = () => el(root, { position: "absolute", inset: "0", display: "none" });
   const show = (e, on) => {
     const v = on ? "block" : "none";
@@ -803,38 +912,43 @@ var createStage = (host, P) => {
       borderRadius: px(P.frame.radius),
       boxShadow: `0 0 0 3000px ${brand.primary}`
     });
-    if (P.frame.label)
-      el(field, {
-        position: "absolute",
-        left: "60px",
-        right: "60px",
-        top: px(y - 160),
-        textAlign: "center",
-        color: brand.textOnPrimary,
-        fontFamily: font,
-        fontWeight: "800",
-        fontSize: "76px",
-        lineHeight: "1.12"
-      }, P.frame.label);
+    if (P.frame.logo)
+      picture(field, P.frame.logo, { position: "absolute", left: "60px", width: "960px", top: px(y - 84), height: "64px" });
   }
-  const hook = layer();
-  const hookLines = [];
-  if (P.hook) {
-    const lines = P.hook.lines.map(glue);
-    const size = Math.min(96, ...lines.map((t) => fitSize({ text: t, size: 96, font, weight: 700, maxWidth: 880, padEm: 0.2, tracking: -0.01, ready: true })));
-    const col = el(hook, { position: "absolute", left: "60px", top: px(P.hook.y ?? 330), display: "flex", flexDirection: "column", alignItems: "flex-start" });
-    lines.forEach((t, k) => hookLines.push({ k, box: el(col, {
-      fontFamily: font,
-      fontWeight: "700",
-      fontSize: px(size),
-      lineHeight: "1.08",
-      letterSpacing: "-0.01em",
-      whiteSpace: "pre",
-      padding: "0.05em 0.2em 0.08em",
-      backgroundColor: brand.accent,
-      color: brand.textOnAccent
-    }, t) }));
-  }
+  const scenes = (P.scenes ?? []).map((s) => {
+    const at = setTitle(s, heading), rule = SET[s.type], on = layer(), card = s.type === "cta";
+    const boxes = [];
+    const quiet = s.type === "title";
+    const [color, under] = card || quiet ? [brand.textOnPrimary, brand.primary] : [brand.textOnAccent, brand.accent];
+    const col = el(on, { position: "absolute", left: "60px", display: "flex", flexDirection: "column", alignItems: "flex-start" });
+    const line = (text, k, css) => boxes.push({ k, box: el(col, { fontFamily: heading, whiteSpace: "pre", ...css }, text) });
+    const large = { fontWeight: String(rule.weight), fontSize: px(at.size), lineHeight: "1.08", letterSpacing: "-0.01em" };
+    if (card) {
+      on.style.backgroundColor = brand.primary;
+      Object.assign(col.style, { left: "0", width: "1080px", top: "250px", height: "1250px", alignItems: "center", justifyContent: "center", textAlign: "center" });
+      if (s.logo) {
+        const box = el(col, { marginBottom: "72px" });
+        picture(box, s.logo, { width: "560px", height: "220px" });
+        boxes.push({ box, k: 0 });
+      }
+      at.lines.forEach((t, k) => line(t, k, { ...large, color }));
+      if (s.small)
+        line(s.small.split(`
+`).map(glue).join(`
+`), at.lines.length, { fontFamily: body, fontWeight: "500", fontSize: px(Math.max(40, at.small)), lineHeight: "1.3", marginTop: "36px", color });
+    } else {
+      col.style.top = px(at.top);
+      if (s.small)
+        line(glue(s.small), 0, { fontWeight: "600", fontSize: px(at.small), lineHeight: "1.2", padding: "0.14em 0.35em 0.16em", backgroundColor: brand.primary, color: brand.textOnPrimary });
+      at.lines.forEach((t, k) => line(t, k, { ...large, padding: "0.05em 0.2em 0.08em", backgroundColor: under, color }));
+      if (s.logo) {
+        const box = el(col, { marginTop: "40px" });
+        picture(box, s.logo, { width: "360px", height: "120px", objectPosition: "left" });
+        boxes.push({ box, k: 0 });
+      }
+    }
+    return { s, layer: on, boxes, color, under, size: at.size };
+  });
   const text = (l) => l.map((w, k) => (k && !w.glue ? " " : "") + w.text).join("");
   const blocks = [];
   const subs = layer();
@@ -842,7 +956,7 @@ var createStage = (host, P) => {
   const top = P.captions?.top ?? 1290;
   if (P.captions) {
     const fit = (wl) => {
-      if (wl.length < 2 || toLines(wl, g, font, true).length <= MAX_LINES)
+      if (wl.length < 2 || toLines(wl, g, body, true).length <= MAX_LINES)
         return [wl];
       const k = bestSplit(wl);
       if (inKeep(wl[k - 1], wl[k]))
@@ -850,8 +964,8 @@ var createStage = (host, P) => {
       return [...fit(wl.slice(0, k)), ...fit(wl.slice(k))];
     };
     buildChunks(P.captions.words, 4, 26).forEach((c0) => fit(c0.words).forEach((wl, i, all) => {
-      const lines = toLines(wl, g, font, true);
-      const size = Math.min(g.size, ...lines.map((l) => fitSize({ text: text(l), size: g.size, font, weight: g.weight, maxWidth: MAX_W, padEm: g.padH / g.size, ready: true })));
+      const lines = toLines(wl, g, body, true);
+      const size = Math.min(g.size, ...lines.map((l) => fitSize({ text: text(l), size: g.size, font: body, weight: g.weight, maxWidth: MAX_W, padEm: g.padH / g.size, ready: true })));
       blocks.push({
         words: wl,
         lines,
@@ -870,7 +984,7 @@ var createStage = (host, P) => {
   }
   const col = el(subs, { position: "absolute", left: px(LEFT), display: "flex", flexDirection: "column", alignItems: "flex-start", gap: px(g.gap) });
   const plates = [0, 1].map(() => el(col, {
-    fontFamily: font,
+    fontFamily: body,
     fontWeight: String(g.weight),
     lineHeight: String(g.lh),
     letterSpacing: px(TRACK),
@@ -879,12 +993,6 @@ var createStage = (host, P) => {
     color: brand.textOnAccent,
     padding: `${g.padT}px ${g.padH}px ${g.padB}px`
   }, ""));
-  const end = layer();
-  if (P.end) {
-    end.style.backgroundColor = brand.primary;
-    const c = el(end, { position: "absolute", left: "60px", right: "60px", top: "760px", textAlign: "center", color: brand.textOnPrimary, fontFamily: font, fontWeight: "800", lineHeight: "1.1" });
-    P.end.lines.map(glue).forEach((t) => el(c, { fontSize: "104px", whiteSpace: "pre" }, t));
-  }
   const code = layer();
   const bits = P.debugCode ? Array.from({ length: 12 }, (_, i) => el(code, { position: "absolute", left: px(180 + i * 60), top: "1640px", width: "60px", height: "60px" })) : [];
   bits.forEach((e) => e.dataset.bit = "1");
@@ -892,21 +1000,22 @@ var createStage = (host, P) => {
     const t = f / FPS2;
     show(field, part !== "front" && !!P.frame);
     if (part === "back") {
-      [hook, subs, end, code].forEach((e) => show(e, false));
+      [...scenes.map((c) => c.layer), subs, code].forEach((e) => show(e, false));
       return { key: P.frame ? root.innerHTML : "", box: P.frame ? [0, 0, 1080, 1920] : null };
     }
-    const H = P.hook;
-    const hookOn = !!H && f >= H.from && f < H.to;
-    show(hook, hookOn);
-    if (H && hookOn)
-      hookLines.forEach(({ box, k }) => {
-        const p = out3(clamp2((f - H.from - k * 4) / 14));
-        const q = in3(clamp2((f - (H.to - 9)) / 9));
-        box.style.opacity = (p * (1 - q)).toFixed(4);
-        box.style.transform = `translateY(${((1 - p) * 30 - q * 24).toFixed(3)}px)`;
-      });
-    const covered = hookOn && (H.y ?? 330) + 400 > top;
-    const b = covered || P.end && f >= P.end.from ? undefined : blocks.find((c) => t >= c.from - 0.0001 && t < c.end - 0.0001);
+    const on = scenes.filter(({ s, layer }) => {
+      const now = f >= s.from && f < s.to;
+      show(layer, now);
+      return now;
+    });
+    on.forEach(({ s, boxes }) => boxes.forEach(({ box, k }) => {
+      const still = s.type === "cover";
+      const p = still ? 1 : out3(clamp2((f - s.from - k * NEXT + (s.type === "cta" ? 1 : 0)) / IN));
+      const q = still || s.type === "cta" ? 0 : in3(clamp2((f - (s.to - OUT)) / OUT));
+      box.style.opacity = (p * (1 - q)).toFixed(4);
+      box.style.transform = `translateY(${((1 - p) * 30 - q * 24).toFixed(3)}px)`;
+    }));
+    const b = on.some(({ s }) => s.type !== "title") ? undefined : blocks.find((c) => t >= c.from - 0.0001 && t < c.end - 0.0001);
     show(subs, !!b);
     if (b) {
       col.style.top = px(b.top);
@@ -919,27 +1028,56 @@ var createStage = (host, P) => {
         p.style.fontSize = px(b.size);
       });
     }
-    const endOn = !!P.end && f >= P.end.from && f < P.end.to;
-    show(end, endOn);
-    if (P.end && endOn)
-      end.style.opacity = out3(clamp2((f - P.end.from + 1) / 10)).toFixed(4);
     show(code, !!P.debugCode);
     bits.forEach((e, i) => {
       e.style.backgroundColor = f >> 11 - i & 1 ? "#ffffff" : "#000000";
     });
-    const parts = [[hookOn, hookLines.map((h) => h.box)], [!!b, plates], [!!P.debugCode, bits]];
+    const seen = [...on.flatMap((c) => c.boxes.map((h) => h.box)), ...b ? plates : [], ...P.debugCode ? bits : []];
+    const whole = field.style.display === "block" || on.some(({ s }) => s.type === "cta");
+    const box = whole ? [0, 0, 1080, 1920] : around(seen);
+    return { key: box ? root.innerHTML.replace(/src="data:[^"]*"/g, "") : "", box };
+  };
+  const around = (list) => {
+    const o = root.getBoundingClientRect(), s = o.width / 1080 || 1;
     let box = null;
-    if (field.style.display === "block" || endOn)
-      box = [0, 0, 1080, 1920];
-    else
-      parts.forEach(([on, list]) => on && list.forEach((e) => {
-        const r = e.getBoundingClientRect(), o = root.getBoundingClientRect(), s = o.width / 1080 || 1;
-        if (!r.width)
-          return;
-        const c = [(r.left - o.left) / s, (r.top - o.top) / s, (r.right - o.left) / s, (r.bottom - o.top) / s];
-        box = box ? [Math.min(box[0], c[0]), Math.min(box[1], c[1]), Math.max(box[2], c[2]), Math.max(box[3], c[3])] : c;
-      }));
-    return { key: box ? root.innerHTML : "", box };
+    list.forEach((e) => {
+      const r = e.getBoundingClientRect();
+      if (!r.width)
+        return;
+      const c = [(r.left - o.left) / s, (r.top - o.top) / s, (r.right - o.left) / s, (r.bottom - o.top) / s];
+      box = box ? [Math.min(box[0], c[0]), Math.min(box[1], c[1]), Math.max(box[2], c[2]), Math.max(box[3], c[3])] : c;
+    });
+    return box;
+  };
+  const texts = () => {
+    const out = scenes.map(({ s, boxes, color, under, size }) => {
+      seek(Math.max(s.from, Math.min(s.to - OUT - 1, s.from + IN + NEXT * boxes.length)), "front");
+      const words = boxes.map((h) => h.box).filter((e) => e.textContent);
+      return { id: s.id, kind: s.type, from: s.from, to: s.to, box: around(words), text: words.map((e) => e.textContent).join(" "), color, under, size };
+    });
+    blocks.forEach((b) => {
+      let from = Math.ceil(b.from * FPS2 - 0.001), to = Math.ceil(b.end * FPS2 - 0.001);
+      for (const { s } of scenes)
+        if (s.type !== "title" && s.from < to && s.to > from)
+          s.from <= from ? from = s.to : to = s.from;
+      if (to <= from)
+        return;
+      seek(to - 1, "front");
+      const hidden = subs.style.display === "none";
+      if (!hidden)
+        out.push({
+          id: "captions",
+          kind: "captions",
+          from,
+          to,
+          box: around(plates.filter((p) => p.style.display !== "none")),
+          text: b.lines.map(text).join(" "),
+          color: brand.textOnAccent,
+          under: brand.accent,
+          size: b.size
+        });
+    });
+    return out;
   };
   const plan = (from, to) => {
     const runs = [];
@@ -956,13 +1094,14 @@ var createStage = (host, P) => {
     }
     return { runs, box };
   };
-  return { seek, plan, root, blocks: blocks.map((b) => ({ start: b.start, end: b.end, lines: b.lines.map(text), size: b.size, top: b.top })) };
+  const ready = Promise.all(pictures.map((e) => e.decode())).then(() => true);
+  return { seek, plan, root, texts, ready, blocks: blocks.map((b) => ({ start: b.start, end: b.end, lines: b.lines.map(text), size: b.size, top: b.top })) };
 };
 var loadFont = async (family, base64) => {
   const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
   const face = new FontFace(family, bytes, { weight: "100 900" });
   document.fonts.add(await face.load());
-  if (!document.fonts.check(`700 60px "${family}"`, "Ая"))
+  if (!document.fonts.check(`700 60px "${family}"`))
     throw new Error(`font ${family} did not load`);
   return family;
 };
@@ -1043,7 +1182,7 @@ function useStill(net, reel, place, late = 0) {
   const near = late > 0 && found.key.split("/")[0] === place?.src;
   return key && found.reel === reel && (found.key === key || near) ? found.url : "";
 }
-function Picture({ net, reel, place, drawing, children, className = "" }) {
+function Picture({ net, reel, place, stage, drawing, children, className = "" }) {
   const url = useStill(net, reel, place), box = useRef(null), layer = useRef(null);
   useScale(box, layer);
   useLayoutEffect(() => {
@@ -1056,7 +1195,7 @@ function Picture({ net, reel, place, drawing, children, className = "" }) {
       url && /* @__PURE__ */ jsx2("img", {
         alt: "",
         src: url,
-        style: { objectFit: place?.fit ?? "cover" }
+        style: standing(place, stage)
       }),
       /* @__PURE__ */ jsx2("div", {
         className: "gr",
@@ -1093,14 +1232,14 @@ function useDrawings(props, ready, frames) {
 }
 function Player({ net, reel, clock, video, loading, fontReady, t, children, big }) {
   const film = useRef(null), layer = useRef(null), box = useRef(null), stage = useRef(null);
-  const spans = useMemo(() => video ? plan(reel.clips, video.pieces) : [], [reel, video]);
+  const spans = useMemo(() => video ? withCard(plan(reel.clips, video.pieces), reel, video) : [], [reel, video]);
   const playing = useClock(clock, (now) => now.playing);
   const covered = useClock(clock, (now) => Boolean(spanAt(spans, now.frame)?.from != null));
   const place = useClock(clock, (now) => {
     const seen = covered ? null : pictureAt(reel, now.frame);
-    return seen && now.playing ? holdOf(reel, seen, now.frame) : seen && `${seen.src}/${seen.frame}/${seen.fit ?? "cover"}`;
+    return seen && now.playing ? holdOf(reel, seen, now.frame) : seen && placeKey(seen, seen.frame);
   });
-  const [source, frame, fit] = (place ?? "").split("/");
+  const [source, frame, fit, aim] = (place ?? "").split("/");
   const still = useStill(net, reel.id, source ? { src: source, frame: +frame } : null, 90);
   useScale(box, layer);
   useEffect(() => {
@@ -1196,7 +1335,7 @@ function Player({ net, reel, clock, video, loading, fontReady, t, children, big 
       still && !covered && /* @__PURE__ */ jsx2("img", {
         alt: "",
         src: still,
-        style: { objectFit: fit || "cover" }
+        style: standing({ fit, aim: aim?.split(",").map(Number) }, reel.stage)
       }),
       video && /* @__PURE__ */ jsx2("video", {
         ref: film,
@@ -1232,8 +1371,9 @@ function holdOf(reel, seen, frame) {
   const clip = reel.clips.find((each) => frame >= each.at && frame < each.at + each.n);
   const insert = reel.inserts.find((each) => frame >= each.start && frame < each.end);
   const first = insert ? insert.in : clip ? clip.first : seen.frame;
-  return `${seen.src}/${first}/${seen.fit ?? "cover"}`;
+  return placeKey(seen, first);
 }
+var placeKey = (seen, frame) => `${seen.src}/${frame}/${seen.fit ?? "cover"}/${(seen.aim ?? [0.5, 0.5]).join()}`;
 function useSeekBar(clock, length) {
   return (event) => {
     if (event.button)
@@ -1308,7 +1448,7 @@ function Storyboard({ studio, limit, onPick }) {
   const list = useMemo2(() => shots(reel), [reel]);
   const busy = limit != null;
   const shown = busy ? list.slice(0, limit) : list;
-  const titles = useMemo2(() => reel.stage && (reel.stage.hook || reel.stage.end || reel.stage.frame) ? { ...reel.stage, captions: undefined } : null, [reel]);
+  const titles = useMemo2(() => reel.stage && (reel.stage.scenes || reel.stage.frame) ? { ...reel.stage, captions: undefined } : null, [reel]);
   const middles = shown.map((shot) => Math.floor(Math.min(shot.start + 20, (shot.start + shot.end) / 2)));
   const [drawings, offstage] = useDrawings(titles, fontReady, middles);
   const now = useClock(clock2, (at) => list.findIndex((shot) => at.frame >= shot.start && at.frame < shot.end));
@@ -1349,6 +1489,7 @@ function Storyboard({ studio, limit, onPick }) {
                   net,
                   reel: reel.id,
                   place,
+                  stage: reel.stage,
                   drawing: drawings[middles[i]]
                 }),
                 /* @__PURE__ */ jsx3("span", {
@@ -1409,6 +1550,7 @@ function BeforeAfter({ studio }) {
         net,
         reel: reel.id,
         place: pictureAt(last.before, moment),
+        stage: last.before.stage,
         drawing: old[moment],
         children: /* @__PURE__ */ jsx3("span", {
           className: "tag old",
@@ -1431,6 +1573,95 @@ function BeforeAfter({ studio }) {
             children: t("version", reel.rev)
           }),
           last ? describe(t, last.changes) : t("noChanges")
+        ]
+      })
+    ]
+  });
+}
+function Findings({ studio }) {
+  const { t, reel, clock: clock2 } = studio;
+  if (!reel.findings?.length)
+    return null;
+  return /* @__PURE__ */ jsxs3("div", {
+    className: "attn",
+    "data-findings": "",
+    children: [
+      /* @__PURE__ */ jsxs3("div", {
+        className: "sec",
+        children: [
+          /* @__PURE__ */ jsx3("h3", {
+            children: t("findings")
+          }),
+          /* @__PURE__ */ jsx3("span", {
+            className: "mono",
+            children: reel.findings.length
+          })
+        ]
+      }),
+      /* @__PURE__ */ jsx3("ul", {
+        className: "list",
+        children: reel.findings.map((found, i) => /* @__PURE__ */ jsxs3("li", {
+          className: "bad",
+          children: [
+            /* @__PURE__ */ jsx3(Icon, {
+              name: "warn"
+            }),
+            /* @__PURE__ */ jsx3("span", {
+              className: "t",
+              children: findingOf(t, found)
+            }),
+            found.at != null && /* @__PURE__ */ jsx3("button", {
+              className: "chip",
+              onClick: () => {
+                clock2.play(false);
+                clock2.seek(found.at);
+              },
+              "aria-label": t("goTo", clock(found.at)),
+              children: clock(found.at)
+            })
+          ]
+        }, `${found.code}-${i}`))
+      })
+    ]
+  });
+}
+function Cover({ studio }) {
+  const { t, reel, net } = studio, [picture, setPicture] = useState2({ key: "", url: "" });
+  const key = reel.cover ? `${reel.id}/${reel.cover.rev}/${reel.cover.size}` : "";
+  useEffect2(() => {
+    if (!key)
+      return;
+    let live = true;
+    net.cover(reel.id).then((url) => live && setPicture({ key, url }), () => {});
+    return () => {
+      live = false;
+    };
+  }, [key, net]);
+  if (!key || picture.key !== key)
+    return null;
+  return /* @__PURE__ */ jsxs3("div", {
+    className: "cover",
+    children: [
+      /* @__PURE__ */ jsx3("img", {
+        src: picture.url,
+        alt: t("cover")
+      }),
+      /* @__PURE__ */ jsxs3("div", {
+        children: [
+          /* @__PURE__ */ jsx3("h3", {
+            children: t("cover")
+          }),
+          /* @__PURE__ */ jsx3("p", {
+            className: "dim",
+            children: t("coverNote")
+          }),
+          /* @__PURE__ */ jsx3("a", {
+            className: "btn sm",
+            "data-act": "cover",
+            href: picture.url,
+            download: `${(reel.title || reel.id).replace(/[\\/:*?"<>|…]+/g, " ").trim()}.jpg`,
+            children: t("downloadCover")
+          })
         ]
       })
     ]
@@ -1566,6 +1797,9 @@ function Auto({ studio, note, onPick }) {
       /* @__PURE__ */ jsx3(BeforeAfter, {
         studio
       }),
+      /* @__PURE__ */ jsx3(Findings, {
+        studio
+      }),
       /* @__PURE__ */ jsxs3("div", {
         className: "frames",
         children: [
@@ -1586,6 +1820,9 @@ function Auto({ studio, note, onPick }) {
             onPick
           })
         ]
+      }),
+      /* @__PURE__ */ jsx3(Cover, {
+        studio
       }),
       all > 0 && /* @__PURE__ */ jsxs3("div", {
         className: "attn",
@@ -1693,7 +1930,7 @@ function Materials({ studio }) {
   const { reel, net, t, lang } = studio;
   return /* @__PURE__ */ jsx3("ul", {
     className: "shots",
-    children: reel.sources.map((source) => /* @__PURE__ */ jsx3("li", {
+    children: reel.sources.filter((source) => source.kind !== "music").map((source) => /* @__PURE__ */ jsx3("li", {
       children: /* @__PURE__ */ jsxs3("div", {
         className: "shot",
         children: [
@@ -1716,7 +1953,7 @@ function Materials({ studio }) {
 }
 
 // studio/manual.jsx
-import { useEffect as useEffect2, useLayoutEffect as useLayoutEffect2, useMemo as useMemo4, useRef as useRef3, useState as useState4 } from "react";
+import { useEffect as useEffect3, useLayoutEffect as useLayoutEffect2, useMemo as useMemo4, useRef as useRef3, useState as useState4 } from "react";
 
 // studio/tabs.jsx
 import { Fragment as Fragment3, useMemo as useMemo3, useRef as useRef2, useState as useState3 } from "react";
@@ -2014,7 +2251,7 @@ function Drop({ t, onFiles, children, first }) {
         type: "file",
         multiple: true,
         hidden: true,
-        accept: "video/*,image/*,.heic,.heif,.mkv,.mts,.m2ts",
+        accept: "video/*,image/*,audio/*,.heic,.heif,.mkv,.mts,.m2ts",
         onChange: (event) => {
           onFiles([...event.target.files]);
           event.target.value = "";
@@ -2024,14 +2261,14 @@ function Drop({ t, onFiles, children, first }) {
   });
 }
 function Thumb({ studio, source }) {
-  const url = useStill(studio.net, studio.reel.id, { src: source.id, frame: Math.floor((source.frames ?? 0) / 4) });
+  const url = useStill(studio.net, studio.reel.id, source.kind === "music" ? null : { src: source.id, frame: Math.floor((source.frames ?? 0) / 4) });
   return /* @__PURE__ */ jsx4("span", {
     className: "th",
     children: url ? /* @__PURE__ */ jsx4("img", {
       src: url,
       alt: ""
     }) : /* @__PURE__ */ jsx4(Icon, {
-      name: source.kind === "photo" ? "image" : "film"
+      name: { photo: "image", music: "music" }[source.kind] ?? "film"
     })
   });
 }
@@ -2158,7 +2395,7 @@ import { jsx as jsx5, jsxs as jsxs5, Fragment as Fragment4 } from "react/jsx-run
 var TRACKS = [["clips", "film"], ["scenes", "layers"], ["inserts", "image"], ["text", "text"], ["voice", "voice"], ["music", "music"]];
 function useWave(reel, video) {
   const [peaks, setPeaks] = useState4(null);
-  useEffect2(() => {
+  useEffect3(() => {
     if (!video)
       return;
     let live = true;
@@ -2260,7 +2497,7 @@ function Manual({ studio, note, selected, select, zoom, setZoom, edit, mark, goT
   const changed = useMemo4(() => new Set((dirty ? reel.last?.changes ?? [] : []).map((each) => each.op === "set" ? "music" : each.clip ?? each.insert ?? each.scene)), [reel, dirty]);
   const seek = useSeekBar(clock2, length), second = useClock(clock2, (now) => Math.floor(now.frame / 30));
   const card = hasCard(reel) && find(reel, reel.scenes.find((scene) => scene.fixed === "end")?.id);
-  useEffect2(() => {
+  useEffect3(() => {
     const place = () => {
       if (head.current)
         head.current.style.left = `${clock2.frame / length * 100}%`;
@@ -2273,13 +2510,13 @@ function Manual({ studio, note, selected, select, zoom, setZoom, edit, mark, goT
     if (box)
       box.scrollLeft = clock2.frame / length * box.scrollWidth - box.clientWidth / 2;
   }, [zoom]);
-  useEffect2(() => {
+  useEffect3(() => {
     setHint("");
     const drop = lanes.current?.querySelector(".drop");
     if (drop)
       drop.style.display = "none";
   }, [reel.rev]);
-  useEffect2(() => {
+  useEffect3(() => {
     if (focus.current) {
       lanes.current?.querySelector(`.blk[data-id="${focus.current}"]`)?.focus({ preventScroll: true });
       focus.current = null;
@@ -2299,13 +2536,13 @@ function Manual({ studio, note, selected, select, zoom, setZoom, edit, mark, goT
   };
   const nudge = (id, step) => {
     const what = find(reel, id);
-    return !what || what.fixed ? null : what.type === "clip" ? shiftClip(reel, id, step) : what.type === "music" ? null : stepOver(reel, what, step);
+    return !what || what.fixed ? null : what.type === "clip" ? shiftClip(reel, id, step) : what.type === "music" ? shiftMusic(reel, step * 15).edit : stepOver(reel, what, step);
   };
   const down = (event, what, id) => {
     if (event.button)
       return;
     const box = event.currentTarget, grip = event.target.closest(".grip"), start = event.clientX, perPixel = length / lanes.current.getBoundingClientRect().width;
-    const movable = editable && what && !what.fixed && what.type !== "music";
+    const movable = editable && what && !what.fixed;
     let moved = false, plan = null;
     box.setPointerCapture(event.pointerId);
     const drop = lanes.current.querySelector(".drop");
@@ -2333,6 +2570,12 @@ function Manual({ studio, note, selected, select, zoom, setZoom, edit, mark, goT
         drop.style.left = `${plan.at / length * 100}%`;
         drop.style.display = "block";
         setHint(plan.after === "start" ? t("hintFirst", nameOf(t, what)) : t("hintAfter", nameOf(t, what), saidIn(plan.after)));
+      } else if (what.type === "music") {
+        plan = shiftMusic(reel, by * perPixel);
+        box.style.transform = "";
+        box.style.left = `${plan.at / length * 100}%`;
+        box.style.width = `${(length - plan.at) / length * 100}%`;
+        setHint(t("hintTime", nameOf(t, what), clock(plan.at)));
       } else {
         plan = moveOver(reel, what, at);
         setHint(plan.said ? t("hintWord", nameOf(t, what), plan.said) : t("hintTime", nameOf(t, what), clock(plan.start)));
@@ -2597,7 +2840,7 @@ function Transport({ studio }) {
 }
 function Strip({ studio }) {
   const { t, reel, clock } = studio, seek = useSeekBar(clock, reel.length), second = useClock(clock, (now) => Math.floor(now.frame / 30)), head = useRef3(null);
-  useEffect2(() => {
+  useEffect3(() => {
     const place = () => {
       if (head.current)
         head.current.style.left = `${clock.frame / Math.max(1, reel.length) * 100}%`;
@@ -2777,13 +3020,27 @@ function Inspector({ studio, item, edit, nudge, mark }) {
         }),
         /* @__PURE__ */ jsx5("span", {
           className: "mono",
-          children: t("db", item.level)
+          children: [item.number && t("fileNumber", item.number), t("comesIn", clock(item.start))].filter(Boolean).join(" · ")
         }),
         /* @__PURE__ */ jsx5(Level, {
           t,
           level: item.level,
           editable,
           edit
+        }),
+        /* @__PURE__ */ jsxs5("div", {
+          className: "row",
+          children: [
+            step(-1, "startEarlier", "left"),
+            step(1, "startLater", "right"),
+            /* @__PURE__ */ jsx5("button", {
+              className: "btn sm",
+              "data-act": "mute",
+              disabled: !editable,
+              onClick: () => edit({ op: "set", music: null }),
+              children: t("noMusic")
+            })
+          ]
         }),
         write
       ]
@@ -2847,7 +3104,7 @@ function Inspector({ studio, item, edit, nudge, mark }) {
 }
 function Level({ t, level, editable, edit }) {
   const [now, setNow] = useState4(level), timer = useRef3(0), sent = useRef3(false);
-  useEffect2(() => setNow(level), [level]);
+  useEffect3(() => setNow(level), [level]);
   const save = async () => {
     clearTimeout(timer.current);
     if (now === level || sent.current)
@@ -2865,7 +3122,7 @@ function Level({ t, level, editable, edit }) {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => last.current(), 600);
   };
-  useEffect2(() => () => clearTimeout(timer.current), []);
+  useEffect3(() => () => clearTimeout(timer.current), []);
   return /* @__PURE__ */ jsxs5("label", {
     children: [
       t("level"),
@@ -2874,7 +3131,7 @@ function Level({ t, level, editable, edit }) {
       /* @__PURE__ */ jsx5("input", {
         type: "range",
         min: -40,
-        max: -8,
+        max: -4,
         value: now,
         disabled: !editable && !sent.current,
         onChange: (event) => setNow(+event.target.value),
@@ -2914,7 +3171,8 @@ function connect(ctx) {
   };
   const post = (path, body, timeoutMs) => ask(path, { method: "POST", body: body ?? {}, ...timeoutMs ? { timeoutMs } : {} });
   const pictures = new Map, wanted = [];
-  let font, drawing = false;
+  const fonts = new Map;
+  let drawing = false;
   const draw = async () => {
     if (drawing || !wanted.length)
       return;
@@ -2944,10 +3202,15 @@ function connect(ctx) {
     edit: (reel, rev, edit) => post(`/reel/${reel}/edit`, { base_rev: rev, edits: [edit] }),
     make: (reel, what, rev) => post(`/reel/${reel}/make`, { what, rev }),
     stop: (reel) => post(`/reel/${reel}/stop`),
-    font: (load) => font ??= ask("/font", { timeoutMs: 120000 }).then((answer) => load(answer.data)).catch((error) => {
-      font = undefined;
-      throw error;
-    }),
+    font(reel, role, name, load) {
+      if (!fonts.has(name))
+        fonts.set(name, ask(`/reel/${reel}/font/${role}`, { timeoutMs: 120000 }).then((answer) => load(name, answer.data)).catch((error) => {
+          fonts.delete(name);
+          throw error;
+        }));
+      return fonts.get(name);
+    },
+    cover: (reel) => ask(`/reel/${reel}/cover`, { timeoutMs: 60000 }).then((answer) => `data:image/jpeg;base64,${answer.data}`),
     still(reel, source, frame) {
       const name = `${source}:${Math.max(0, Math.round(frame))}`, key = `${reel}/${name}`;
       if (!pictures.has(key)) {
@@ -3090,26 +3353,26 @@ function Studio({ ctx, net, news }) {
   const [offline, setOffline] = useState5(false), [trouble, setTrouble] = useState5(""), [message, setMessage] = useState5(null);
   const [mode, setMode] = useState5(() => ctx.storage.get("mode", "auto")), [tab, setTab] = useState5("edit"), [menu, setMenu] = useState5(false);
   const [selected, select] = useState5(null), [word, setWord] = useState5(""), [zoom, setZoom] = useState5(1);
-  const [video, setVideo] = useState5(null), [loading, setLoading] = useState5(null), [fontReady, setFontReady] = useState5(false), [attempt, setAttempt] = useState5(0), [fontTry, setFontTry] = useState5(0);
+  const [video, setVideo] = useState5(null), [loading, setLoading] = useState5(null), [fontReady, setFontReady] = useState5(""), [attempt, setAttempt] = useState5(0), [fontTry, setFontTry] = useState5(0);
   const [saving, setSaving] = useState5(false), [saved, setSaved] = useState5(null), [uploads, setUploads] = useState5([]), [touch, setTouch] = useState5(Boolean(coarse?.matches));
   const clock2 = useMemo5(() => new Clock, []), box = useRef4(null), opener = useRef4(null), body = useRef4(null), stamp = useRef4(""), look = useRef4(() => {}), marked = useRef4(""), controls = useRef4(new Map), leaving = useRef4([]);
   const phase = reel?.phase ?? "empty", say = (text, tone, act) => setMessage({ text, tone, act });
-  useEffect3(() => {
+  useEffect4(() => {
     const change = () => setTouch(coarse.matches);
     coarse?.addEventListener("change", change);
     return () => coarse?.removeEventListener("change", change);
   }, []);
-  useEffect3(() => {
+  useEffect4(() => {
     asked.heard.add(setId);
     return () => asked.heard.delete(setId);
   }, []);
-  useEffect3(() => {
+  useEffect4(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
     };
   }, []);
-  useEffect3(() => () => {
+  useEffect4(() => () => {
     for (const control of controls.current.values())
       control.state = "leave";
     for (const stop of leaving.current)
@@ -3129,7 +3392,7 @@ function Studio({ ctx, net, news }) {
     }
   }, []);
   const every = BUSY.includes(phase) || agentBusy ? QUICK : SLOW;
-  useEffect3(() => {
+  useEffect4(() => {
     let live = true, timer = 0, fails = 0;
     const again = (ms) => {
       clearTimeout(timer);
@@ -3182,7 +3445,7 @@ function Studio({ ctx, net, news }) {
       clearTimeout(timer);
     };
   }, [id, every, net, take]);
-  useEffect3(() => {
+  useEffect4(() => {
     stamp.current = "";
     setReel(null);
     select(null);
@@ -3194,7 +3457,7 @@ function Studio({ ctx, net, news }) {
     if (id)
       ctx.storage.set("reel", id);
   }, [id]);
-  useEffect3(() => news((facts) => {
+  useEffect4(() => news((facts) => {
     if (!facts?.project || facts.project === id)
       return look.current();
     net.reels().then((found) => {
@@ -3205,7 +3468,7 @@ function Studio({ ctx, net, news }) {
     }, () => {});
   }), [id, net, t]);
   const wanted = reel?.video, address = wanted ? `${reel.id}/${wanted.file}/${wanted.size}` : "";
-  useEffect3(() => {
+  useEffect4(() => {
     if (!address)
       return;
     const stop = new AbortController;
@@ -3215,7 +3478,7 @@ function Studio({ ctx, net, news }) {
       if (stop.signal.aborted)
         return;
       url = URL.createObjectURL(blob);
-      setVideo({ address, url, blob, pieces: wanted.pieces, length: wanted.length });
+      setVideo({ address, url, blob, pieces: wanted.pieces, length: wanted.length, footage: wanted.footage });
       setLoading(null);
     }, (error) => {
       if (stop.signal.aborted)
@@ -3232,19 +3495,25 @@ function Studio({ ctx, net, news }) {
         setTimeout(() => URL.revokeObjectURL(url), 2000);
     };
   }, [address, net, attempt]);
-  useEffect3(() => {
-    if (reel?.stage && !fontReady)
-      net.font((data) => loadFont(reel.stage.font, data)).then(() => setFontReady(true), () => ctx.setTimeout(() => setFontTry((count) => count + 1), SLOW));
-  }, [reel?.stage?.font, fontReady, fontTry]);
-  useEffect3(() => {
+  const fonts = reel?.stage ? Object.entries(reel.stage.fonts).map((pair) => pair.join("=")).join() : "";
+  useEffect4(() => {
+    if (!fonts)
+      return;
+    let live = true;
+    Promise.all(fonts.split(",").map((pair) => pair.split("=")).map(([role, name]) => net.font(id, role, name, loadFont))).then(() => live && setFontReady(fonts), () => live && ctx.setTimeout(() => setFontTry((count) => count + 1), SLOW));
+    return () => {
+      live = false;
+    };
+  }, [id, fonts, fontTry]);
+  useEffect4(() => {
     if (reel?.last?.frame != null && mode === "auto" && !clock2.playing)
       clock2.seek(reel.last.frame);
   }, [reel?.id, reel?.last?.rev, mode]);
-  useEffect3(() => {
+  useEffect4(() => {
     if (reel && clock2.frame > reel.length)
       clock2.seek(reel.length - 1);
   }, [reel?.length]);
-  useEffect3(() => {
+  useEffect4(() => {
     if (reel && selected && !find(reel, selected))
       select(null);
   }, [reel]);
@@ -3369,7 +3638,7 @@ function Studio({ ctx, net, news }) {
   };
   const editable = Boolean(reel?.clips.length) && !offline && !agentBusy && !saving && !BUSY.includes(phase);
   const title = reel ? reel.title || t("reel", reel.id) : t("studio");
-  const studio = { t, lang, reel, phase, net, clock: clock2, video: video?.address.startsWith(`${id}/`) ? video : null, loading, fontReady, editable, offline, agentBusy, saving };
+  const studio = { t, lang, reel, phase, net, clock: clock2, video: video?.address.startsWith(`${id}/`) ? video : null, loading, fontReady: Boolean(fonts) && fontReady === fonts, editable, offline, agentBusy, saving };
   const turn = (value) => {
     setMode(value);
     ctx.storage.set("mode", value);
@@ -3820,7 +4089,9 @@ function noteOf({ t, lang, reel, phase, offline, make, install, saving, retry, a
         work.kind === "setup" && /* @__PURE__ */ jsx6("span", {
           children: t("refused.no_libraries")
         }),
-        work.error && /* @__PURE__ */ jsx6("span", {
+        work.code === "little_memory" ? /* @__PURE__ */ jsx6("span", {
+          children: t("littleMemory")
+        }) : work.error && /* @__PURE__ */ jsx6("span", {
           className: "why",
           lang: "en",
           children: work.error
@@ -3910,7 +4181,7 @@ var facts = (result) => {
 };
 function Card({ file, result, fallback, open }) {
   const t = usePluginI18n2(ID), [src, setSrc] = useState6(null);
-  useEffect4(() => {
+  useEffect5(() => {
     let live = true;
     file.resolveUrl().then((url) => live && setSrc(url), () => live && setSrc(""));
     return () => {
@@ -4008,7 +4279,7 @@ var STRINGS = {
     enable: "Turn the plugin on for this agent, then open the Studio again.",
     again: "Try again",
     askAgent: "Ask the agent",
-    errors: { no_model: "A speech model is needed", not_yet: "This version cannot draw that yet", bad_file: "The file cannot be read", broken: "The project cannot be read", no_libraries: "The media libraries are not here yet" },
+    errors: { no_model: "A speech model is needed", not_yet: "This version cannot draw that yet", bad_file: "The file cannot be read", broken: "The project cannot be read", no_libraries: "The media libraries are not here yet", little_memory: "Too little free memory" },
     setup: "Installing the libraries",
     setupTitle: "Getting ready to work with video",
     setupLibraries: "Media libraries, about 450 MB.",
@@ -4040,6 +4311,27 @@ var STRINGS = {
     position: "Place in the reel",
     goTo: (time) => `Go to ${time}`,
     videoLoading: (n) => `Video ${n} %`,
+    findings: "Look before you show it",
+    cover: "Cover",
+    coverNote: "A separate picture for the feed.",
+    downloadCover: "Download the cover",
+    littleMemory: "There is too little free memory for the speech model. Close other programs, a browser first, or ask the agent for a smaller model: it hears worse.",
+    found: {
+      number: (what) => `The number ${what} is on the screen, and neither the speech nor the instruction says it.`,
+      twice: (what) => `“${what}” is said twice in a row where two clips meet.`,
+      too_short: () => "The text leaves before it can be read.",
+      on_face: () => "A text lies on a face.",
+      under_buttons: () => "A text goes under the buttons of the app.",
+      pale: () => "The text is hard to read: its colour is too close to the plate.",
+      no_letter: (what) => `The font has no ${what}: these letters look different.`,
+      no_face: () => "No face was found, the camera moves to the middle.",
+      people: (what) => `${what} people in the picture: the camera keeps all of them.`,
+      no_face_model: () => "Faces were not looked for: check that no title covers one.",
+      forbidden: (what) => `“${what}”: the brand does not say this.`,
+      brand: () => "The brand cannot be read, the reel is drawn without it.",
+      music_again: () => "The music is shorter than the reel and begins anew.",
+      music_late: () => "The music begins after the end of the reel."
+    },
     noChanges: "First version",
     stop: "Stop",
     cancel: "Cancel",
@@ -4052,7 +4344,7 @@ var STRINGS = {
     clip: (n) => `Clip ${n}`,
     insert: (n) => `Insert ${n}`,
     card: "Final card",
-    scenes: { hook: "Hook", cta: "Final card", caption: "Title", label: "Title" },
+    scenes: { hook: "Hook", cta: "Final card", title: "Title" },
     scene: "Title",
     music: "Music",
     cutPiece: (n) => `Cut out ${n} s`,
@@ -4087,6 +4379,9 @@ var STRINGS = {
     hintLength: (name, n) => `${name}: ${n} s`,
     hintWord: (name, said) => `${name}: on the word “${said}”`,
     hintTime: (name, time) => `${name}: from ${time}`,
+    fileNumber: (n) => `file ${n}`,
+    comesIn: (time) => `from ${time}`,
+    noMusic: "Take out",
     why: { retake: "first take", pause: "pause", words: "spare words" },
     saving: "Saving…",
     did: {
@@ -4096,6 +4391,7 @@ var STRINGS = {
       tighten: () => "Pauses shortened",
       move: () => "A clip moved",
       trim: () => "An edge trimmed",
+      look: () => "Camera or look of a clip changed",
       add_clip: () => "A clip added",
       caption: (said) => `Captions: “${said}”`,
       add_scene: (said) => `Title added: “${said}”`,
@@ -4107,6 +4403,11 @@ var STRINGS = {
       set: () => "Settings of the reel changed",
       undo: (said) => `Undone, as in version ${said}`
     },
+    musicFrom: (time) => `Music from ${time}`,
+    musicAdded: "Music added",
+    musicGone: "Music taken out",
+    coverChanged: "Cover changed",
+    brandChanged: "Look of the reel changed",
     musicLevel: (n) => `Music: ${n} dB`,
     notes: {
       left: () => "What stood on this place left the reel with it and returns with it.",
@@ -4126,7 +4427,7 @@ var STRINGS = {
       no_libraries: () => "Video needs its libraries first: up to 2 GB from pypi.org and huggingface.co, once.",
       no_space: () => "There is not enough free space where the agent works.",
       unreadable: () => "The file cannot be read from the disk any more. Choose it again.",
-      bad_file: () => "This file does not fit: a video or a photo is needed.",
+      bad_file: () => "This file does not fit: a video, a photo or music is needed.",
       gone: () => "The file is no longer there, opening the new one.",
       refused: () => "The edit cannot be made there. The reel is as it was.",
       other: () => "It did not work. The reel is as it was."
@@ -4155,7 +4456,7 @@ var STRINGS = {
     recheck: "Changed after an edit, being checked again.",
     todo: "Not done yet.",
     failed: "It did not work out.",
-    drop: "Drop videos and photos here",
+    drop: "Drop videos, photos and music here",
     choose: "Choose files",
     bigFiles: "Large files are fine. Or send a link to a cloud in the chat.",
     numbers: "The numbers do not change: “the third one first” works in the chat.",
@@ -4226,7 +4527,7 @@ var STRINGS = {
     enable: "Включи плагин для этого агента и открой Студию снова.",
     again: "Повторить",
     askAgent: "Спросить агента",
-    errors: { no_model: "Нужна модель для расшифровки речи", not_yet: "Такое эта версия рисовать ещё не умеет", bad_file: "Файл не читается", broken: "Проект не читается", no_libraries: "Нет библиотек для видео" },
+    errors: { no_model: "Нужна модель для расшифровки речи", not_yet: "Такое эта версия рисовать ещё не умеет", bad_file: "Файл не читается", broken: "Проект не читается", no_libraries: "Нет библиотек для видео", little_memory: "Мало свободной памяти" },
     setup: "Ставлю библиотеки",
     setupTitle: "Готовлюсь работать с видео",
     setupLibraries: "Библиотеки для видео, около 450 МБ.",
@@ -4258,6 +4559,27 @@ var STRINGS = {
     position: "Место в ролике",
     goTo: (time) => `Перейти к ${time}`,
     videoLoading: (n) => `Видео ${n} %`,
+    findings: "Проверь до показа",
+    cover: "Обложка",
+    coverNote: "Отдельная картинка для ленты.",
+    downloadCover: "Скачать обложку",
+    littleMemory: "Для модели речи мало свободной памяти. Закрой другие программы, браузер первым, или попроси агента взять модель поменьше: она слышит хуже.",
+    found: {
+      number: (what) => `На экране число ${what}, а в речи и в инструкции его нет.`,
+      twice: (what) => `На стыке кусков дважды подряд звучит «${what}».`,
+      too_short: () => "Текст уходит раньше, чем его успеют прочитать.",
+      on_face: () => "Текст лежит на лице.",
+      under_buttons: () => "Текст уходит под кнопки приложения.",
+      pale: () => "Текст плохо видно: его цвет слишком близок к плашке.",
+      no_letter: (what) => `В шрифте нет ${what}: эти знаки выглядят иначе.`,
+      no_face: () => "Лицо не нашлось, камера наезжает на середину.",
+      people: (what) => `В кадре людей: ${what}, камера держит всех.`,
+      no_face_model: () => "Лица не искали: проверь, не закрывает ли их текст.",
+      forbidden: (what) => `«${what}»: бренд так не говорит.`,
+      brand: () => "Бренд не читается, ролик нарисован без него.",
+      music_again: () => "Музыка короче ролика и начинается заново.",
+      music_late: () => "Музыка вступает после конца ролика."
+    },
     noChanges: "Первая версия",
     stop: "Остановить",
     cancel: "Отменить сборку",
@@ -4270,7 +4592,7 @@ var STRINGS = {
     clip: (n) => `Кусок ${n}`,
     insert: (n) => `Вставка ${n}`,
     card: "Финальная карточка",
-    scenes: { hook: "Хук", cta: "Финальная карточка", caption: "Подпись", label: "Подпись" },
+    scenes: { hook: "Хук", cta: "Финальная карточка", title: "Подпись" },
     scene: "Сцена",
     music: "Музыка",
     cutPiece: (n) => `Вырезано ${n} с`,
@@ -4305,6 +4627,9 @@ var STRINGS = {
     hintLength: (name, n) => `${name}: ${n} с`,
     hintWord: (name, said) => `${name} встанет на слово «${said}»`,
     hintTime: (name, time) => `${name} встанет на ${time}`,
+    fileNumber: (n) => `файл ${n}`,
+    comesIn: (time) => `с ${time}`,
+    noMusic: "Убрать",
     why: { retake: "дубль", pause: "пауза", words: "лишние слова" },
     saving: "Сохраняю…",
     did: {
@@ -4314,6 +4639,7 @@ var STRINGS = {
       tighten: () => "Паузы сокращены",
       move: () => "Кусок переставлен",
       trim: () => "Край подрезан",
+      look: () => "Изменена камера или вид куска",
       add_clip: () => "Добавлен кусок",
       caption: (said) => `Субтитры: «${said}»`,
       add_scene: (said) => `Добавлен титр «${said}»`,
@@ -4325,6 +4651,11 @@ var STRINGS = {
       set: () => "Изменены настройки ролика",
       undo: (said) => `Отменено, снова как в версии ${said}`
     },
+    musicFrom: (time) => `Музыка с ${time}`,
+    musicAdded: "Добавлена музыка",
+    musicGone: "Музыка убрана",
+    coverChanged: "Изменена обложка",
+    brandChanged: "Изменён вид ролика",
     musicLevel: (n) => `Музыка: ${n} дБ`,
     notes: {
       left: () => "То, что стояло на этом месте, ушло вместе с ним и вернётся вместе с ним.",
@@ -4344,7 +4675,7 @@ var STRINGS = {
       no_libraries: () => "Сначала нужны библиотеки для видео и речи: до 2 ГБ с pypi.org и huggingface.co, один раз.",
       no_space: () => "Там, где работает агент, не хватает места на диске.",
       unreadable: () => "Файл больше не читается с диска. Выбери его ещё раз.",
-      bad_file: () => "Такой файл не подходит: нужно видео или фото.",
+      bad_file: () => "Такой файл не подходит: нужно видео, фото или музыка.",
       gone: () => "Этого файла уже нет, открываю новый.",
       refused: () => "Сюда так не поставить. Ролик остался как был.",
       other: () => "Не получилось. Ролик остался как был."
@@ -4373,7 +4704,7 @@ var STRINGS = {
     recheck: "После правки проверяю заново.",
     todo: "Ещё не сделано.",
     failed: "Не вышло.",
-    drop: "Перетащи сюда видео и фото",
+    drop: "Перетащи сюда видео, фото и музыку",
     choose: "Выбрать файлы",
     bigFiles: "Большие файлы тоже можно. Или пришли в чат ссылку на облако.",
     numbers: "Номера не меняются: в чате можно писать «третье в начало».",
@@ -4730,6 +5061,9 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 :scope[data-touch] .rcard .btn{min-height:44px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 }
+.cover{display:flex;gap:14px;align-items:flex-start;margin-top:18px}
+.cover img{width:108px;aspect-ratio:9/16;object-fit:cover;border-radius:var(--portal-radius-surface);display:block}
+.cover>div{display:grid;gap:8px;justify-items:start}
 `;
 
 // studio/plugin.jsx

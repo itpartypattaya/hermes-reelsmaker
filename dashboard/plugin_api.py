@@ -106,11 +106,13 @@ def _check_by_hand(edits: list[dict]) -> None:
             if isinstance(trim, list) and any(isinstance(v, int) and abs(v) > SHIFT for v in trim):
                 raise Refused("refused", "An edge cannot be moved that far.")
         if each["op"] == "set":
-            music = each.get("music")
-            level = music.get("level") if isinstance(music, dict) else None
-            if type(level) not in (int, float) or set(music) != {"level"}:
-                raise Refused("refused", "In the Studio only the level of the music is set.")
-            if not LEVEL[0] <= level <= LEVEL[1]:
+            music = each.get("music", 0)
+            if music is None:  # taken out
+                continue
+            if not isinstance(music, dict) or len(music) != 1 or not set(music) <= {"level", "at"}:
+                raise Refused("refused", "In the Studio the music is moved, made quieter or not.")
+            level = music.get("level", 0)
+            if type(level) not in (int, float) or not LEVEL[0] <= level <= LEVEL[1]:
                 raise Refused("refused", f"The level goes from {LEVEL[0]} to {LEVEL[1]} dB.")
 
 
@@ -228,7 +230,6 @@ class Panel:
                     if each["op"] == "set":
                         if not music:
                             raise Refused("refused", "There is no music in the reel.")
-                        each["music"]["file"] = music["file"]  # the screen knows no paths
                 with self.acting:
                     idle(project)
                     result = ops.edit(project, body.base_rev, "person", body.edits)
@@ -336,9 +337,23 @@ class Panel:
 
             return answer(act)
 
-        @router.get("/font")
-        def font() -> dict:
-            return answer(lambda: {"data": base64.b64encode(engine().font()).decode()})
+        @router.get("/reel/{reel}/font/{role}")
+        def font(reel: str, role: Literal["heading", "body"]) -> dict:
+            def act() -> dict:
+                return {"data": base64.b64encode(engine().font(opened(reel), role)).decode()}
+
+            return answer(act)
+
+        @router.get("/reel/{reel}/cover")
+        def cover(reel: str) -> dict:
+            def act() -> dict:
+                project = opened(reel)
+                file = engine().found(project, project.load()).get("cover")
+                if not file:
+                    raise Refused("gone", "This cover is no longer there.")
+                return {"data": base64.b64encode(Path(file).read_bytes()).decode()}
+
+            return answer(act)
 
         # A file goes straight to the machine of the agent in pieces. The same file offered again,
         # after a lost connection or a closed page, goes on from where it stopped.
@@ -372,7 +387,7 @@ class Panel:
                 engine().python()  # said before the file is on its way, not after
                 suffix = Path(body.name).suffix.lower()
                 if suffix not in engine().suffixes():
-                    raise Refused("bad_file", f"{suffix or 'This file'} is not a video or a photo.")
+                    raise Refused("bad_file", f"{suffix or 'This file'} is no video, photo, music.")
                 inbox = project.folder / "inbox"
                 inbox.mkdir(exist_ok=True)
                 name = hashlib.sha256(f"{body.size}|{body.mark}|{suffix}".encode()).hexdigest()
@@ -441,6 +456,9 @@ class Panel:
                         raise
                     finally:  # taken or refused, this copy is not needed
                         named.unlink(missing_ok=True)
+                if source["kind"] == "music" and "music" not in project.load().data:
+                    # Dropped into a reel without music it can mean only one thing.
+                    ops.edit_now(project, "person", [{"op": "set", "music": {"src": source["id"]}}])
                 return taken(project, source["id"], source["new"])
 
             return answer(act)

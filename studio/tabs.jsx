@@ -58,12 +58,12 @@ export function Drop({ t, onFiles, children, first }) {
   const take = event => { event.preventDefault(); event.stopPropagation(); setOver(false); onFiles([...(event.dataTransfer?.files ?? [])]) }
   return <div className="dropz" data-over={over || undefined} onDragOver={event => { event.preventDefault(); event.stopPropagation(); setOver(true) }} onDragLeave={() => setOver(false)} onDrop={take}>
     <Icon name="up" /><span>{t(first ? 'dropFirst' : 'drop')}</span><button className="btn sm" onClick={() => input.current.click()}>{t('choose')}</button>{children}
-    <input ref={input} type="file" multiple hidden accept="video/*,image/*,.heic,.heif,.mkv,.mts,.m2ts" onChange={event => { onFiles([...event.target.files]); event.target.value = '' }} /></div>
+    <input ref={input} type="file" multiple hidden accept="video/*,image/*,audio/*,.heic,.heif,.mkv,.mts,.m2ts" onChange={event => { onFiles([...event.target.files]); event.target.value = '' }} /></div>
 }
 
 function Thumb({ studio, source }) {
-  const url = useStill(studio.net, studio.reel.id, { src: source.id, frame: Math.floor((source.frames ?? 0) / 4) })
-  return <span className="th">{url ? <img src={url} alt="" /> : <Icon name={source.kind === 'photo' ? 'image' : 'film'} />}</span>
+  const url = useStill(studio.net, studio.reel.id, source.kind === 'music' ? null : { src: source.id, frame: Math.floor((source.frames ?? 0) / 4) })
+  return <span className="th">{url ? <img src={url} alt="" /> : <Icon name={{ photo: 'image', music: 'music' }[source.kind] ?? 'film'} />}</span>
 }
 
 export function Upload({ t, lang, each, control, install }) {

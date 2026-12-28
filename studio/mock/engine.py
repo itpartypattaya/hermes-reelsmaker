@@ -97,7 +97,7 @@ def make(view, tempo: float = 0.4):
             """Cut the clips out of their sources and join them, frame for frame."""
             reel = project.load()
             inputs, graph = [], []
-            for i, piece in enumerate(view._pieces(reel)):
+            for i, piece in enumerate(view._pieces(project, reel, self)):
                 source = reel.sources[piece["src"]]
                 path = str(project.folder / source["file"])
                 if source["kind"] == "photo":
@@ -126,18 +126,8 @@ def make(view, tempo: float = 0.4):
             subprocess.run([*command, str(part)], check=True, stdin=subprocess.DEVNULL)
             part.replace(out)
 
-        def stage(self, project, reel):
-            """The real description and the titles that the renderer does not draw yet."""
-            out = super().stage(project, reel)
-            for scene in view._over(reel, "scenes", reel.layout()):
-                name = {"hook": "hook", "cta": "end"}.get(scene["type"])
-                if name:
-                    place = {"from": scene["start"], "to": scene["end"]}
-                    out[name] = {**place, "lines": scene["text"].split("\n")}
-            return out
-
         def suffixes(self):
-            return {".mp4", ".mov", ".jpg", ".png"}
+            return {".mp4", ".mov", ".jpg", ".png", ".mp3"}
 
         def take(self, project, path: Path):
             digest = hashlib.sha256(path.read_bytes()).hexdigest()
@@ -145,11 +135,12 @@ def make(view, tempo: float = 0.4):
                 if source["sha256"] == digest:
                     return {**source, "new": False}
             kind = "video" if path.suffix in (".mp4", ".mov") else "photo"
+            kind = "music" if path.suffix == ".mp3" else kind
             target = project.folder / "sources" / f"{digest[:12]}{path.suffix}"
             target.parent.mkdir(exist_ok=True)
             target.write_bytes(path.read_bytes())
             row = {"op": "add_source", "file": f"sources/{target.name}", "sha256": digest}
-            row |= {"kind": kind, **({"frames": 90} if kind == "video" else {})}
+            row |= {"kind": kind, **({"frames": 90} if kind != "photo" else {})}
             answer = view.ops.edit(project, project.load().rev, "person", [row])
             return {**project.load().sources[answer["changes"][0]["source"]], "new": True}
 
