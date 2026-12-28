@@ -23,7 +23,7 @@ from collections.abc import Callable
 from typing import Any
 
 from . import schema
-from .project import Project, ProjectError, Reel
+from .project import FPS, Project, ProjectError, Reel
 from .schema import LOOK, REEL_FIELDS, Invalid, montage, parts_of
 
 # Edits that leave the edit itself alone; an undo passes them by.
@@ -35,6 +35,11 @@ PAPERWORK = (
     "change_task",
     "remove_task",
 )
+# In place of the id of a clip: the one that this very batch has added last.
+NEW = "new"
+# What counts as a pause and how much of it stays, in frames: 0.4 s and 0.2 s keep natural speech.
+PAUSE = 12
+BREATH = 6
 _POINTED_AT = ("clips", "dropped", "scenes", "inserts")
 
 
@@ -57,7 +62,7 @@ def edit(project: Project, base_rev: int, by: str, edits: list[dict]) -> dict:
             schema.obj(args, "edit")
             schema.one_of(*OPS, "undo")(args.get("op"), "op")
             check = _UNDO if args["op"] == "undo" else OPS[args["op"]][1]
-            check(args, args["op"])
+            check({**args, "clip": "c0"} if args.get("clip") == NEW else args, args["op"])
         except Invalid as error:
             raise EditRefused(f"Edit {number}: {error}. Nothing was changed.") from error
     if any(args["op"] == "undo" for args in request):
@@ -71,11 +76,18 @@ def edit(project: Project, base_rev: int, by: str, edits: list[dict]) -> dict:
 def _apply(project: Project, first: Reel, edits: list[dict]) -> tuple[dict, dict, None]:
     reel, changes, notes = first, [], []
     recheck: dict[str, None] = {}
+    new = None
     for number, args in enumerate(edits, 1):
         draft = _Draft(reel)
         try:
+            if args.get("clip") == NEW:
+                if new is None:
+                    raise Invalid(f"no clip was added before {NEW!r} in this batch")
+                args = {**args, "clip": new}
             changes.append({"op": args["op"], **OPS[args["op"]][0](draft, args)})
             after = Reel(draft.stored(), project.transcript)
+            if args["op"] == "add_clip":
+                new = changes[-1]["clip"]
         except Invalid as error:
             raise EditRefused(
                 f"Edit {number} ({args['op']}): {error}. Nothing was changed."
@@ -245,8 +257,8 @@ class _Draft:
         words = self.words(clip) if "from" in clip else None
         first_cut, first_kept = lo, hi
         if words:
-            first_cut = words[lo - 1].end if lo > start else clip["in"]
-            first_kept = words[hi].start if hi < end else clip["out"]
+            first_cut = words[lo - 1].last if lo > start else clip["in"]
+            first_kept = words[hi].first if hi < end else clip["out"]
             if start < lo and hi < end and first_cut > first_kept:
                 # The recogniser made the kept neighbours overlap in time: meet in the middle.
                 first_cut = first_kept = (first_cut + first_kept) // 2
@@ -290,6 +302,11 @@ class _Draft:
         ]
         self._share_addresses(old, parts, unit_edges, frame_edges, words)
         return left, middle, right
+
+    def divide(self, clip: dict, at: int) -> tuple[dict, dict]:
+        """Divide a clip of speech before the word at position `at`; the left part keeps its id."""
+        left, right, _ = self.split(clip, at, self.reel.units(clip)[1])
+        return left, right
 
     def _share_addresses(
         self, old: str, parts: list[dict], unit_edges: list, frame_edges: list, words: list | None
@@ -349,7 +366,16 @@ class _Draft:
             return False
         if ("from" in before) != ("from" in after):
             return False
-        return "from" not in before or (self.reel.units(before)[1] == self.reel.units(after)[0])
+        return "from" not in before or self.next_words(before, after)
+
+    def next_words(self, before: dict, after: dict) -> bool:
+        """Whether `after` starts with the word right behind the last one of `before`."""
+        return (
+            before["src"] == after["src"]
+            and "from" in before
+            and "from" in after
+            and self.reel.units(before)[1] == self.reel.units(after)[0]
+        )
 
     def join(self, clip_id: str) -> str:
         """Join a restored piece to the neighbours it was cut from; return the id it has now."""
@@ -357,12 +383,12 @@ class _Draft:
         kept = clip_id
         if place > 0 and self._can_join(place - 1):
             kept = self.order[place - 1]["id"]
-            self._join(place - 1, kept)
+            self.glue(place - 1, kept)
             place -= 1
         if place + 1 < len(self.order) and self._can_join(place):
             if kept == clip_id:
                 kept = self.order[place + 1]["id"]
-            self._join(place, kept)
+            self.glue(place, kept)
         return kept
 
     def _can_join(self, place: int) -> bool:
@@ -374,7 +400,8 @@ class _Draft:
             and all(left.get(name) == right.get(name) for name in LOOK)
         )
 
-    def _join(self, place: int, kept: str) -> None:
+    def glue(self, place: int, kept: str) -> None:
+        """Make one clip of two neighbours, with everything of the source between them."""
         left, right = self.order[place : place + 2]
         whole = {
             **left,
@@ -473,8 +500,8 @@ def _add_clip(draft: _Draft, args: dict) -> dict:
             if args[end] not in transcript.index:
                 raise Invalid(f"there is no word {args[end]} in source {args['src']}")
         # Recognisers let the last word run past the end of the file.
-        clip["in"] = transcript.words[transcript.index[args["from"]]].start
-        clip["out"] = min(transcript.words[transcript.index[args["to"]]].end, source["frames"])
+        clip["in"] = transcript.words[transcript.index[args["from"]]].first
+        clip["out"] = min(transcript.words[transcript.index[args["to"]]].last, source["frames"])
     elif "out" not in args:
         raise Invalid("name the words 'from' and 'to', or the frames 'in' and 'out'")
     clip.setdefault("in", 0)
@@ -511,6 +538,68 @@ def _restore(draft: _Draft, args: dict) -> dict:
     draft.off.discard(piece["id"])
     piece.pop("why", None)
     return {"clip": draft.join(piece["id"]), "text": f"Restored {said}"}
+
+
+def _tighten(draft: _Draft, args: dict) -> dict:
+    """Shorten the pauses inside a clip, in all speech of a source, or in the whole reel.
+
+    At each pause the clip is divided and the silence left out. A pause is not a cut piece,
+    nothing was said in it: `join` puts it back.
+    """
+    over, keep = args.get("over", PAUSE), args.get("keep", BREATH)
+    if keep >= over:
+        raise Invalid("'keep' must be less than 'over'")
+    if "clip" in args:
+        clips = [draft.playing(args["clip"])]
+        if "from" not in clips[0]:
+            raise Invalid(f"clip {args['clip']} has no words, so no pauses between them")
+    elif "from" in args or "to" in args:
+        raise Invalid("name the clip that has these words")
+    else:
+        clips = [clip for clip in draft.order if clip["id"] not in draft.off and "from" in clip]
+        if "src" in args:
+            draft.element("sources", args["src"])
+            clips = [clip for clip in clips if clip["src"] == args["src"]]
+    made, removed = [], 0
+    for clip in clips:
+        lo, hi = draft.range_in(clip, args)
+        words = draft.words(clip)
+        shown = draft.reel.span(clip)
+        # From the end: what is left of the clip keeps its id and its first words.
+        for i in range(hi - 1, lo, -1):
+            pause = words[i].first - words[i - 1].last
+            if pause <= over:
+                continue
+            if not (shown[0] < words[i - 1].last and words[i].first < shown[1]):
+                continue  # a shift by hand has left only one side of this pause in the reel
+            left, right = draft.divide(draft.order[draft.position(clip["id"])], i)
+            left["out"] = words[i - 1].last + (keep + 1) // 2
+            right["in"] = words[i].first - keep // 2
+            cover = draft.data.get("cover", {}).get("at")
+            if cover and cover["clip"] == right["id"] and cover["frame"] < left["out"]:
+                cover["clip"] = left["id"]  # it stands on the breath after the last word
+            made.append(right["id"])
+            removed += pause - keep
+    where = f"clip {args['clip']}" if "clip" in args else "the reel"
+    text = f"No pause in {where} is longer than {over / FPS:.1f} s"
+    if removed:
+        text = f"Shortened {len(made)} pauses in {where} by {removed / FPS:.1f} s"
+    return {"clips": made, "text": text}
+
+
+def _join_next(draft: _Draft, args: dict) -> dict:
+    """Give a clip the pause and the words after it back in one piece with the next clip."""
+    clip = draft.playing(args["clip"])
+    place = draft.position(clip["id"])
+    after = draft.order[place + 1] if place + 1 < len(draft.order) else None
+    if after is None or after["id"] in draft.off:
+        raise Invalid(f"no clip stands right after {clip['id']}, restore what was cut there first")
+    if not draft.next_words(clip, after):
+        raise Invalid(f"clip {after['id']} does not go on with the words of {clip['id']}")
+    if any(clip.get(name) != after.get(name) for name in LOOK):
+        raise Invalid(f"clips {clip['id']} and {after['id']} look different")
+    draft.glue(place, clip["id"])
+    return {"clip": clip["id"], "text": f"Joined clip {after['id']} to {clip['id']}"}
 
 
 def _move(draft: _Draft, args: dict) -> dict:
@@ -890,6 +979,21 @@ OPS: dict[str, tuple[Callable[[_Draft, dict], dict], Callable]] = {
     "cut": (_cut, _args({"clip": schema.ident}, {**_RANGE, "why": schema.text})),
     "restore": (_restore, _args({"piece": schema.ident}, _RANGE)),
     "move": (_move, _args({"clip": schema.ident, "after": schema.name})),
+    "tighten": (
+        _tighten,
+        _args(
+            {},
+            {
+                "clip": schema.ident,
+                "src": schema.ident,
+                "from": schema.ident,
+                "to": schema.ident,
+                "over": schema.frame,
+                "keep": schema.frame,
+            },
+        ),
+    ),
+    "join": (_join_next, _args({"clip": schema.ident})),
     "trim": (_trim, _args({"clip": schema.ident, "trim": schema.pair_of(schema.whole)})),
     "caption": (
         _caption,
