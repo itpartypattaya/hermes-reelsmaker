@@ -4,7 +4,9 @@
     python -m reelsmaker take <project folder> <file> [agent|person]   copy a file in
     python -m reelsmaker look <project folder> <picture> [file frame...]     a picture
     python -m reelsmaker stills <project folder> [file frame picture...]     small ones
-    python -m reelsmaker model <project folder>                        download a speech model
+    python -m reelsmaker model <project folder>              download the speech and face models
+    python -m reelsmaker brand <data folder> import <folder>           take a brand in
+    python -m reelsmaker brand <data folder> save <slug> <json>        make or change a brand
     python -m reelsmaker doctor <folder of projects>
 
 Files from outside are opened by native decoders. A damaged file may bring such a decoder down,
@@ -19,6 +21,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from . import brand, faces
 from .project import Project, ProjectError
 
 
@@ -30,10 +33,16 @@ def answer(command: str, folder: Path, rest: list[str]) -> Any:
     if command == "model":
         from . import speech
 
+        faces.download(faces.model_path(Project(folder)))
         have = speech.installed()
         if not have:
             speech.download(next(iter(speech.MODELS)))
         return (have or speech.installed())[0]
+    if command == "brand":  # `folder` is the data folder; fonts and logos are opened here
+        action, *values = rest
+        if action == "import":
+            return brand.take_folder(folder, Path(values[0]))
+        return brand.save(folder, values[0], json.loads(values[1]))
     project = Project.open(folder.parent, folder.name)
     from . import media
 

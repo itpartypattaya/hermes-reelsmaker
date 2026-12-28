@@ -23,7 +23,15 @@ HOP = 160  # samples in a 10 ms window of loudness
 # From the best to the least: what each one costs to download, in megabytes.
 MODELS = {"large-v3-turbo": 1620, "medium": 1530, "small": 480}
 # "small" loses one similar phrase in three: it works only together with the second hearing.
+# Memory a model takes while it listens, MB, measured; without it the whole machine starts to swap.
+TAKES = {"large-v3-turbo": 2600, "medium": 2900, "small": 1000}
 DOUBT = 0.6  # words less certain than this are shown to the person
+
+
+class LittleMemory(ProjectError):
+    """The machine has less free memory than the model takes. The person chooses what to do."""
+
+    code = "little_memory"
 
 
 class NoModel(ProjectError):

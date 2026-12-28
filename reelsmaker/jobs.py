@@ -23,7 +23,8 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
-from . import environment
+from . import environment, faces
+from .brand import Look
 from .ops import edit_now
 from .project import Project, ProjectError, Reel, _patiently, _try_lock, _unlock, _write
 from .schema import montage
@@ -89,10 +90,13 @@ def status(project: Project) -> dict | None:
 # --- starting and stopping --------------------------------------------------------------------
 
 
+SUFFIX = {"cover": ".jpg"}
+
+
 def result_path(project: Project, kind: str, reel: Reel) -> Path:
     """A file is named by the revision whose edit it shows, not by later paperwork.
 
-    `kind` is draft, final or base, the reel without graphics for the player of the Studio.
+    `kind` is draft, final, cover or base, the reel without graphics for the player of the Studio.
     And by the edit itself with the films it is made of: after a recovery the same number and the
     same name of a source may stand for something else.
     """
@@ -101,10 +105,14 @@ def result_path(project: Project, kind: str, reel: Reel) -> Path:
         rev = same
     films = {source["id"]: source["sha256"] for source in reel.data["sources"]}
     used = {item["src"] for item in reel.data["clips"] + reel.data["inserts"]}
-    shown = [montage(reel.data), {name: films[name] for name in sorted(used)}]
+    shown: list = [montage(reel.data), {name: films[name] for name in sorted(used)}]
+    if "brand" in reel.data:  # another colour of the brand is another reel
+        shown.append(Look(project, reel.data["brand"]).mark())
+    measured = [faces.known(project, reel.sources[name]) is not None for name in sorted(used)]
+    shown.append(measured)  # a title stands elsewhere once the faces are known
     what = json.dumps(shown, sort_keys=True).encode()
     mark = hashlib.sha256(what).hexdigest()[:6]
-    return project.folder / "out" / f"{project.id}-{kind}-{rev}-{mark}.mp4"
+    return project.folder / "out" / f"{project.id}-{kind}-{rev}-{mark}{SUFFIX.get(kind, '.mp4')}"
 
 
 def start(
@@ -136,6 +144,7 @@ def start(
             if ready.exists() and result_path(project, "base", reel).exists():
                 done = {"state": "done", "percent": 100, "file": str(ready)}
                 done["ready"] = [clip["id"] for clip in reel.data["clips"]]
+                done |= found(project, reel)
                 state = {"kind": kind, "rev": rev, "options": options, "at": time.time(), **done}
                 _write(_file(project, "state.json"), state)
                 # The Studio keeps the base before this one: this is the one seen last.
@@ -154,6 +163,18 @@ def start(
             break
         time.sleep(0.2)
     return status(project) or {}
+
+
+def found(project: Project, reel: Reel) -> dict:
+    """What the checks said about this very edit, and its cover, when both are already there."""
+    out: dict = {}
+    note = _read(result_path(project, "base", reel).with_suffix(".json"))
+    if note:
+        out["findings"] = note["findings"]
+    cover = result_path(project, "cover", reel)
+    if cover.exists():
+        out["cover"] = str(cover)
+    return out
 
 
 def go_on(project: Project, python: str = sys.executable) -> dict:
@@ -326,23 +347,39 @@ def _setup(project: Project, state: dict, say: _Reporter) -> dict:
 
 
 def _render(project: Project, state: dict, say: _Reporter) -> dict:
-    from . import render
+    from . import checks, render
 
     reel = project.revision(state["rev"])
+    _find_faces(project, reel, say)
     out = result_path(project, state["kind"], reel)
     out.parent.mkdir(exist_ok=True)
     folder = project.folder / "work"
     folder.mkdir(exist_ok=True)
     job = render.job_of(project, reel)
     base = result_path(project, "base", reel)
-    made = render.render(job, folder, out, state["kind"], base, say)
+    cover = result_path(project, "cover", reel)
+    made = render.render(job, folder, out, state["kind"], base, say, cover=cover)
     render.tidy(folder, made.pop("used"))
+    layout = render.layout_of(reel, Look(project, reel.data.get("brand")))
+    findings = checks.written(project, reel)
+    findings += checks.drawn(project, reel, made.pop("texts"), made.pop("title"), layout)
+    _write(base.with_suffix(".json"), {"findings": findings})
     # The base before this one stays: the Studio shows what was and what has become of it.
     bases = [file for file in out.parent.glob(f"{project.id}-base-*.mp4") if file != base]
     for old in sorted(bases, key=lambda file: file.stat().st_mtime)[:-1]:
         with contextlib.suppress(OSError):  # it may be playing: the next render removes it
             old.unlink()
-    return {"file": str(out), "made": made}
+            old.with_suffix(".json").unlink(missing_ok=True)
+    return {"file": str(out), "made": made, **found(project, reel)}
+
+
+def _find_faces(project: Project, reel: Reel, say: _Reporter) -> None:
+    """A file may have come after the speech was heard. Without the model the reel is made all the
+    same, and the checks say that nobody has looked."""
+    used = {item["src"] for item in reel.data["clips"] + reel.data["inserts"]}
+    new = [source for source in faces.unseen(project) if source["id"] in used]
+    with contextlib.suppress(faces.NoFaceModel):
+        faces.find(project, new, lambda share: say(percent=0, step="finding faces"))
 
 
 def _prepare(project: Project, state: dict, say: _Reporter) -> dict:
@@ -395,7 +432,13 @@ def _prepare(project: Project, state: dict, say: _Reporter) -> dict:
             if "lang" not in project.load().data:
                 edit_now(project, "agent", [{"op": "set", "lang": lang}])
             heard.append(source["id"])
-    return {"heard": heard, "files": len(waiting)}
+    done = {"heard": heard, "files": len(waiting), "faces": True}
+    try:
+        new = faces.unseen(project)
+        faces.find(project, new, lambda share: say(percent=int(100 * share), step="finding faces"))
+    except faces.NoFaceModel:
+        done["faces"] = False
+    return done
 
 
 def unheard(project: Project, again: bool = False) -> list[dict]:
@@ -411,7 +454,43 @@ def unheard(project: Project, again: bool = False) -> list[dict]:
     return out
 
 
+def _free_memory() -> int:
+    """MB that a new program can have without pushing others out."""
+    import psutil
+
+    return psutil.virtual_memory().available >> 20
+
+
+def _enough_memory(name: str, have: list[str], options: dict) -> None:
+    """A model that does not fit makes the machine swap: a browser tab died of it here. A smaller
+    model hears worse, so it is offered and never taken unasked."""
+    from . import speech
+
+    free, takes = _free_memory(), speech.TAKES[name]
+    if options.get("anyway") or free >= takes:
+        return
+    smaller = [other for other in speech.TAKES if speech.TAKES[other] < takes]
+    ways = ["close other programs, a browser first, and call again"]
+    for other in smaller:
+        if other in have or not have:
+            here = "it is here" if other in have else "it has to be downloaded"
+            ways.append(f"model={other}: {here}, takes {speech.TAKES[other]} MB, hears worse")
+    ways.append("anyway=true: slower, other programs may close")
+    raise speech.LittleMemory(
+        f"{free} MB of memory are free, and the speech model {name} takes {takes} MB. Tell the "
+        f"person and let them choose: {'; '.join(ways)}."
+    )
+
+
 def _model(options: dict, say: _Reporter) -> str:
+    from . import speech
+
+    name = _chosen_model(options, say)
+    _enough_memory(name, speech.installed(), options)
+    return name
+
+
+def _chosen_model(options: dict, say: _Reporter) -> str:
     from . import speech
 
     have = speech.installed()

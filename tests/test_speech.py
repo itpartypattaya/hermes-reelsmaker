@@ -29,12 +29,42 @@ def test_a_file_without_sound_is_noted_once_and_needs_no_model(empty, tmp_path, 
     source = media.take(empty.project, tmp_path / "mute.mp4")
     monkeypatch.setattr(speech, "installed", lambda: pytest.fail("no speech, no model"))
     answer = jobs._prepare(empty.project, {"options": {}}, lambda **state: None)
-    assert answer == {"heard": [], "files": 1}
+    assert (answer["heard"], answer["files"]) == ([], 1)
     assert jobs.analysis(empty.project, source["id"])["words"] == 0
     assert jobs._prepare(empty.project, {"options": {}}, lambda **state: None)["files"] == 0
 
 
+@pytest.mark.parametrize(
+    ("free", "options", "takes"),
+    [
+        (4000, {}, "medium"),
+        (1500, {}, None),
+        (1500, {"model": "medium"}, None),  # named, but nobody has said that memory is short
+        (1500, {"model": "small"}, "small"),
+        (1500, {"anyway": True}, "medium"),
+        (500, {"model": "small"}, None),
+    ],
+)
+def test_a_model_that_does_not_fit_into_memory_is_a_question(monkeypatch, free, options, takes):
+    """With `medium` and a browser open an 8 GB machine lost a tab. Nothing is chosen silently."""
+    monkeypatch.setattr(speech, "installed", lambda: ["medium", "small"])
+    monkeypatch.setattr(jobs, "_free_memory", lambda: free)
+    if takes:
+        assert jobs._model(options, lambda **state: None) == takes
+        return
+    with pytest.raises(speech.LittleMemory) as said:
+        jobs._model(options, lambda **state: None)
+    assert f"{free} MB" in str(said.value) and "close other programs" in str(said.value)
+    if options.get("model") != "small":
+        assert "model=small: it is here" in str(said.value)
+
+
+def test_free_memory_is_a_real_number():
+    assert 50 < jobs._free_memory() < 4_000_000
+
+
 def test_nothing_is_downloaded_without_a_yes(monkeypatch):
+    monkeypatch.setattr(jobs, "_free_memory", lambda: 8000)
     monkeypatch.setattr(speech, "installed", lambda: [])
     monkeypatch.setattr(speech, "download", lambda name: pytest.fail("downloaded unasked"))
     with pytest.raises(speech.NoModel, match=r"1\.6 GB"):
