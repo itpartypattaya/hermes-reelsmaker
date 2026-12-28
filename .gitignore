@@ -1,0 +1,21 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+.ruff_cache/
+node_modules/
+/build/
+/demo-out/
+
+# media never goes into the repository; test media is generated
+*.mp4
+*.mov
+*.wav
+*.mp3
+*.m4a
+*.ogg
+
+# private working notes: the rules of the agent, the hand-over log and the plans
+/AGENTS.md
+/HANDOFF.md
+/plans/
+/_local/

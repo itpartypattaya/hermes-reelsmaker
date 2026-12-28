@@ -1,0 +1,250 @@
+"""The shape of reel.json, schema 1, and the checks its fields go through.
+
+A check takes a value and the name of its place, and raises Invalid when the value does not fit.
+Everything that comes into a project passes them once: a file from the disk, the arguments of an
+edit and its outcome. Code after that trusts the data. Checks that need several fields at once
+(does this word exist, does this clip) are in `project.Reel`.
+"""
+
+from __future__ import annotations
+
+import math
+import re
+from collections.abc import Callable
+from typing import Any
+
+SCHEMA = 1
+
+# What a task of the instruction may point at besides the ids of clips, scenes and inserts.
+REEL_FIELDS = ("lang", "brand", "layout", "max_frames", "captions", "cover", "music")
+
+
+class Invalid(ValueError):
+    """Data that does not describe a reel. Callers turn it into a ProjectError."""
+
+
+def is_number(value: Any) -> bool:
+    return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
+
+
+def whole(value: Any, where: str) -> None:
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise Invalid(f"{where}: expected a whole number, got {value!r}")
+
+
+def frame(value: Any, where: str) -> None:
+    whole(value, where)
+    if value < 0:
+        raise Invalid(f"{where}: a frame cannot be negative")
+
+
+def text(value: Any, where: str) -> None:
+    if not isinstance(value, str):
+        raise Invalid(f"{where}: expected text, got {value!r}")
+    try:
+        value.encode("utf-8")
+    except UnicodeEncodeError:
+        raise Invalid(f"{where}: the text holds half of a character") from None
+
+
+def matching(pattern: str, what: str) -> Callable[[Any, str], None]:
+    compiled = re.compile(pattern)
+
+    def check(value: Any, where: str) -> None:
+        if not isinstance(value, str) or not compiled.fullmatch(value):
+            raise Invalid(f"{where}: expected {what}, got {value!r}")
+
+    return check
+
+
+ident = matching(r"[a-z]{1,8}[0-9]{1,9}", "an id like c7")
+name = matching(r"[a-z0-9][a-z0-9_-]{0,63}", "a short lowercase name")
+sha256 = matching(r"[0-9a-f]{64}", "a sha256 in hex")
+
+
+def one_of(*allowed: Any) -> Callable[[Any, str], None]:
+    def check(value: Any, where: str) -> None:
+        if isinstance(value, bool) or value not in allowed:
+            raise Invalid(f"{where}: expected one of {', '.join(map(str, allowed))}, got {value!r}")
+
+    return check
+
+
+def list_of(check_item: Callable[[Any, str], None]) -> Callable[[Any, str], None]:
+    def check(value: Any, where: str) -> None:
+        if not isinstance(value, list):
+            raise Invalid(f"{where}: expected a list")
+        for i, item in enumerate(value):
+            check_item(item, f"{where}[{i}]")
+
+    return check
+
+
+def obj(value: Any, where: str) -> None:
+    if not isinstance(value, dict):
+        raise Invalid(f"{where}: expected an object")
+
+
+def counters(value: Any, where: str) -> None:
+    """The last number given out for each kind of id, {"c": 12, "g": 2}."""
+    obj(value, where)
+    for prefix, last in value.items():
+        matching(r"[a-z]{1,8}", "letters of an id")(prefix, where)
+        frame(last, f"{where}.{prefix}")
+
+
+def shape(required: dict, optional: dict | None = None) -> Callable[[Any, str], None]:
+    """An object with these fields and no others: an unknown field is a typo, not a wish."""
+    optional = optional or {}
+
+    def check(value: Any, where: str) -> None:
+        obj(value, where)
+        for name in value:
+            if name not in required and name not in optional:
+                raise Invalid(f"{where}: unknown field {name!r}")
+        for name, check_field in required.items():
+            if name not in value:
+                raise Invalid(f"{where}: field {name!r} is missing")
+            check_field(value[name], f"{where}.{name}")
+        for name, check_field in optional.items():
+            if name in value:
+                check_field(value[name], f"{where}.{name}")
+
+    return check
+
+
+def inner_path(value: Any, where: str) -> None:
+    """A path inside the project folder, written the same way on every system."""
+    text(value, where)
+    parts = value.split("/")
+    if "\\" in value or ":" in value or any(part in ("", ".", "..") for part in parts):
+        raise Invalid(f"{where}: expected a path inside the project like sources/s1.mp4")
+
+
+def pair_of(check_item: Callable[[Any, str], None]) -> Callable[[Any, str], None]:
+    def check(value: Any, where: str) -> None:
+        list_of(check_item)(value, where)
+        if len(value) != 2:
+            raise Invalid(f"{where}: expected two values")
+
+    return check
+
+
+def zoom(value: Any, where: str) -> None:
+    if not is_number(value) or value < 1:
+        raise Invalid(f"{where}: expected a zoom of 1 or more, got {value!r}")
+
+
+def number(value: Any, where: str) -> None:
+    if not is_number(value):
+        raise Invalid(f"{where}: expected a number, got {value!r}")
+
+
+WORDS_PART = shape({"clip": ident, "from": ident, "to": ident})
+FRAMES_PART = shape({"clip": ident, "frame": frame}, {"to_frame": frame})
+POINT = shape({"clip": ident, "frame": frame})
+
+
+def part(value: Any, where: str) -> None:
+    obj(value, where)
+    (WORDS_PART if "from" in value or "to" in value else FRAMES_PART)(value, where)
+
+
+def clip_address(value: Any, where: str) -> None:
+    """One part, or several in order when the phrase runs over a joint between clips."""
+    if isinstance(value, list) and value:
+        list_of(part)(value, where)
+    else:
+        part(value, where)
+
+
+def address(value: Any, where: str) -> None:
+    if value not in ("start", "end"):
+        clip_address(value, where)
+
+
+LOOK = {
+    "camera": shape({}, {"zoom": pair_of(zoom), "focus": name}),
+    "fit": one_of("cover", "contain"),
+    "move": one_of("none", "push"),
+    "sound": one_of("on", "off"),
+    "speed": one_of(1),
+}
+CLIP = {"id": ident, "src": ident, "in": frame, "out": frame, "trim": pair_of(whole)}
+CLIP_OPTIONAL = {"from": ident, "to": ident, **LOOK}
+TASK_CHECKS = one_of("code", "look", "person")
+TASK_STATES = one_of("todo", "done", "failed", "recheck")
+COVER = shape({}, {"at": POINT, "text": text})
+MUSIC = shape({"file": inner_path}, {"level": number})
+LAYOUT = one_of("full", "framed")
+
+REEL = shape(
+    {
+        "schema": one_of(SCHEMA),
+        "id": matching(r"r-[0-9a-f]{4,32}", "a project id like r-7f3a"),
+        "rev": frame,
+        "ids": counters,
+        "sources": list_of(
+            shape(
+                {
+                    "id": ident,
+                    "file": inner_path,
+                    "sha256": sha256,
+                    "kind": one_of("video", "photo"),
+                },
+                {"frames": frame, "transcript": ident},
+            )
+        ),
+        "clips": list_of(shape(CLIP, CLIP_OPTIONAL)),
+        "dropped": list_of(shape({**CLIP, "after": name}, {**CLIP_OPTIONAL, "why": text})),
+        "captions": shape(
+            {"edits": list_of(shape({"clip": ident, "words": list_of(ident), "text": text}))},
+            {"style": name},
+        ),
+        "scenes": list_of(shape({"id": ident, "type": name, "at": address, "props": obj})),
+        "inserts": list_of(
+            shape(
+                {"id": ident, "src": ident, "in": frame, "out": frame, "at": clip_address},
+                {"fit": LOOK["fit"], "move": LOOK["move"], "sound": LOOK["sound"]},
+            )
+        ),
+        "brief": shape(
+            {
+                "text": text,
+                "tasks": list_of(
+                    shape(
+                        {
+                            "id": ident,
+                            "quote": text,
+                            "check": TASK_CHECKS,
+                            "state": TASK_STATES,
+                            "by": list_of(name),
+                        },
+                        {"why": text},
+                    )
+                ),
+            }
+        ),
+    },
+    {
+        "lang": name,
+        "brand": name,
+        "layout": LAYOUT,
+        "max_frames": frame,
+        "cover": COVER,
+        "music": MUSIC,
+    },
+)
+
+
+def montage(data: dict) -> dict:
+    """The edit itself: what an undo takes back and what tasks are checked against.
+
+    Files, the instruction with its marks and the numbering of ids are not a part of it.
+    """
+    apart = ("schema", "id", "rev", "ids", "sources", "brief")
+    return {name: value for name, value in data.items() if name not in apart}
+
+
+def parts_of(at: Any) -> list[dict]:
+    return at if isinstance(at, list) else [at]

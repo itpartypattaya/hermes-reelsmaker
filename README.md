@@ -1,0 +1,89 @@
+# hermes-reelsmaker
+
+A plugin for [Hermes Agent](https://github.com/NousResearch/hermes-agent) that edits vertical short videos (Reels, Shorts, TikTok) in a conversation. The idea: send your clips, photos and a few words about what you want, get a finished reel back, and correct it in plain language.
+
+> **Status: early development, not installable yet.** The core that keeps the edit is written and tested. Transcription, rendering, the chat tools and the Studio are not. This page says which is which.
+
+## What it is going to be
+
+It is made for people who film themselves on a phone and do not want to open a video editor.
+
+- **You talk, it edits.** Several videos, photos and an instruction go in. The agent drops retakes and pauses, puts photos over your words, adds subtitles, a hook and a final card, and shows a draft. "Move the third one to the start" or "bring back the bit about the price" is all it takes to change it.
+- **Your instruction is a checklist.** It is kept word for word and split into tasks. With each draft you see what was done, what was not and why, and what you should check yourself.
+- **At your desk or from your phone.** The same conversation works in Hermes Desktop and in Telegram.
+- **You can see the edit.** A Studio panel next to the chat will show the timeline and replay changes without a new render.
+- **Your brand is remembered.** Colours, fonts, logo and rules are set once.
+- **Rendering happens on the machine Hermes runs on**, with the Chromium and ffmpeg that Hermes uses. The plugin itself uploads nothing. The transcript and the frames the agent looks at do go to whichever model you use.
+
+Not planned: publishing to social networks, stock footage, generated video.
+
+| Part | State |
+|---|---|
+| Project file, edits, undo, the instruction and its tasks | done |
+| Transcription, cutting by sound, loudness | being tried out |
+| Rendering: subtitles, scenes, camera | being tried out |
+| Chat tools and the skill for Hermes, Telegram | being tried out |
+| Studio in Hermes Desktop | being tried out |
+
+## What works today: the core
+
+- **One file describes the reel.** `reel.json` holds the clips, scenes, inserts, caption fixes and the instruction. The chat, the Studio and the renderer will all read and change that file only.
+- **Scenes are tied to words, not seconds.** Cut a phrase and its scene leaves with it; bring the phrase back and the scene returns. A scene never slides onto someone else's words, even when the same phrase is said twice.
+- **Every edit is a revision with an author.** Undo takes back the last change of the edit and leaves files, the instruction and its task marks alone.
+- **It survives accidents.** A crash in the middle of saving leaves the previous revision. Two editors at once: the second one gets a clear refusal. A damaged file is recovered from the last good revision.
+- **It speaks up.** Each answer says what else changed: a scene that left, a caption fix that was lost, a phrase that is still said elsewhere.
+
+## Example
+
+```python
+from pathlib import Path
+
+from reelsmaker.ops import edit
+from reelsmaker.project import Project
+
+project = Project.create(Path("projects"), by="agent", lang="en")
+words = [("Three", 0.0, 0.3), ("common", 0.4, 0.7), ("mistakes", 0.8, 1.2)]
+transcript = project.write_transcript(words)  # seconds; the core counts in frames, 30 per second
+
+edit(project, base_rev=1, by="agent", edits=[
+    {"op": "add_source", "file": "sources/s1.mp4", "sha256": "0" * 64,
+     "kind": "video", "frames": 60, "transcript": transcript},
+    {"op": "add_clip", "src": "s1", "from": "w1", "to": "w3", "after": "end"},
+    {"op": "add_scene", "type": "hook", "at": {"clip": "c1", "from": "w2", "to": "w3"},
+     "props": {"text": "Three mistakes"}},
+])
+answer = edit(project, base_rev=2, by="person", edits=[
+    {"op": "cut", "clip": "c1", "from": "w2", "to": "w3"},
+])
+print(answer["notes"][0]["text"])
+# Scene hook “Three mistakes” (g1) left the reel together with its place. It returns when
+# the place is restored or the edit is undone
+print(project.load().layout())  # every clip and scene in frames of the finished reel
+```
+
+All edits and their fields are listed in `OPS` at the end of [`reelsmaker/ops.py`](reelsmaker/ops.py).
+
+## Layout
+
+| File | What is in it |
+|---|---|
+| `reelsmaker/schema.py` | the shape of `reel.json` and the checks of its fields |
+| `reelsmaker/project.py` | the project folder, revisions, the lock, recovery, addresses to frames |
+| `reelsmaker/ops.py` | the edits, undo and the messages for the person |
+
+The core uses only the standard library and knows nothing about Hermes.
+
+## Tests
+
+Python 3.11–3.14 on Windows, macOS and Linux:
+
+```
+python -m pip install pytest
+python -m pytest
+```
+
+The speech in the tests is made up. The project never contains anyone's recordings.
+
+## License
+
+[MIT](LICENSE)

@@ -1,0 +1,117 @@
+"""The instruction of the person: kept word for word, split into tasks, checked again."""
+
+from __future__ import annotations
+
+import pytest
+from conftest import words
+
+from reelsmaker.ops import EditRefused
+
+TEXT = "В начале фото вывески. Не длиннее 40 секунд!\nВ конце — «адрес», Пляжная 12 📍"
+
+
+def task(quote: str, check: str = "look", **more) -> dict:
+    return {"op": "add_task", "quote": quote, "check": check, **more}
+
+
+def states(bench) -> dict[str, str]:
+    return {item["id"]: item["state"] for item in bench.reel.data["brief"]["tasks"]}
+
+
+def test_instruction_is_kept_word_for_word_and_grows(empty):
+    empty.edit({"op": "add_brief", "text": TEXT})
+    empty.edit({"op": "add_brief", "text": "  И музыку потише  "})
+    assert empty.reel.data["brief"]["text"] == f"{TEXT}\n\n  И музыку потише  "
+
+
+def test_pieces_of_the_instruction_without_a_task_are_visible(empty):
+    assert empty.reel.brief_gaps() == []
+    empty.edit({"op": "add_brief", "text": TEXT})
+    assert empty.reel.brief_gaps() == [TEXT]
+    empty.edit(task("В начале фото вывески"), task("«адрес», Пляжная 12"))
+    # The dot, the pin and the line break between quotes are not instructions.
+    assert empty.reel.brief_gaps() == [". Не длиннее 40 секунд!\nВ конце —"]
+    empty.edit(task("Не длиннее 40 секунд", "code"), task("В конце"))
+    assert empty.reel.brief_gaps() == []
+    empty.edit({"op": "add_brief", "text": "Музыку потише"})
+    # A piece is shown as it was written, with whatever stands next to it.
+    assert empty.reel.brief_gaps() == ["📍\n\nМузыку потише"]
+    empty.edit({"op": "remove_task", "task": "b1"})
+    assert empty.reel.brief_gaps() == ["В начале фото вывески.", "📍\n\nМузыку потише"]
+
+
+@pytest.mark.parametrize("quote", ["фото вывесок", "в начале", "", "  ", "начал" + "ь"])
+def test_quote_that_is_not_in_the_instruction_is_refused(empty, quote):
+    empty.edit({"op": "add_brief", "text": TEXT})
+    with pytest.raises(EditRefused, match="exactly"):
+        empty.edit(task(quote))
+
+
+def test_quote_that_fits_two_places_is_refused(empty):
+    empty.edit({"op": "add_brief", "text": "добавь фото, потом ещё раз добавь фото"})
+    with pytest.raises(EditRefused, match="more than once"):
+        empty.edit(task("добавь фото"))
+    empty.edit(task("добавь фото, потом"))
+    assert empty.reel.brief_gaps() == ["ещё раз добавь фото"]
+
+
+def test_failed_task_needs_a_reason_and_a_task_points_at_real_things(talk):
+    talk.edit({"op": "add_brief", "text": TEXT}, task("В начале фото вывески"))
+    with pytest.raises(EditRefused, match="reason"):
+        talk.edit({"op": "change_task", "task": "b1", "state": "failed"})
+    with pytest.raises(EditRefused, match="c77"):
+        talk.edit({"op": "change_task", "task": "b1", "state": "done", "by": ["c77"]})
+    talk.edit({"op": "change_task", "task": "b1", "state": "failed", "why": "фото не дошло"})
+    talk.edit({"op": "change_task", "task": "b1", "state": "done", "by": ["c1", "music"]})
+    assert "why" not in talk.reel.data["brief"]["tasks"][0]
+
+
+@pytest.fixture
+def briefed(talk):
+    """A photo first, a scene on w8-w10, an address at the end; every task is done."""
+    talk.edit(
+        {"op": "add_clip", "src": "s3", "out": 60, "after": "start"},
+        {"op": "add_scene", "type": "hook", "at": words("c1", 8, 10)},
+        {"op": "add_scene", "type": "cta", "at": "end"},
+        {"op": "add_brief", "text": "Фото первым. Не длиннее 40 с. Список про цену. Адрес в конце"},
+        task("Фото первым", by=["c2"], state="done"),
+        task("Не длиннее 40 с", "code", state="done"),
+        task("Список про цену", "person", by=["g1"], state="done"),
+        task("Адрес в конце", by=["g2"], state="done"),
+    )
+    assert set(states(talk).values()) == {"done"}
+    return talk
+
+
+@pytest.mark.parametrize(
+    ("change", "again"),
+    [
+        # The length (b2) is checked by code, for free, after any change. The others only when
+        # their own clip or scene changed or got other neighbours. The first cut divides the last
+        # clip, so the card at the end (b4) follows another one.
+        ({"op": "cut", "clip": "c1", "from": "w8", "to": "w9"}, ["b2", "b3", "b4"]),
+        ({"op": "cut", "clip": "c1", "from": "w1", "to": "w2"}, ["b2"]),
+        ({"op": "move", "clip": "c2", "after": "end"}, ["b1", "b2", "b4"]),
+        ({"op": "change_scene", "scene": "g2", "props": {"text": "Пляжная"}}, ["b2", "b4"]),
+        ({"op": "remove_scene", "scene": "g1"}, ["b2", "b3"]),
+        ({"op": "set", "music": {"file": "music/a.mp3"}}, ["b2"]),
+        ({"op": "set", "layout": "framed"}, ["b1", "b2", "b3", "b4"]),
+        ({"op": "add_brief", "text": "Спасибо"}, []),
+    ],
+    ids=lambda value: value["op"] if isinstance(value, dict) else None,
+)
+def test_edit_sends_the_tasks_it_touches_back_for_a_check(briefed, change, again):
+    answer = briefed.edit(change)
+    marked = [name for name, state in states(briefed).items() if state == "recheck"]
+    assert marked == again
+    assert sorted(answer["recheck"]) == again
+
+
+def test_task_checked_in_the_same_batch_after_the_edit_stays_checked(briefed):
+    answer = briefed.edit(
+        {"op": "cut", "clip": "c1", "from": "w8", "to": "w9"},
+        {"op": "change_task", "task": "b3", "state": "done"},
+    )
+    assert states(briefed)["b3"] == "done"
+    assert states(briefed)["b2"] == "recheck"
+    assert answer["recheck"] == ["b2", "b4"]
