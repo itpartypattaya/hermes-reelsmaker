@@ -1,0 +1,295 @@
+"""The reel as a file: every frame shows the right frame of the source, sound and picture meet.
+
+These tests need ffmpeg and the Chromium of Hermes (or any other one, by REELSMAKER_CHROMIUM).
+"""
+
+import array
+import json
+import os
+import re
+import shutil
+import subprocess
+from pathlib import Path
+
+import pytest
+from films import ffmpeg, film, needs_ffmpeg, number, pictures
+
+pytest.importorskip("av", reason="files are read with PyAV")
+pytest.importorskip("numpy", reason="the sound needs numpy")
+pytest.importorskip("psutil", reason="processes are ended through psutil")
+Image = pytest.importorskip("PIL.Image", reason="photos are read with Pillow")
+
+from reelsmaker import media, render  # noqa: E402
+from reelsmaker.chrome import ChromeError, find_chromium  # noqa: E402
+
+
+def browser() -> Path | None:
+    if "REELSMAKER_CHROMIUM" in os.environ:
+        return Path(os.environ["REELSMAKER_CHROMIUM"])
+    try:
+        return find_chromium() if shutil.which("hermes") else None
+    except ChromeError:
+        return None
+
+
+@pytest.fixture(scope="session")
+def exe():
+    found = browser()
+    if found is None:
+        pytest.skip("there is no Chromium: install Hermes or set REELSMAKER_CHROMIUM")
+    return found
+
+
+pytestmark = needs_ffmpeg
+SAID = "Мы открыли школу и сразу сделали <b>три</b> ошибки".split()
+
+
+@pytest.fixture(scope="session")
+def talking(tmp_path_factory):
+    """Four seconds; the sound starts 0.2 s later than the picture, as in files from phones."""
+    return film(tmp_path_factory.mktemp("render") / "phone.mp4", 4, late=0.2)
+
+
+@pytest.fixture
+def bench(empty, talking, tmp_path):
+    """The words stand every 0.4 s from the start; s2 is a photo."""
+    media.take(empty.project, talking)
+    transcript = empty.project.write_transcript(
+        [(text, 0.4 * i, 0.4 * i + 0.4) for i, text in enumerate(SAID)]
+    )
+    empty.edit({"op": "set_transcript", "src": "s1", "transcript": transcript})
+    Image.new("RGB", (900, 1600), "#205090").save(tmp_path / "sign.png")
+    media.take(empty.project, tmp_path / "sign.png")
+    return empty
+
+
+def make(bench, exe, quality="draft", **options):
+    work = bench.project.folder / "work"
+    work.mkdir(exist_ok=True)
+    out = work / f"{quality}.mp4"
+    job = render.job_of(bench.project, bench.reel)
+    return out, render.render(job, work, out, quality, exe=exe, **options)
+
+
+def seen(path: Path) -> list[int]:
+    return [number(picture) for picture in pictures(path)]
+
+
+def test_a_cut_reel_shows_exactly_the_kept_frames_with_their_sound(bench, exe):
+    bench.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w8", "after": "end"})
+    bench.edit({"op": "cut", "clip": "c1", "from": "w4", "to": "w5"})
+    bench.edit({"op": "set", "style": "none"})
+    out, made = make(bench, exe)
+    assert seen(out) == [*range(0, 36), *range(60, 96)]
+    assert made["frames"] == 72
+    # The beeps of frames 60 and 90 have moved together with the picture.
+    sound = array.array("h", ffmpeg("-i", out, "-map", "0:a", "-ac", 1, "-f", "s16le", "-"))
+    loud = [max(map(abs, sound[i * 1600 : (i + 1) * 1600])) for i in range(72)]
+    top = max(loud)
+    starts = [i for i in range(1, 72) if loud[i] > top * 0.6 > loud[i - 1]]
+    assert starts == [30, 36, 66]
+
+
+def test_the_frame_clock_is_even_and_the_colours_are_named(bench, exe):
+    bench.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w3", "after": "end"})
+    bench.edit({"op": "add_clip", "src": "s2", "out": 31, "after": "end"})
+    out, _ = make(bench, exe)
+    probe = ["ffprobe", "-v", "error", "-select_streams", "v", "-of", "json"]
+    show = [*probe, "-show_entries", "packet=pts:stream=color_space,color_range", str(out)]
+    answer = json.loads(subprocess.run(show, capture_output=True, check=True).stdout)
+    times = sorted(int(packet["pts"]) for packet in answer["packets"])
+    assert len(times) == 67
+    assert {b - a for a, b in zip(times, times[1:], strict=False)} == {512}
+    assert answer["streams"][0]["color_space"] == "bt709"
+    assert answer["streams"][0]["color_range"] == "tv"
+
+
+def test_a_reel_without_a_word(empty, exe, talking, tmp_path):
+    """A photo, a piece of video with its own sound off and a photo that moves. Nobody speaks."""
+    Image.new("RGB", (1600, 900), "#205090").save(tmp_path / "wide.png")
+    media.take(empty.project, tmp_path / "wide.png")
+    media.take(empty.project, talking)
+    empty.edit(
+        {"op": "add_clip", "src": "s1", "out": 20, "after": "end", "fit": "contain"},
+        {"op": "add_clip", "src": "s2", "in": 40, "out": 60, "after": "end", "sound": "off"},
+        {"op": "add_clip", "src": "s1", "out": 20, "after": "end", "move": "push"},
+    )
+    out, made = make(empty, exe, "final")
+    assert made["frames"] == 60
+    shown = pictures(out)
+    assert [number(picture) for picture in shown[20:40]] == list(range(40, 60))
+    # The wide photo is whole, with black above it; pushed in, it fills the picture.
+    assert shown[5][1080 * 20 + 540] < 25 < shown[5][1080 * 960 + 540]
+    assert shown[50][1080 * 20 + 540] > 50
+    sound = array.array("h", ffmpeg("-i", out, "-map", "0:a", "-ac", 1, "-f", "s16le", "-"))
+    assert max(map(abs, sound)) < 20
+
+
+def test_an_insert_covers_its_phrase_and_nothing_more(bench, exe):
+    bench.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w4", "after": "end"})
+    at = {"clip": "c1", "from": "w2", "to": "w3"}
+    bench.edit({"op": "add_insert", "src": "s2", "in": 0, "out": 90, "at": at})
+    out, _ = make(bench, exe)
+    # In grey the photo is 73, the film 97.
+    dark = [i for i, picture in enumerate(pictures(out, 54, 96)) if max(picture[:1000]) < 85]
+    assert dark == list(range(12, 36))
+
+
+def test_the_words_of_the_person_are_text_and_not_markup(bench, exe):
+    bench.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w8", "after": "end"})
+    bench.edit({"op": "caption", "clip": "c1", "words": ["w3"], "text": "<img src=x> &amp;"})
+    job = render.job_of(bench.project, bench.reel)
+    stage = render.Stage(exe, job["stage"], bench.project.folder)
+    try:
+        page = stage.open()
+        lines = " ".join(" ".join(block["lines"]) for block in page.js("S.blocks"))
+        assert "<img src=x> &amp;" in lines
+        assert "<b>три</b>" in lines
+        # What is really on the plates, without the hidden line that measures the text.
+        shown = "[...document.querySelectorAll('#stage div')].filter(e => !e.children.length"
+        shown += " && e.getClientRects().length).map(e => e.textContent).join(' ')"
+        drawn = ""
+        for frame in range(96):
+            page.js(f"S.seek({frame}, 'front'), 1")
+            drawn += page.js(shown)
+            assert page.js("document.querySelectorAll('img, b').length") == 0
+        assert "<b>три</b>" in drawn
+        assert "<img" in drawn
+    finally:
+        stage.close()
+
+
+def test_a_reel_of_many_clips_is_made_from_one_reading_of_the_sound(bench, exe):
+    """After the pauses a long talk is a hundred clips; clips may also stand in another order."""
+    order = [("w8", "w8"), *[(f"w{i}", f"w{i}") for i in range(1, 8)]]
+    for first, last in order:
+        bench.edit({"op": "add_clip", "src": "s1", "from": first, "to": last, "after": "end"})
+    from reelsmaker import sound
+
+    work = bench.project.folder / "work"
+    work.mkdir()
+    voice, speech = sound.spoken(render.job_of(bench.project, bench.reel), work)
+    assert len(voice) == 96 * sound.PER_FRAME
+    assert len(speech) == 8
+    assert len(list(work.glob("track-*"))) == 1
+    # The beep of frame 90 is said in w8, which now comes first: 90 - 84 = 6.
+    loud = abs(voice[:, 0]).reshape(96, -1).max(axis=1)
+    assert loud[6] > 0.4 > loud[5]
+
+
+def test_a_corrected_word_costs_only_its_own_piece(bench, exe):
+    for first, last in (("w1", "w2"), ("w4", "w5"), ("w7", "w8")):
+        bench.edit({"op": "add_clip", "src": "s1", "from": first, "to": last, "after": "end"})
+    _, made = make(bench, exe)
+    assert (made["pieces"], made["reused"]) == (3, 0)
+    for clip, word in (("c2", "w4"), ("c3", "w8")):  # the last phrase of the reel is no exception
+        bench.edit({"op": "caption", "clip": clip, "words": [word], "text": "Вчера"})
+        _, made = make(bench, exe)
+        assert made["reused"] == 2
+
+
+def test_the_base_is_the_same_reel_without_graphics_and_outlives_a_caption(bench, exe):
+    for first, last in (("w1", "w3"), ("w6", "w8")):
+        bench.edit({"op": "add_clip", "src": "s1", "from": first, "to": last, "after": "end"})
+    at = {"clip": "c1", "from": "w2", "to": "w2"}
+    bench.edit({"op": "add_insert", "src": "s2", "in": 0, "out": 12, "at": at})
+    base = bench.project.folder / "base.mp4"
+    heard = []
+    out, _ = make(bench, exe, base=base, say=lambda **news: heard.append(news.get("ready")))
+    assert [ready for ready in heard if ready is not None] == [[], ["c1"], ["c1", "c2"]]
+    plain, drawn = pictures(base, 540, 960), pictures(out, 540, 960)
+    assert len(plain) == len(drawn) == 72
+    # The place of the captions: white plates in the reel, only the film in the base.
+    place = slice(540 * 650, 540 * 700)
+    assert max(drawn[30][place]) > 220
+    assert max(max(picture[place]) for picture in plain) < 130
+    assert max(plain[15][:1000]) < 85  # the photo over the speech is in the base too
+    probe = ["ffprobe", "-v", "error", "-select_streams", "v", "-of", "csv=p=0"]
+    probe += ["-show_entries", "packet=pts_time,flags", str(base)]
+    packets = subprocess.run(probe, capture_output=True, text=True, check=True).stdout.split()
+    keys = sorted(float(row.split(",")[0]) for row in packets if ",K" in row)
+    assert max(b - a for a, b in zip(keys, keys[1:], strict=False)) <= 1.001
+    before = sorted(file.name for file in bench.project.folder.glob("work/pieces/*.mp4"))
+    bench.edit({"op": "caption", "clip": "c2", "words": ["w6"], "text": "вдруг"})
+    make(bench, exe, base=base)
+    after = sorted(file.name for file in bench.project.folder.glob("work/pieces/*.mp4"))
+    assert len(before) == 4
+    assert len(set(after) - set(before)) == 1
+
+
+def test_the_studio_gets_the_graphics_even_when_the_reel_cannot_be_made_yet(bench):
+    bench.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w3", "after": "end"})
+    job = render.job_of(bench.project, bench.reel)
+    assert render.stage_of(bench.project, bench.reel) == job["stage"]
+    bench.edit({"op": "add_scene", "type": "hook", "at": "start"})
+    shutil.rmtree(bench.project.folder / "sources")
+    assert render.stage_of(bench.project, bench.reel) == job["stage"]
+
+
+def test_a_cut_at_the_beginning_keeps_the_later_pieces(bench, exe):
+    for first, last in (("w1", "w3"), ("w4", "w5"), ("w7", "w8")):
+        bench.edit({"op": "add_clip", "src": "s1", "from": first, "to": last, "after": "end"})
+    make(bench, exe)
+    bench.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w1"})
+    _, made = make(bench, exe)
+    assert made["reused"] == 2
+
+
+def test_killed_ffmpeg_and_killed_browser_do_not_spoil_the_reel(bench, exe):
+    bench.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w8", "after": "end"})
+    victims = iter(["ffmpeg", "browser"])
+    calls = 0
+
+    def hook(piece, process, page):
+        nonlocal calls
+        calls += 1
+        if calls in (2, 4):
+            (process if next(victims) == "ffmpeg" else page.process).kill()
+
+    out, made = make(bench, exe, hook=hook)
+    assert len(made["retries"]) == 2
+    assert len(pictures(out, 54, 96)) == 96
+    assert not list(bench.project.folder.glob("work/reelsmaker-chrome-*"))
+
+
+def test_the_final_file_is_loud_as_the_networks_want(bench, exe):
+    bench.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w8", "after": "end"})
+    out, _ = make(bench, exe, "final")
+    meter = ["ffmpeg", "-nostats", "-hide_banner", "-nostdin", "-i", str(out)]
+    meter += ["-af", "ebur128=peak=true", "-f", "null", "-"]
+    said = subprocess.run(meter, capture_output=True, check=True).stderr.decode()
+    assert abs(float(re.findall(r"I:\s+(-?[\d.]+) LUFS", said)[-1]) + 14) <= 1
+    assert float(re.findall(r"Peak:\s+(-?[\d.]+) dBFS", said)[-1]) <= -1
+
+
+@pytest.mark.parametrize(
+    ("edit", "named"),
+    [
+        ({"op": "add_scene", "type": "hook", "at": "start"}, "scenes"),
+        ({"op": "set", "layout": "framed"}, "whole screen"),
+        ({"op": "set", "style": "neon"}, "neon"),
+        ({"op": "set", "cover": {"text": "Три ошибки"}}, "cover"),
+    ],
+)
+def test_what_cannot_be_drawn_yet_is_said_and_not_left_out(bench, edit, named):
+    bench.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w3", "after": "end"})
+    bench.edit(edit)
+    with pytest.raises(render.NotYet, match=named):
+        render.job_of(bench.project, bench.reel)
+
+
+def test_captions_follow_the_cut_and_the_corrections(bench):
+    bench.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w8", "after": "end"})
+    bench.edit({"op": "caption", "clip": "c1", "words": ["w2"], "text": "запустили большую"})
+    bench.edit({"op": "caption", "clip": "c1", "words": ["w8"], "text": ""})
+    bench.edit({"op": "cut", "clip": "c1", "from": "w4", "to": "w5"})
+    words = render.caption_words(bench.reel)
+    shown = [(word["text"], word["start"], word["end"]) for word in words]
+    assert shown == [
+        ("Мы", 0, 0.4),
+        ("запустили", 0.4, 0.6),
+        ("большую", 0.6, 0.8),
+        ("школу", 0.8, 1.2),
+        ("сделали", 1.2, 1.6),
+        ("<b>три</b>", 1.6, 2.0),
+    ]
