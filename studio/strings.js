@@ -1,0 +1,130 @@
+// Everything the Studio says. Every key is in both languages: studio/tests/strings.test.js checks it.
+export const STRINGS = {
+  en: {
+    studio: 'Reel Studio', reel: id => `Reel ${id}`, otherReels: name => `${name}, other reels`, who: 'Who edits', auto: 'Auto', manual: 'By hand',
+    tabEdit: 'Progress', tabTracks: 'Tracks', tabText: 'Captions', tabBrief: 'Instruction', tabFiles: 'Files',
+    versions: (project, video) => `project ${project} · video ${video}`, noVideo: '–', version: rev => `version ${rev}`,
+    open: 'Open in the Studio', draftReel: 'Draft',
+    // states
+    empty: 'No reels yet', waiting: 'Waiting for the instruction', assembled: 'Cut chosen, no draft yet', transcribe: 'Listening to the speech', work: 'The agent is editing',
+    thinking: 'The agent is working', draft: 'Draft is ready', stale: 'Edits newer than the video', renderFinal: 'Making the final', renderDraft: 'Updating the draft', final: 'Final is ready',
+    error: 'The work has stopped', offline: 'No connection to the agent', loading: 'Opening…',
+    emptyTitle: 'Send videos, get a reel', emptyText: 'Several videos, photos and a few words on how to edit. Frames appear here as soon as the work starts.',
+    emptyPrivacy: 'The transcript and the frames shown are read by the model you connected to Hermes.',
+    waitingTitle: 'The files are here', waitingText: 'Write in the chat what the reel should be: what goes first, what to cut, how long.',
+    assembledText: 'The agent has chosen the clips. The draft shows them with captions and sound.', makeDraft: 'Make the draft',
+    renderNote: 'You can close the Studio, the work goes on.', finalNote: 'If you change something, the final has to be made again.', finalSize: (length, size) => `1080×1920 · ${length} · ${size}`,
+    staleNote: 'Captions, titles and the order of clips are already new. Inserts, camera and sound change after an update.', update: 'Update the draft',
+    offlineNote: 'Showing the last thing that came. If something was being made, it goes on at the agent. Connecting again…', reconnect: 'Connect now',
+    enable: 'Turn the plugin on for this agent, then open the Studio again.', again: 'Try again', askAgent: 'Ask the agent',
+    errors: { no_model: 'A speech model is needed', not_yet: 'This version cannot draw that yet', bad_file: 'The file cannot be read', broken: 'The project cannot be read', no_libraries: 'The media libraries are not here yet' },
+    setup: 'Installing the libraries', setupTitle: 'Getting ready to work with video', setupLibraries: 'Media libraries, about 450 MB.', setupModel: 'The model that turns speech into words, up to 1.6 GB. It takes the longest, and the figure stands still meanwhile.', setupNote: 'This happens once. You can close the Studio.', install: 'Install',
+    brokenText: 'Its versions are kept. Ask the agent to recover the reel.',
+    phases: { empty: 'waits for files', setup: 'in work', waiting: 'waits', transcribe: 'in work', work: 'in work', render: 'in work', draft: 'draft', stale: 'draft', final: 'final', error: 'stopped', broken: 'damaged' },
+    // steps
+    stepOf: (n, of) => `step ${n} of ${of}`, steps: { ...['Files taken', 'Speech to text', 'Choosing the cut', 'Drawing the picture', 'Sound', 'Draft'] },
+    now: { ...['Taking the files', 'Listening to the speech', 'Choosing what stays', 'Drawing the picture', 'Levelling the sound', 'Finishing the draft'] },
+    firstFrames: 'The first frames appear when the speech is read.', fresh: 'new', seconds: n => `${n} s`, percent: n => `${n} %`,
+    // auto
+    before: 'before', after: 'after', frames: 'Frames', totals: (length, cut) => `${length} s, cut out ${cut} s`, yourInstruction: 'Your instruction', doneOf: (a, b) => `${a} of ${b}`,
+    moreDone: n => `Done: ${n} more`, hideDone: 'Hide what is done', history: 'Versions', byAgent: 'agent', byPerson: 'you', play: 'Play', pause: 'Pause', position: 'Place in the reel', goTo: time => `Go to ${time}`, videoLoading: n => `Video ${n} %`,
+    noChanges: 'First version',
+    // buttons
+    stop: 'Stop', cancel: 'Cancel', undo: 'Undo', undoEdit: 'Undo the edit', makeFinal: 'Make the final', download: 'Download the reel', downloading: n => `Downloading ${n} %`,
+    // manual
+    tracks: { clips: 'Clips', scenes: 'Titles', inserts: 'Inserts', text: 'Captions', voice: 'Sound', music: 'Music' }, clip: n => `Clip ${n}`, insert: n => `Insert ${n}`, card: 'Final card',
+    scenes: { hook: 'Hook', cta: 'Final card', caption: 'Title', label: 'Title' }, scene: 'Title', music: 'Music', cutPiece: n => `Cut out ${n} s`, pausePiece: n => `Pause ${n} s`,
+    move: 'Edit it yourself', moveText: 'Drag clips and inserts along the tracks. Press one to trim or cut it. A dotted line with a point: something was cut here and can be returned.',
+    lookOnly: 'View only', lockedWork: 'While work goes on, the tracks only show the reel.', lockedOffline: 'Without the agent you can look, but not edit.', lockedEmpty: 'The tracks fill when the agent has chosen the clips.',
+    begin: 'Beginning', end: 'End', startLater: 'Start later', startEarlier: 'Start earlier', endEarlier: 'End earlier', endLater: 'End later', earlier: 'Move earlier', later: 'Move later',
+    cut: 'Cut out', restore: 'Return', level: 'Level', db: n => `${n} dB`, holds: said => `Holds on to the words “${said}”`, holdsFrames: 'Holds on to a silent shot', afterReel: 'after the last clip', write: 'Write to the agent',
+    smaller: 'Smaller', larger: 'Larger', lastOne: 'The only clip cannot be cut out.',
+    hintAfter: (name, said) => `${name}: after “${said}”`, hintFirst: name => `${name}: to the beginning`, hintLength: (name, n) => `${name}: ${n} s`, hintWord: (name, said) => `${name}: on the word “${said}”`, hintTime: (name, time) => `${name}: from ${time}`,
+    why: { retake: 'first take', pause: 'pause', words: 'spare words' }, saving: 'Saving…',
+    // changes, by the name of the edit
+    did: {
+      cut: said => (said ? `Cut out “${said}”` : 'A clip cut out'), restore: said => (said ? `Returned “${said}”` : 'A clip returned'), join: () => 'A pause returned', tighten: () => 'Pauses shortened',
+      move: () => 'A clip moved', trim: () => 'An edge trimmed', add_clip: () => 'A clip added', caption: said => `Captions: “${said}”`, add_scene: said => `Title added: “${said}”`, change_scene: said => `Title changed: “${said}”`,
+      remove_scene: () => 'Title removed', add_insert: () => 'Insert added', change_insert: () => 'Insert changed', remove_insert: () => 'Insert removed', set: () => 'Settings of the reel changed', undo: said => `Undone, as in version ${said}`
+    },
+    musicLevel: n => `Music: ${n} dB`,
+    notes: {
+      left: () => 'What stood on this place left the reel with it and returns with it.', returned: () => 'What stood on this place is in the reel again.', shorter: () => 'What stands on this phrase got shorter.', longer: () => 'What stands on this phrase got longer.',
+      word_clipped: said => `The edge cuts into the words “${said}”.`, word_let_in: said => `The edge lets in other words: “${said}”.`, caption_lost: () => 'A caption fix was removed: its words are on both sides of the cut.', also_in: () => 'The same words are still said in another place.', empty: () => 'The reel is empty now.'
+    },
+    refused: {
+      conflict: rev => `The reel has changed meanwhile, here is version ${rev}. Your edit was not made: repeat it if it still makes sense.`, working: () => 'Work on the reel is going on, the edit was not made.', busy: () => 'The reel is being saved by someone else, try once more.',
+      no_libraries: () => 'Video needs its libraries first: up to 2 GB from pypi.org and huggingface.co, once.', no_space: () => 'There is not enough free space where the agent works.', unreadable: () => 'The file cannot be read from the disk any more. Choose it again.', bad_file: () => 'This file does not fit: a video or a photo is needed.', gone: () => 'The file is no longer there, opening the new one.', refused: () => 'The edit cannot be made there. The reel is as it was.', other: () => 'It did not work. The reel is as it was.'
+    },
+    lostAnswer: 'The connection broke during the edit. Check on the screen whether it was made.', otherReel: name => `The agent is working on another reel: ${name}`, show: 'Show', close: 'Close',
+    noChat: 'Open a chat next to the Studio and press once more.', busyAgent: 'The agent is answering in the chat, the tracks are closed meanwhile.',
+    // captions
+    readFirst: 'Read it before the final.', doubts: n => `Heard with doubt and underlined: ${n}.`, noDoubts: 'All the words were heard with confidence, but names and numbers are worth a look.', nextDoubt: 'Show the next one', hideCuts: 'Hide what was cut', showCuts: 'Show what was cut',
+    unsure: 'The recogniser is not sure. Listen whether this is the word.', listen: 'Listen', fixInChat: 'Fix it in the chat', noWords: 'no words', textLater: 'The text appears when the speech is read.', fixWord: said => `fix the caption “${said}”: `,
+    // instruction
+    noBrief: 'There is no instruction yet. Write in the chat what the reel should be.', notUnderstood: 'It is not a part of any task. Answer in the chat what is meant.', checkYourself: 'Code cannot check this, look yourself.', recheck: 'Changed after an edit, being checked again.', todo: 'Not done yet.', failed: 'It did not work out.',
+    // files
+    drop: 'Drop videos and photos here', choose: 'Choose files', bigFiles: 'Large files are fine. Or send a link to a cloud in the chat.', numbers: 'The numbers do not change: “the third one first” works in the chat.', heard: { silence: 'No speech in it.', unclear: 'Somebody speaks, but not a word was made out. Say in the chat what is said there, or which language it is.' }, video: 'Video', photo: 'Photo', dropFirst: 'Drop files here or attach them in the chat',
+    uploading: (have, size, left) => `${have} of ${size} MB${left ? `, ${left} left` : ''}`, minutes: n => (n < 1 ? 'less than a minute' : `about ${Math.round(n)} min`), broken: 'The connection broke. It goes on from this place by itself.', paused: 'Paused. It goes on from this place.', reading: 'Reading the file', libraries: 'Waits until the libraries are installed, then goes by itself.', checking: 'Checking that the file came whole',
+    pauseUpload: 'Pause', resume: 'Go on', drop_it: 'Do not upload', taken: n => `Taken as number ${n}. Write in the chat what to do with it.`, known: n => `This file is here already, number ${n}.`, damaged: 'The file came damaged. Send it again.', mb: n => `${n} MB`
+  },
+  ru: {
+    studio: 'Студия', reel: id => `Ролик ${id}`, otherReels: name => `${name}, другие ролики`, who: 'Кто монтирует', auto: 'Авто', manual: 'Вручную',
+    tabEdit: 'Ход', tabTracks: 'Дорожки', tabText: 'Субтитры', tabBrief: 'Инструкция', tabFiles: 'Файлы',
+    versions: (project, video) => `проект ${project} · видео ${video}`, noVideo: '–', version: rev => `версия ${rev}`,
+    open: 'Открыть в Студии', draftReel: 'Черновик',
+    empty: 'Роликов пока нет', waiting: 'Жду инструкцию', assembled: 'Монтаж выбран, черновика ещё нет', transcribe: 'Расшифровываю речь', work: 'Агент монтирует',
+    thinking: 'Агент работает', draft: 'Черновик готов', stale: 'Правки новее видео', renderFinal: 'Собираю финал', renderDraft: 'Обновляю черновик', final: 'Финал готов',
+    error: 'Работа остановилась', offline: 'Нет связи с агентом', loading: 'Открываю…',
+    emptyTitle: 'Пришли видео, соберу ролик', emptyText: 'Можно несколько видео, фото и пару слов, как монтировать. Кадры появятся здесь сразу, как только начну.',
+    emptyPrivacy: 'Расшифровку и показанные кадры читает модель, которую ты подключил к Hermes.',
+    waitingTitle: 'Файлы на месте', waitingText: 'Напиши в чате, каким должен быть ролик: что поставить первым, что убрать, какой длины.',
+    assembledText: 'Агент выбрал куски. Черновик покажет их с субтитрами и звуком.', makeDraft: 'Собрать черновик',
+    renderNote: 'Студию можно закрыть, сборка не остановится.', finalNote: 'Если что-то поменяешь, финал нужно будет собрать заново.', finalSize: (length, size) => `1080×1920 · ${length} · ${size}`,
+    staleNote: 'Субтитры, титры и порядок кусков уже новые. Вставки, камера и звук обновятся после пересборки.', update: 'Обновить черновик',
+    offlineNote: 'Показываю последнее, что успел загрузить. Если шла сборка, она продолжается у агента. Подключаюсь снова…', reconnect: 'Подключиться сейчас',
+    enable: 'Включи плагин для этого агента и открой Студию снова.', again: 'Повторить', askAgent: 'Спросить агента',
+    errors: { no_model: 'Нужна модель для расшифровки речи', not_yet: 'Такое эта версия рисовать ещё не умеет', bad_file: 'Файл не читается', broken: 'Проект не читается', no_libraries: 'Нет библиотек для видео' },
+    setup: 'Ставлю библиотеки', setupTitle: 'Готовлюсь работать с видео', setupLibraries: 'Библиотеки для видео, около 450 МБ.', setupModel: 'Модель, которая превращает речь в текст, до 1,6 ГБ. Это самое долгое, цифра в это время стоит на месте.', setupNote: 'Это делается один раз. Студию можно закрыть.', install: 'Поставить',
+    phases: { empty: 'ждёт файлы', setup: 'в работе', waiting: 'ждёт', transcribe: 'в работе', work: 'в работе', render: 'в работе', draft: 'черновик', stale: 'черновик', final: 'финал', error: 'остановлен', broken: 'повреждён' },
+    brokenText: 'Его версии сохранены. Попроси агента восстановить ролик.',
+    stepOf: (n, of) => `шаг ${n} из ${of}`, steps: { ...['Файлы приняты', 'Речь в текст', 'Выбор кусков', 'Картинка', 'Звук', 'Черновик'] },
+    now: { ...['Принимаю файлы', 'Расшифровываю речь', 'Выбираю, что оставить', 'Рисую картинку', 'Выравниваю звук', 'Заканчиваю черновик'] },
+    firstFrames: 'Первые кадры появятся, когда закончу расшифровку.', fresh: 'новый', seconds: n => `${n} с`, percent: n => `${n} %`,
+    before: 'было', after: 'стало', frames: 'Кадры', totals: (length, cut) => `${length} с, вырезано ${cut} с`, yourInstruction: 'Твоя инструкция', doneOf: (a, b) => `${a} из ${b}`,
+    moreDone: n => `Сделано ещё ${n}`, hideDone: 'Свернуть сделанное', history: 'Версии', byAgent: 'агент', byPerson: 'ты', play: 'Играть', pause: 'Пауза', position: 'Место в ролике', goTo: time => `Перейти к ${time}`, videoLoading: n => `Видео ${n} %`,
+    noChanges: 'Первая версия',
+    stop: 'Остановить', cancel: 'Отменить сборку', undo: 'Отменить', undoEdit: 'Отменить правку', makeFinal: 'Сделать финал', download: 'Скачать ролик', downloading: n => `Скачиваю ${n} %`,
+    tracks: { clips: 'Куски', scenes: 'Сцены', inserts: 'Вставки', text: 'Субтитры', voice: 'Звук', music: 'Музыка' }, clip: n => `Кусок ${n}`, insert: n => `Вставка ${n}`, card: 'Финальная карточка',
+    scenes: { hook: 'Хук', cta: 'Финальная карточка', caption: 'Подпись', label: 'Подпись' }, scene: 'Сцена', music: 'Музыка', cutPiece: n => `Вырезано ${n} с`, pausePiece: n => `Пауза ${n} с`,
+    move: 'Двигай сам', moveText: 'Тяни куски и вставки по дорожкам. Нажми на любой, чтобы подрезать или вырезать. Точка с пунктиром: здесь вырезано, можно вернуть.',
+    lookOnly: 'Только просмотр', lockedWork: 'Пока идёт работа, дорожки только показывают монтаж.', lockedOffline: 'Без связи с агентом править нельзя, но посмотреть можно.', lockedEmpty: 'Дорожки заполнятся, когда агент выберет куски.',
+    begin: 'Начало', end: 'Конец', startLater: 'Начать позже', startEarlier: 'Начать раньше', endEarlier: 'Закончить раньше', endLater: 'Закончить позже', earlier: 'Переставить раньше', later: 'Переставить позже',
+    cut: 'Вырезать', restore: 'Вернуть', level: 'Громкость', db: n => `${n} дБ`, holds: said => `Держится за слова «${said}»`, holdsFrames: 'Держится за кадр без речи', afterReel: 'после последнего куска', write: 'Написать агенту',
+    smaller: 'Мельче', larger: 'Крупнее', lastOne: 'Единственный кусок вырезать нельзя.',
+    hintAfter: (name, said) => `${name} встанет после «${said}»`, hintFirst: name => `${name} встанет в начало`, hintLength: (name, n) => `${name}: ${n} с`, hintWord: (name, said) => `${name} встанет на слово «${said}»`, hintTime: (name, time) => `${name} встанет на ${time}`,
+    why: { retake: 'дубль', pause: 'пауза', words: 'лишние слова' }, saving: 'Сохраняю…',
+    did: {
+      cut: said => (said ? `Вырезано «${said}»` : 'Вырезан кусок'), restore: said => (said ? `Возвращено «${said}»` : 'Кусок возвращён'), join: () => 'Пауза возвращена', tighten: () => 'Паузы сокращены',
+      move: () => 'Кусок переставлен', trim: () => 'Край подрезан', add_clip: () => 'Добавлен кусок', caption: said => `Субтитры: «${said}»`, add_scene: said => `Добавлен титр «${said}»`, change_scene: said => `Изменён титр «${said}»`,
+      remove_scene: () => 'Титр убран', add_insert: () => 'Добавлена вставка', change_insert: () => 'Вставка изменена', remove_insert: () => 'Вставка убрана', set: () => 'Изменены настройки ролика', undo: said => `Отменено, снова как в версии ${said}`
+    },
+    musicLevel: n => `Музыка: ${n} дБ`,
+    notes: {
+      left: () => 'То, что стояло на этом месте, ушло вместе с ним и вернётся вместе с ним.', returned: () => 'То, что стояло на этом месте, снова в ролике.', shorter: () => 'То, что держится за эту фразу, стало короче.', longer: () => 'То, что держится за эту фразу, стало длиннее.',
+      word_clipped: said => `Край задевает слова «${said}».`, word_let_in: said => `Край впускает чужие слова: «${said}».`, caption_lost: () => 'Правка субтитров снята: её слова оказались по обе стороны разреза.', also_in: () => 'Те же слова ещё звучат в другом месте.', empty: () => 'Ролик теперь пустой.'
+    },
+    refused: {
+      conflict: rev => `Ролик успел измениться, показываю версию ${rev}. Твоя правка не сделана: повтори её, если она ещё нужна.`, working: () => 'Идёт работа над роликом, правка не сделана.', busy: () => 'Ролик сейчас сохраняет кто-то ещё, попробуй ещё раз.',
+      no_libraries: () => 'Сначала нужны библиотеки для видео и речи: до 2 ГБ с pypi.org и huggingface.co, один раз.', no_space: () => 'Там, где работает агент, не хватает места на диске.', unreadable: () => 'Файл больше не читается с диска. Выбери его ещё раз.', bad_file: () => 'Такой файл не подходит: нужно видео или фото.', gone: () => 'Этого файла уже нет, открываю новый.', refused: () => 'Сюда так не поставить. Ролик остался как был.', other: () => 'Не получилось. Ролик остался как был.'
+    },
+    lostAnswer: 'Связь прервалась во время правки. Проверь на экране, сделана ли она.', otherReel: name => `Агент работает над другим роликом: ${name}`, show: 'Показать', close: 'Закрыть',
+    noChat: 'Открой чат рядом со Студией и нажми ещё раз.', busyAgent: 'Агент отвечает в чате, дорожки пока закрыты.',
+    readFirst: 'Прочитай до финала.', doubts: n => `Подчёркнуты слова, которые распознавание услышало неуверенно: ${n}.`, noDoubts: 'Распознавание уверено во всех словах, но имена и числа лучше проверить.', nextDoubt: 'Показать следующее', hideCuts: 'Скрыть вырезанное', showCuts: 'Показать вырезанное',
+    unsure: 'Распознавание не уверено. Послушай, то ли это слово.', listen: 'Послушать', fixInChat: 'Исправить в чате', noWords: 'без слов', textLater: 'Текст появится, когда закончу расшифровку.', fixWord: said => `исправь в субтитрах «${said}»: `,
+    noBrief: 'Инструкции пока нет. Напиши в чате, каким должен быть ролик.', notUnderstood: 'Не попало ни в один пункт. Ответь в чате, что имелось в виду.', checkYourself: 'Кодом это не проверить, посмотри сам.', recheck: 'После правки проверяю заново.', todo: 'Ещё не сделано.', failed: 'Не вышло.',
+    drop: 'Перетащи сюда видео и фото', choose: 'Выбрать файлы', bigFiles: 'Большие файлы тоже можно. Или пришли в чат ссылку на облако.', numbers: 'Номера не меняются: в чате можно писать «третье в начало».', heard: { silence: 'Без речи.', unclear: 'Кто-то говорит, но ни слова не разобрать. Напиши в чате, что там сказано или на каком языке.' }, video: 'Видео', photo: 'Фото', dropFirst: 'Перетащи файлы сюда или прикрепи в чате',
+    uploading: (have, size, left) => `${have} из ${size} МБ${left ? `, осталось ${left}` : ''}`, minutes: n => (n < 1 ? 'меньше минуты' : `около ${Math.round(n)} мин`), broken: 'Связь прервалась. Продолжу с этого места сам.', paused: 'Остановлено. Продолжу с этого места.', reading: 'Читаю файл', libraries: 'Ждёт установки библиотек, потом пойдёт сам.', checking: 'Проверяю, что файл дошёл целиком',
+    pauseUpload: 'Приостановить', resume: 'Продолжить', drop_it: 'Не загружать', taken: n => `Принят под номером ${n}. Напиши в чате, что с ним сделать.`, known: n => `Такой файл уже есть, номер ${n}.`, damaged: 'Файл дошёл повреждённым. Пришли его ещё раз.', mb: n => `${n} МБ`
+  }
+}

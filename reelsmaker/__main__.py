@@ -3,6 +3,7 @@
     python -m reelsmaker work <project folder> <launch>                the worker, see `jobs`
     python -m reelsmaker take <project folder> <file> [agent|person]   copy a file in
     python -m reelsmaker look <project folder> <picture> [file frame...]     a picture
+    python -m reelsmaker stills <project folder> [file frame picture...]     small ones
     python -m reelsmaker model <project folder>                        download a speech model
     python -m reelsmaker doctor <folder of projects>
 
@@ -46,6 +47,19 @@ def answer(command: str, folder: Path, rest: list[str]) -> Any:
             picture = media.sheet(project, project.load().data["sources"])
         out.write_bytes(picture)
         return {"file": str(out)}
+    if command == "stills":
+        for file, frame, out in zip(rest[0::3], rest[1::3], rest[2::3], strict=True):
+            draft = Path(out).with_suffix(".part")
+            try:
+                picture = media.still(Path(file), int(frame))
+                picture.thumbnail((960, 480))
+                picture.save(draft, "JPEG", quality=80)
+                draft.replace(out)
+            except Exception as error:  # one place of one film: the others are still wanted
+                print(f"{Path(file).name}, frame {frame}: {error}", file=sys.stderr)
+            finally:
+                draft.unlink(missing_ok=True)
+        return len(rest) // 3
     raise SystemExit(f"unknown command {command}")
 
 

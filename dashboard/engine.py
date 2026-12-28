@@ -1,0 +1,99 @@
+"""The one place where the panel meets the long work: speech, rendering, files, graphics.
+
+Everything the panel wants from `reelsmaker.jobs`, `render` and `media` is a method here, so a
+change over there is followed in this file only. The page for development and the tests put
+another engine in its place (`studio/mock/engine.py`).
+"""
+
+from __future__ import annotations
+
+import contextlib
+import re
+import sys
+from pathlib import Path
+from typing import Any
+
+from ..reelsmaker import environment, jobs, media, render
+from ..reelsmaker.project import Project, ProjectError, Reel
+
+BUSY = jobs.BUSY
+STILLS_LIMIT = 25  # s; eight pictures take two or three, and somebody is waiting
+VIDEO = re.compile(r"(\d+)-[0-9a-f]+\.mp4")
+
+
+class Engine:
+    def __init__(self, services: Any):
+        self.services = services
+
+    def python(self) -> str:
+        """The interpreter that has the media libraries; `NoLibraries` while there is none."""
+        named = str(self.services.settings.get("python") or "")
+        return environment.python_for_media(Path(self.services.data_dir), named)
+
+    def status(self, project: Project) -> dict | None:
+        """The last long work: kind, state, step, percent, ready, error, code; None before it."""
+        return jobs.status(project)
+
+    def start(self, project: Project, kind: str, rev: int | None = None) -> None:
+        """`rev` is the version the person was looking at when they pressed the button."""
+        if kind == "setup":  # it is what brings the libraries, so it runs without them
+            home = str(self.services.data_dir)
+            jobs.start(project, kind, sys.executable, wait=0, home=home)
+        else:
+            jobs.start(project, kind, self.python(), wait=0, rev=rev)
+
+    def stop(self, project: Project) -> None:
+        jobs.stop(project)
+
+    def videos(self, project: Project, kind: str) -> dict[int, Path]:
+        """Finished files of one kind by the revision whose edit they show.
+
+        base: 540p without graphics, what the player shows. final: the file for the person."""
+        found = {}
+        for path in (project.folder / "out").glob(f"{project.id}-{kind}-*.mp4"):
+            name = VIDEO.fullmatch(path.name.removeprefix(f"{project.id}-{kind}-"))
+            if name is None:  # still being written
+                continue
+            rev = int(name[1])
+            # The name carries the edit too: after a recovery a number may mean another one.
+            with contextlib.suppress(ProjectError):  # there is no such revision any more
+                if path == self.video(project, kind, rev):
+                    found[rev] = path
+        return found
+
+    def video(self, project: Project, kind: str, rev: int) -> Path:
+        return jobs.result_path(project, kind, project.revision(rev))
+
+    def doubts(self, project: Project, source_id: str) -> set[str]:
+        """Words that the recogniser was not sure of."""
+        known = jobs.analysis(project, source_id) or {}
+        return {word for word, _ in known.get("unsure", [])}
+
+    def heard(self, project: Project, source_id: str) -> str:
+        """Of a video without words: "silence", "unclear" when somebody speaks and not a word was
+        made out, "" while nobody has listened to it."""
+        known = jobs.analysis(project, source_id)
+        if known is None or known.get("words"):
+            return ""
+        return "unclear" if known.get("speech") else "silence"
+
+    def stage(self, project: Project, reel: Reel) -> dict | None:
+        """What to draw over the video, for `createStage`; None when there is nothing."""
+        return render.stage_of(project, reel)
+
+    def font(self) -> bytes:
+        return render.FONT[1].read_bytes()
+
+    def suffixes(self) -> set[str]:
+        return media.VIDEOS | media.PHOTOS
+
+    # The files of the person are opened by native decoders. A damaged one may bring such a decoder
+    # down, so it happens in a process of its own and never in that of Hermes.
+
+    def take(self, project: Project, path: Path) -> dict:
+        return jobs.helper(self.python(), "take", project.folder, path, "person")
+
+    def stills(self, project: Project, wanted: list[tuple[Path, int, Path]]) -> None:
+        """Write small pictures: (source, its frame, the JPEG to write) for each."""
+        facts = [each for one in wanted for each in one]
+        jobs.helper(self.python(), "stills", project.folder, *facts, limit=STILLS_LIMIT)

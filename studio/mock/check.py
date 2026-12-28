@@ -1,0 +1,592 @@
+# ruff: noqa: E501  the scripts for the page are kept in one piece
+"""The Studio in a real browser, on the page of `server.py`.
+
+    python studio/mock/check.py ADDRESS light|dark|hand|trouble [--shots FOLDER]
+
+light, dark: every state, mode and tab at five sizes: nothing sticks out, no small text or
+buttons. The light run is in Russian, the dark one in English.
+hand: what a person does with the mouse, the keys and files, read back from the project.
+trouble: somebody else's edit, a lost connection, a closed screen, a busy agent.
+Playwright with Chrome is needed.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import sys
+import tempfile
+import time
+import urllib.request
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+LAYOUT = """()=>{const s=document.querySelector('.reel-studio .studio'),R=s.getBoundingClientRect(),out=[]
+const vis=e=>{const r=e.getBoundingClientRect();return r.width&&r.height&&getComputedStyle(e).visibility!=='hidden'}
+for(const e of s.querySelectorAll('.insp'))if(e.scrollWidth>e.clientWidth+1)out.push('insp overflow '+e.scrollWidth+'>'+e.clientWidth)
+if(document.documentElement.scrollWidth>innerWidth+1)out.push('page overflow')
+const body=s.querySelector('.st-body');if(body.scrollWidth>body.clientWidth+1)out.push('body overflow '+body.scrollWidth+'>'+body.clientWidth)
+const tabs=s.querySelector('.tabs');if(tabs&&tabs.scrollWidth>tabs.clientWidth+1)out.push('tabs overflow '+tabs.scrollWidth+'>'+tabs.clientWidth)
+for(const e of s.querySelectorAll('button,.mono,h3,.t,.why,p,label')){if(!vis(e)||e.closest('.scroll,.pl,.shot'))continue
+ const r=e.getBoundingClientRect();if(r.right>R.right+1||r.left<R.left-1)out.push('outside: '+(e.textContent||e.ariaLabel).slice(0,30))
+ if(e.scrollWidth>e.clientWidth+2&&getComputedStyle(e).display!=='inline'&&!e.closest('.st-title')&&!e.matches('.play,.sq,.big,.chip'))out.push('clipped: '+e.className+' '+e.textContent.slice(0,30)+' '+e.scrollWidth+'>'+e.clientWidth)}
+const w=document.createTreeWalker(s,4);while(w.nextNode()){const t=w.currentNode;if(!t.data.trim()||t.parentElement.closest('.pl,.offstage'))continue
+ const f=parseFloat(getComputedStyle(t.parentElement).fontSize);if(f<12)out.push('small '+f+' '+t.data.slice(0,20))}
+const min=document.querySelector('[data-touch]')?44:24;for(const b of s.querySelectorAll('button')){if(!vis(b)||b.closest('.scroll')||b.matches('.link,.chip,.gone'))continue
+ const r=b.getBoundingClientRect();if(r.height<min-.5||r.width<min-.5)out.push('target '+Math.round(r.width)+'x'+Math.round(r.height)+' '+(b.ariaLabel||b.textContent).slice(0,24))}
+if(/\\b(did|notes|refused|errors|steps|now|why|scenes|phases)\\.|undefined|NaN|\\[object/.test(s.innerText))out.push('raw text: '+s.innerText.match(/.{0,20}(\\b(did|notes|refused|errors|steps|now|why|scenes|phases)\\.|undefined|NaN|\\[object).{0,20}/)[0])
+return [...new Set(out)]}"""
+# the frame number that the picture carries as 12 blocks, read from the video itself
+SHOWN = """()=>{const v=document.querySelector('.pl[data-live] video');if(!v||getComputedStyle(v).visibility==='hidden')return null
+const c=document.createElement('canvas');c.width=270;c.height=480;const x=c.getContext('2d');x.drawImage(v,0,0,270,480);let n=0
+for(let i=0;i<12;i++)n=n*2+(x.getImageData(45+i*15+7,447,1,1).data[1]>128?1:0);return n}"""
+
+failed: list[str] = []
+
+
+def ok(name: str, good, info="") -> None:
+    print("OK  " if good else "FAIL", name, info if not good or info else "", flush=True)
+    if not good:
+        failed.append(name)
+
+
+class Bench:
+    def __init__(self, address: str, browser, shots: Path | None):
+        self.address, self.browser, self.shots, self.errors = address, browser, shots, []
+
+    def ask(self, path: str, body=None):
+        data = None if body is None else json.dumps(body).encode()
+        head = {"content-type": "application/json"}
+        with urllib.request.urlopen(
+            urllib.request.Request(self.address + path, data, head), timeout=60
+        ) as answer:
+            return json.load(answer)
+
+    def reel(self, base: bool = True) -> str:
+        return self.ask(f"/mock/demo?base={str(base).lower()}", {})["id"]
+
+    def look(self, reel: str) -> dict:
+        return self.ask(f"/api/plugins/hermes-reelsmaker/reel/{reel}")["reel"]
+
+    def page(self, reel: str = "", view="panel", size=(1304, 825), more="", touch=False):
+        context = self.browser.new_context(
+            viewport={"width": size[0], "height": size[1]}, has_touch=touch, is_mobile=touch
+        )
+        page = context.new_page()
+        page.set_default_timeout(5000)
+        page.on("pageerror", lambda error: self.errors.append(str(error)[:300]))
+        page.goto(f"{self.address}/?view={view}&reel={reel}{more}")
+        page.wait_for_selector(".reel-studio")
+        return page
+
+    def shot(self, page, name: str) -> None:
+        if self.shots:
+            page.screenshot(path=str(self.shots / f"{name}.png"))
+
+
+def poke(page) -> None:
+    """The event that Hermes brings after a change: the screen looks at once."""
+    page.evaluate("mock.events['plugin.hermes-reelsmaker.changed']?.({payload:{}})")
+
+
+def open_reel(bench: Bench, page, reel: str) -> None:
+    if page.evaluate("JSON.parse(localStorage['hermes.plugin.hermes-reelsmaker.reel'])") == reel:
+        return
+    page.click(".st-title")
+    page.wait_for_timeout(300)  # the list is read again when it opens
+    reels = bench.ask("/api/plugins/hermes-reelsmaker/reels")["reels"]
+    page.locator(".menu button").nth([row["id"] for row in reels].index(reel)).click()
+
+
+def layout(bench: Bench, theme: str) -> None:
+    whole, bare = bench.reel(), bench.reel(base=False)
+    empty = bench.ask("/api/plugins/hermes-reelsmaker/reels", {})["id"]
+    working = {"state": "run", "percent": 40, "step": "picture"}
+    states = {
+        "empty": (empty, {}),
+        "waiting": (bare, {}),
+        "setup": (bare, {**working, "kind": "setup", "step": "downloading the speech model"}),
+        "transcribe": (bare, {**working, "kind": "prepare", "step": "listening"}),
+        "work": (bare, {**working, "kind": "draft", "ready": ["c6", "c1"]}),
+        "draft": (whole, {}),
+        "render": (whole, {**working, "kind": "final"}),
+        "error": (whole, {"kind": "final", "state": "failed", "code": "error", "error": "x " * 90}),
+        "stale": (whole, {}),
+        "final": (whole, {}),
+    }
+    sizes = (
+        ("panel", 1304, 825),
+        ("panel", 1366, 700),
+        ("page", 1440, 900),
+        ("page", 800, 900),
+        ("phone", 390, 664),
+    )
+    seen = bad = 0
+    tongue = {"light": "ru", "dark": "en"}[theme]
+    pages = [
+        (
+            f"{view}{w}x{h}",
+            bench.page(whole, view, (w, h), f"&theme={theme}&lang={tongue}", touch=view == "phone"),
+        )
+        for view, w, h in sizes
+    ]
+    for phase, (reel, facts) in states.items():
+        if phase == "stale":
+            bench.ask(f"/mock/agent/{whole}", [{"op": "move", "clip": "c6", "after": "end"}])
+        if phase == "final":
+            bench.ask(f"/mock/base/{whole}/final", {})
+        bench.ask(f"/mock/state/{reel}", facts)
+        for name, page in pages:
+            open_reel(bench, page, reel)
+            poke(page)
+            page.wait_for_selector(f".reel-studio[data-phase={phase}]")
+            tabs = [("auto", "edit"), ("manual", "edit")]
+            if phase in ("draft", "transcribe"):
+                tabs += [("auto", tab) for tab in ("text", "brief", "files")]
+            if phase == "empty":
+                tabs = [("auto", "edit"), ("auto", "files")]
+            for mode, tab in tabs:
+                page.click(f"[data-mode={mode}]")
+                page.click(f"[data-tab={tab}]")
+                picks = [None]
+                if phase == "draft" and mode == "manual":
+                    picks += ["c1", "c6", "c2", "g1", "g2", "i1", "music"]
+                for pick in picks:
+                    if pick:
+                        page.evaluate("id=>document.querySelector(`[data-id=${id}]`).click()", pick)
+                    page.wait_for_timeout(60)
+                    found = page.evaluate(LAYOUT)
+                    seen += 1
+                    if found:
+                        bad += 1
+                        print(f"     {name} {phase}/{mode}/{tab}/{pick}:", found[:5])
+                    bench.shot(page, f"{theme}-{name}-{phase}-{mode}-{tab}-{pick or ''}")
+    for _, page in pages:
+        page.context.close()
+    ok(f"{seen} screens stand well", not bad, f"{bad} with remarks")
+
+
+def drag(page, selector: str, dx: float, at: float = 0.5, hold=None) -> str:
+    page.locator(selector).first.scroll_into_view_if_needed()
+    box = page.locator(selector).first.bounding_box()
+    x, y = box["x"] + box["width"] * at, box["y"] + box["height"] / 2
+    page.mouse.move(x, y)
+    page.mouse.down()
+    page.mouse.move(x + dx / 2, y, steps=4)
+    page.mouse.move(x + dx, y, steps=4)
+    said = page.locator("[data-hint]").inner_text()
+    if hold:
+        hold()
+    page.mouse.up()
+    page.wait_for_timeout(350)
+    return said
+
+
+def hand(bench: Bench) -> None:
+    reel = bench.reel()
+    raw = lambda name: bench.ask(f"/mock/file/{reel}/{name}")  # noqa: E731
+    order = lambda: [clip["id"] for clip in raw("clips")]  # noqa: E731
+    page = bench.page(reel, "page", (1440, 900))
+    page.wait_for_selector(".pl[data-live] video")
+    page.click("[data-mode=manual]")
+    before, rev = order(), raw("rev")
+    said = drag(page, ".lane[data-l=clips] .blk[data-id=c3]", -700)
+    ok(
+        "a clip is moved by the mouse",
+        order() != before and raw("rev") == rev + 1,
+        f"{order()} | {said}",
+    )
+    ok("the hint names the place", "встанет" in said, said)
+    ok(
+        "the state says that the video is older",
+        page.get_attribute(".reel-studio", "data-phase") == "stale",
+    )
+    bench.shot(page, "hand-moved")
+    page.click("[data-act=undo]")
+    page.wait_for_timeout(300)
+    ok("one button undoes it, the version goes on", order() == before and raw("rev") == rev + 2)
+
+    page.click(".blk[data-id=c1]")
+    drag(page, ".blk[data-id=c1] .grip[data-e='1']", -20)
+    trim = next(clip["trim"] for clip in raw("clips") if clip["id"] == "c1")
+    ok("an edge is trimmed by the mouse", trim[0] == 0 and trim[1] < 0, str(trim))
+    page.click(".insp [data-e='1'][aria-label='Закончить позже']")
+    page.wait_for_timeout(300)
+    again = next(clip["trim"] for clip in raw("clips") if clip["id"] == "c1")
+    ok("and moved back by a button", again[1] == trim[1] + 6, str(again))
+
+    was = raw("inserts")[0]["at"]
+    said = drag(page, ".lane[data-l=inserts] .blk", 160)
+    ok("an insert goes to another word", raw("inserts")[0]["at"] != was and "слово" in said, said)
+    was = raw("scenes")[0]["at"]
+    drag(page, ".lane[data-l=scenes] .blk[data-id=g1]", 200)
+    ok("a title goes to another word", raw("scenes")[0]["at"] != was, str(raw("scenes")[0]["at"]))
+
+    page.locator(".blk[data-id=music]").click(position={"x": 20, "y": 10})
+    page.locator(".insp input[type=range]").focus()
+    for _ in range(3):
+        page.keyboard.press("ArrowLeft")
+    rev = raw("rev")
+    page.wait_for_timeout(1100)
+    now = raw("music")["level"]
+    ok("the music is quieter, by one edit", now == -25 and raw("rev") == rev + 1, str(now))
+
+    page.click(".snip[data-id=c2]")
+    page.click("[data-act=restore]")
+    page.wait_for_timeout(300)
+    ok("a cut piece returns", all(piece["id"] != "c2" for piece in raw("dropped")))
+    count = len(order())
+    page.click(".lane[data-l=clips] .blk[data-id=c6]")
+    page.click("[data-act=cut]")
+    page.wait_for_timeout(300)
+    ok("a clip is cut out", len(order()) == count - 1)
+
+    was, first = order(), order()[0]
+    page.locator(f".blk[data-id={first}]").focus()
+    page.keyboard.press("ArrowRight")
+    page.wait_for_timeout(400)
+    focus = page.evaluate("document.activeElement.dataset.id")
+    ok(
+        "the keys move a clip and stay on it",
+        order() != was and focus == first,
+        f"{order()} {focus}",
+    )
+    authors = {row["by"] for row in bench.look(reel)["history"][:6]}
+    ok("the versions are signed by the person", authors == {"person"}, str(authors))
+    ok("nothing sticks out after the edits", not page.evaluate(LAYOUT), str(page.evaluate(LAYOUT)))
+
+    # the old video in the new order: the frame seen is the frame of the source the project names
+    good, tried = 0, 0
+    now = bench.look(reel)
+    for part in (0.1, 0.35, 0.6, 0.85, 0.2):
+        ruler = page.locator(".ruler").bounding_box()
+        page.mouse.click(ruler["x"] + ruler["width"] * part, ruler["y"] + 6)
+        page.wait_for_timeout(350)
+        shown = page.evaluate(SHOWN)
+        length = now["length"]
+        frame = round(part * (length - 1))
+        piece = next((p for p in now["clips"] if p["at"] <= frame < p["at"] + p["n"]), None)
+        if piece is None:
+            continue
+        source = piece["first"] + frame - piece["at"]
+        had = any(
+            old["src"] == piece["src"] and old["first"] + 3 <= source < old["first"] + old["n"] - 3
+            for old in now["video"]["pieces"]
+        )
+        gap = page.locator(".pl[data-live] img").count() == 1
+        tried += 1
+        good += abs(shown - source) <= 2 if had and shown is not None else not had and gap
+    ok(
+        "before the update the player shows the frames of the new order",
+        tried == 5 and good == tried,
+        f"{good} of {tried}",
+    )
+
+    page.click(".trans .play")
+    start = page.locator(".trans .mono b").inner_text()
+    page.wait_for_timeout(1500)
+    ok("it plays", page.locator(".trans .mono b").inner_text() != start)
+    page.click(".trans .play")
+
+    page.click("[data-tab=text]")
+    page.click(".note .btn")
+    ok("the next doubtful word is shown", page.locator(".w[data-sel][data-doubt]").count() == 1)
+    page.click(".pop .btn")
+    page.wait_for_timeout(1200)
+    at = page.evaluate("[...document.querySelectorAll('video')].map(v=>[v.paused,v.currentTime])")
+    ok("the word can be listened to", at and not at[0][0] and at[0][1] > 0.5, str(at))
+    page.click(".trans .play")
+    ok("the captions stand well", not page.evaluate(LAYOUT), str(page.evaluate(LAYOUT)))
+
+    page.click("[data-mode=manual]")
+    page.click("[data-act=update]")
+    page.wait_for_selector(".reel-studio[data-phase=render]")
+    page.wait_for_selector(".reel-studio[data-phase=draft]", timeout=20000)
+    ok("the draft is updated", bench.look(reel)["video"]["current"])
+    page.click("[data-act=final]")
+    page.wait_for_selector(".reel-studio[data-phase=final]", timeout=20000)
+    with page.expect_download() as given:
+        page.click("[data-act=download]")
+    size = bench.look(reel)["final"]["size"]
+    got = Path(given.value.path()).stat().st_size
+    ok("the reel is downloaded whole", got == size, f"{given.value.suggested_filename} {got}")
+
+    page.click("[data-tab=files]")
+    bench.ask("/mock/lacks", {"text": "about 450 MB from pypi.org"})
+    content = hashlib.sha256(b"x").digest() * 80_000
+    with tempfile.TemporaryDirectory() as folder:
+        file = Path(folder) / "второй дубль.mp4"
+        file.write_bytes(content)
+        page.set_input_files("input[type=file]", str(file))
+        page.wait_for_selector("[data-upload=libraries]")
+        said = page.locator("[data-upload=libraries]").inner_text()
+        page.click("[data-upload=libraries] [data-act=install]")
+        page.wait_for_selector(".reel-studio[data-phase=setup]")
+        page.wait_for_selector("[data-upload=done]", timeout=20000)
+    ok("without the libraries it is said what is missing, then all goes by itself", "2 ГБ" in said)
+    source = bench.look(reel)["sources"][-1]
+    ok(
+        "a file is uploaded and numbered",
+        source["number"] == 4 and source["size"] == len(content),
+        str(source),
+    )
+    bench.shot(page, "hand-files")
+    page.context.close()
+
+    captions = bench.reel()
+    page = bench.page(captions, "panel")
+    page.wait_for_selector(".pl[data-live] video")
+    fix = [{"op": "caption", "clip": "c1", "words": ["w1"], "text": "Чай"}]
+    bench.ask(f"/mock/agent/{captions}", fix)
+    poke(page)
+    page.wait_for_timeout(500)
+    seen = page.evaluate("[...document.querySelectorAll('.top2 .pl')].map(e=>e.innerText)")
+    ok("a caption before and after", "Кофе" in seen[0] and "Чай" in seen[1], str(seen))
+    page.context.close()
+
+    page = bench.page(bench.reel(), "panel")
+    page.wait_for_selector(".shot img")
+    page.click("[data-mode=manual]")
+    page.locator(".ruler").click(position={"x": 2, "y": 6})
+    page.click("[data-mode=auto]")
+    page.wait_for_timeout(200)
+    titles = page.evaluate("[...document.querySelectorAll('.top2 .pl')].map(e=>e.innerText)")
+    old, new = "Почему ваш кофе", "Почему кофе"
+    ok("before and after show one moment", old in titles[0] and new in titles[1], str(titles))
+    page.locator(".shot").nth(1).click()
+    page.wait_for_timeout(200)
+    mark = page.input_value("#composer")
+    page.locator("#composer").press_sequentially("короче")
+    page.locator(".shot").nth(2).click()
+    page.wait_for_timeout(200)
+    second = page.input_value("#composer")
+    ok("a press on a frame puts its mark into the chat", mark[:2] == "0:", mark)
+    ok(
+        "the next mark replaces the first, the words stay",
+        second.endswith("короче") and mark not in second,
+        second,
+    )
+    page.evaluate(
+        "([reel])=>mock.card({file:{path:'x',kind:'video',resolveUrl:async()=>''+'/none.mp4'},result:JSON.stringify({project:reel,work:{kind:'final',rev:3}}),fallback:'plain'})",
+        [bench.reel(base=False)],
+    )
+    page.click(".rcard .btn")
+    page.wait_for_selector(".reel-studio[data-phase=waiting]")
+    ok("the card in the chat opens its own reel", True)
+    page.context.close()
+
+
+def trouble(bench: Bench) -> None:
+    reel = bench.reel()
+    raw = lambda name: bench.ask(f"/mock/file/{reel}/{name}")  # noqa: E731
+    page = bench.page(reel, "page", (1440, 900))
+    page.wait_for_selector(".pl[data-live] video")
+    page.click("[data-mode=manual]")
+    posts = lambda: page.evaluate("mock.asked.filter(each=>each.includes('/edit')).length")  # noqa: E731
+
+    agent = [{"op": "trim", "clip": "c3", "trim": [0, -60]}]
+    drag(
+        page,
+        ".lane[data-l=clips] .blk[data-id=c3]",
+        -700,
+        hold=lambda: bench.ask(f"/mock/agent/{reel}", agent),
+    )
+    page.wait_for_timeout(400)
+    clips = raw("clips")
+    said = page.locator(".say").inner_text()
+    ok(
+        "a drag over somebody else's edit changes nothing",
+        [c["id"] for c in clips][-1] == "c3" and clips[-1]["trim"] == [0, -60],
+    )
+    ok("the person is told, with the new version", str(raw("rev")) in said, said)
+    ok("the edit is not repeated by itself", posts() == 1, str(posts()))
+    width = page.evaluate(
+        "[document.querySelector('.blk[data-id=c3]').getBoundingClientRect().width,document.querySelector('.lanes').getBoundingClientRect().width]"
+    )
+    now = bench.look(reel)
+    n = next(clip["n"] for clip in now["clips"] if clip["clip"] == "c3")
+    ok(
+        "the screen shows the edit of the other",
+        abs(width[0] / width[1] - n / now["length"]) < 0.01,
+        str(width),
+    )
+    drag(page, ".lane[data-l=clips] .blk[data-id=c3]", -700)
+    ok("made again by hand it goes through", raw("clips")[-1]["id"] != "c3")
+
+    # a refused level of the music does not come back by itself when the slider is left
+    page.locator(".blk[data-id=music]").click(position={"x": 20, "y": 10})
+    page.locator(".insp input[type=range]").focus()
+    page.keyboard.press("ArrowLeft")
+    bench.ask(f"/mock/agent/{reel}", [{"op": "trim", "clip": "c3", "trim": [0, -50]}])
+    page.wait_for_timeout(1000)
+    page.locator(".ruler").focus()
+    page.keyboard.press("ArrowRight")
+    page.wait_for_timeout(500)
+    ok("a refused level is not sent again", raw("music")["level"] == -22, str(raw("music")))
+    ok("the keys wind the reel", page.locator(".trans .mono b").inner_text() != "0:00")
+
+    # a slow look that was asked before an edit does not bring the old version back
+    page.evaluate("mock.slow=1500")
+    poke(page)
+    page.wait_for_timeout(100)
+    page.evaluate("mock.slow=0")
+    rev = raw("rev")
+    drag(page, ".lane[data-l=clips] .blk[data-id=c3]", 700)
+    page.wait_for_timeout(1700)
+    ok(
+        "a slow answer does not bring the old version back",
+        f"проект {rev + 1}" in page.locator(".st-status").inner_text(),
+        f"{rev} {raw('rev')} {page.locator('.st-status').inner_text()} {[c['id'] for c in raw('clips')]}",
+    )
+
+    # an edit of one reel answered when another is open already
+    other = bench.reel(base=False)
+    page.evaluate("void (mock.late=path=>path.endsWith('/edit')&&800)")
+    page.click("[data-act=undo]")
+    open_reel(bench, page, other)
+    page.wait_for_timeout(1300)
+    now = page.get_attribute(".reel-studio", "data-phase")
+    ok("the answer about one reel is not shown in another", now == "waiting", now)
+    page.evaluate("mock.late=null")
+    open_reel(bench, page, reel)
+    page.wait_for_selector(".pl[data-live] video")
+
+    page.evaluate("void (mock.lose=path=>path.endsWith('/edit'))")
+    rev = raw("rev")
+    drag(page, ".lane[data-l=clips] .blk[data-id=c1]", 500)
+    page.wait_for_timeout(400)
+    ok(
+        "a lost answer is said and not sent twice",
+        raw("rev") == rev + 1 and "прерв" in page.locator(".say").inner_text(),
+    )
+    ok(
+        "after it the screen shows what is true",
+        f"проект {rev + 1}" in page.locator(".st-status").inner_text(),
+    )
+    page.evaluate("mock.lose=null")
+
+    page.evaluate("mock.broken=true")
+    poke(page)
+    page.wait_for_function(
+        "document.querySelector('.st-status').innerText.includes('Нет связи')", timeout=9000
+    )
+    rev = raw("rev")
+    drag(page, ".lane[data-l=clips] .blk[data-id=c1]", -500)
+    ok(
+        "without a connection nothing is edited",
+        raw("rev") == rev and page.locator("[data-act=undo]").is_disabled(),
+    )
+    ok("the last picture stays", page.locator(".pl[data-live] video").count() == 1)
+    bench.shot(page, "trouble-offline")
+    page.evaluate("mock.broken=false")
+    page.click(".note .btn")
+    page.wait_for_function("!document.querySelector('.st-status').innerText.includes('Нет связи')")
+    ok("it connects again", True)
+
+    drag(
+        page,
+        ".lane[data-l=clips] .blk[data-id=c1]",
+        -500,
+        hold=lambda: page.evaluate("mock.busy.set(true)"),
+    )
+    ok("a block in the hand is not dropped into the agent's work", raw("rev") == rev)
+    drag(page, ".lane[data-l=clips] .blk[data-id=c1]", -500)
+    ok("while the agent answers the tracks are closed", raw("rev") == rev)
+    page.evaluate("mock.busy.set(false)")
+
+    bare = bench.reel(base=False)
+    facts = {
+        "kind": "draft",
+        "state": "run",
+        "percent": 45,
+        "step": "picture",
+        "ready": ["c6", "c1"],
+    }
+    bench.ask(f"/mock/state/{bare}", facts)
+    page.evaluate(
+        "id=>localStorage.setItem('hermes.plugin.hermes-reelsmaker.reel',JSON.stringify(id))", bare
+    )
+    page.evaluate("localStorage.setItem('hermes.plugin.hermes-reelsmaker.mode','\"auto\"')")
+    page.evaluate("mock.close()")
+    picture = "()=>[document.querySelector('.now')?.innerText,document.querySelectorAll('.shot').length,document.querySelectorAll('.ghost').length,document.querySelectorAll('.steps [data-s=ok]').length]"
+    seen = []
+    for _ in range(2):
+        page.goto(f"{bench.address}/?view=page")
+        page.wait_for_selector(".reel-studio[data-phase=work] .shot")
+        page.wait_for_timeout(300)
+        seen.append(page.evaluate(picture))
+        bench.shot(page, "trouble-work")
+    ok(
+        "after a restart the work looks the same",
+        seen[0] == seen[1] and seen[0][1] == 2 and seen[0][2] > 0,
+        str(seen),
+    )
+    page.click(".st-foot .btn")
+    page.wait_for_selector(".reel-studio[data-phase=waiting]")
+    ok("the work is stopped", True)
+
+    page.locator(".st-title").focus()
+    page.keyboard.press("Enter")
+    page.wait_for_timeout(300)
+    page.keyboard.press("ArrowDown")
+    chosen = page.evaluate("document.activeElement.getAttribute('role')")
+    raw_words = page.evaluate(LAYOUT)
+    page.keyboard.press("Escape")
+    back = page.evaluate("document.activeElement.className")
+    ok("the list of reels works by the keys", (chosen, back) == ("menuitem", "st-title"), back)
+    ok("the list speaks in words", not raw_words, str(raw_words))
+
+    # the very first visit: no reel, no libraries, and the setup fails once
+    bench.ask("/mock/lacks", {"text": "about 450 MB from pypi.org"})
+    page.goto(f"{bench.address}/?view=page&none=1")
+    page.wait_for_selector(".empty h2")
+    file = {"name": "первое.mp4", "mimeType": "video/mp4", "buffer": b"film" * 5000}
+    page.set_input_files("input[type=file]", files=[file])
+    page.wait_for_selector("[data-upload=libraries] [data-act=install]")
+    fresh = page.evaluate("JSON.parse(localStorage['hermes.plugin.hermes-reelsmaker.reel'])")
+    broken = {"kind": "setup", "state": "failed", "error": "no network", "code": "error"}
+    bench.ask(f"/mock/state/{fresh}", broken)
+    poke(page)
+    page.wait_for_selector(".reel-studio[data-phase=error]")
+    page.click("[data-tab=edit]")
+    said = page.locator(".note").inner_text()
+    page.click(".note [data-act=install]")
+    page.wait_for_selector(".reel-studio[data-phase=setup]")
+    page.click("[data-tab=files]")
+    page.wait_for_selector("[data-upload=done]", timeout=20000)
+    ok("the first file waits for the setup, also after it has failed", "2 ГБ" in said, said)
+
+    nobody = bench.ask("/api/plugins/hermes-reelsmaker/reels", {})["id"]
+    page.goto(f"{bench.address}/?view=page&reel={nobody}")
+    page.wait_for_selector(".empty h2")
+    ok("an empty reel asks for files", page.locator(".empty .btn").is_visible())
+    page.evaluate("mock.lang.set('en')")
+    ok("another language at once", "Send videos" in page.locator(".empty h2").inner_text())
+    page.context.close()
+
+
+def main() -> None:
+    sys.stdout.reconfigure(encoding="utf-8")
+    options = argparse.ArgumentParser()
+    options.add_argument("address")
+    options.add_argument("what", choices=("light", "dark", "hand", "trouble"))
+    options.add_argument("--shots", type=Path)
+    given = options.parse_args()
+    began = time.time()
+    with sync_playwright() as run:
+        browser = run.chromium.launch(channel="chrome", args=["--disable-gpu"])
+        bench = Bench(given.address, browser, given.shots)
+        if given.what in ("light", "dark"):
+            layout(bench, given.what)
+        else:
+            {"hand": hand, "trouble": trouble}[given.what](bench)
+        ok("no errors on the page", not bench.errors, str(bench.errors[:3]))
+        browser.close()
+    print(f"{round(time.time() - began)} s")
+    raise SystemExit(bool(failed))
+
+
+if __name__ == "__main__":
+    main()

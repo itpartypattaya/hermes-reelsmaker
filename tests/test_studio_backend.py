@@ -1,0 +1,687 @@
+"""The backend of the Studio as the screen uses it: over HTTP, with the real core underneath."""
+
+from __future__ import annotations
+
+import base64
+import hashlib
+import importlib.util
+import json
+import sys
+import threading
+import time
+import types
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+import pytest
+
+from reelsmaker.jobs import result_path
+
+pytest.importorskip("fastapi", reason="the backend of the panel needs FastAPI, Hermes brings it")
+pytest.importorskip("httpx", reason="the test client of FastAPI needs httpx")
+
+from fastapi import FastAPI  # noqa: E402
+from fastapi.testclient import TestClient  # noqa: E402
+
+ROOT = Path(__file__).resolve().parent.parent
+
+
+def load(name: str, path: Path):
+    spec = importlib.util.spec_from_file_location(name, path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+class Screen:
+    def __init__(self, data: Path):
+        self.backend = load("plugin_api_under_test", ROOT / "dashboard" / "plugin_api.py")
+        engine = load("engine_under_test", ROOT / "studio" / "mock" / "engine.py")
+        self.engine = engine.make(self.backend.view, tempo=0)
+        self.events: list = []
+        events = types.SimpleNamespace(emit=lambda name, facts: self.events.append((name, facts)))
+        own = types.SimpleNamespace(data_dir=data, events=events)
+        app = FastAPI()
+        panel = self.backend.Panel(self.engine)
+        load("hermes_of_the_page", ROOT / "studio" / "mock" / "hermes.py").mount(app, panel, own)
+        self.client = TestClient(app)
+
+    def get(self, path: str, **query):
+        answer = self.client.get(path, params=query)
+        assert answer.status_code == 200, answer.text
+        return answer.json()
+
+    def post(self, path: str, body: dict | None = None):
+        answer = self.client.post(path, json=body or {})
+        assert answer.status_code == 200, answer.text
+        return answer.json()
+
+
+@pytest.fixture
+def root(tmp_path):
+    """The folder of projects of conftest, where the plugin keeps it."""
+    return tmp_path / "Мои ролики" / "projects"
+
+
+@pytest.fixture
+def screen(tmp_path):
+    return Screen(tmp_path / "Мои ролики")
+
+
+@pytest.fixture
+def cut(talk):
+    """Words 6-9 of the talk are cut out: c1, then c3 behind the cut piece c2."""
+    talk.edit({"op": "cut", "clip": "c1", "from": "w6", "to": "w9", "why": "retake"})
+    return talk
+
+
+def look(screen: Screen, bench) -> dict:
+    return screen.get(f"/reel/{bench.project.id}")["reel"]
+
+
+def by_hand(screen: Screen, bench, *edits: dict, rev: int | None = None) -> dict:
+    body = {"base_rev": bench.reel.rev if rev is None else rev, "edits": list(edits)}
+    return screen.post(f"/reel/{bench.project.id}/edit", body)
+
+
+def video(bench, kind: str, rev: int, content: bytes = b"film") -> None:
+    path = result_path(bench.project, kind, bench.project.revision(rev))
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(content)
+
+
+# --- what the screen shows --------------------------------------------------------------------
+
+
+def test_a_cut_place_is_offered_back_where_it_stood(screen, cut):
+    reel = look(screen, cut)
+    piece = reel["cuts"][0]
+    assert piece["id"] == "c2"
+    assert piece["text"] == "выборе велосипеда Первая ошибка"
+    assert piece["at"] == reel["clips"][1]["at"] == reel["clips"][0]["n"]
+
+
+def test_words_have_their_time_in_the_reel_not_in_the_source(screen, cut):
+    after = look(screen, cut)["clips"][1]
+    first = after["words"][0]
+    assert first["text"] == "цена"
+    assert first["start"] == after["at"], "the word right behind the cut starts with its clip"
+
+
+def test_a_word_heard_too_early_is_shown_where_it_sounds_as_in_the_file(screen, empty):
+    # The recogniser heard the second word at 0.4 s, the sound of it begins with frame 24.
+    spoken = [("Раз", 0.0, 0.3, 0, 9), ("два", 0.4, 1.2, 24, 36)]
+    source = {"op": "add_source", "file": "sources/s1.mp4", "sha256": "a" * 64, "kind": "video"}
+    empty.edit({**source, "frames": 60, "transcript": empty.project.write_transcript(spoken)})
+    empty.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w2", "after": "end"})
+    reel = look(screen, empty)
+    second = reel["clips"][0]["words"][1]
+    assert second["start"] == 24
+    assert reel["stage"]["captions"]["words"][1]["start"] == 24 / 30
+
+
+def test_a_caption_fix_of_two_words_is_one_word_on_the_screen(screen, talk):
+    talk.edit({"op": "caption", "clip": "c1", "words": ["w2", "w3"], "text": "Сегодня 3"})
+    words = look(screen, talk)["clips"][0]["words"]
+    assert [word["text"] for word in words[:3]] == ["Привет", "Сегодня 3", "ошибки"]
+    assert (words[1]["id"], words[1]["to"]) == ("w2", "w3")
+
+
+def test_doubtful_words_are_marked_until_the_person_has_fixed_them(screen, talk):
+    folder = talk.project.folder / "analysis"
+    folder.mkdir(exist_ok=True)
+    (folder / "s1.json").write_text(
+        json.dumps({"sha256": "a" * 64, "unsure": [["w2", 0.3], ["w7", 0.5]]}), encoding="utf-8"
+    )
+    talk.edit({"op": "caption", "clip": "c1", "words": ["w2"], "text": "Сегодня"})
+    words = look(screen, talk)["clips"][0]["words"]
+    assert [word["id"] for word in words if word.get("doubt")] == ["w7"]
+
+
+def test_states_of_a_reel_from_the_first_cut_to_the_final(screen, talk):
+    phase = lambda: look(screen, talk)["phase"]  # noqa: E731
+    assert phase() == "waiting", "clips are chosen, there is no video yet"
+    video(talk, "base", talk.reel.rev)
+    assert phase() == "draft"
+    talk.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w2"})
+    assert phase() == "stale", "the edit is newer than the video"
+    talk.undo()
+    assert phase() == "draft", "after an undo the old video shows the edit again"
+    video(talk, "final", talk.project.entry(talk.reel.rev)["same_as"])
+    assert phase() == "final"
+    talk.edit({"op": "add_brief", "text": "Спасибо"})
+    assert phase() == "final", "a new message does not make the video old"
+
+
+def test_a_project_recovered_from_an_older_revision_opens(screen, talk):
+    video(talk, "base", talk.reel.rev)
+    talk.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w2"})
+    video(talk, "base", talk.reel.rev)
+    screen.engine.write(talk.project, kind="draft", state="done", rev=talk.reel.rev)
+    (talk.project.folder / "history" / f"{talk.reel.rev:06d}.json").write_bytes(b"{")
+    (talk.project.folder / "reel.json").write_bytes(b"{")
+    lost = json.loads((talk.project.folder / "jobs" / "state.json").read_text("utf-8"))["rev"]
+    talk.project.recover()
+    assert lost > talk.reel.rev
+    # The last work and the last video are of a revision that is no more.
+    assert look(screen, talk)["phase"] == "draft"
+
+
+def test_the_numbers_of_versions_agree_after_an_undo(screen, talk):
+    video(talk, "base", talk.reel.rev)
+    talk.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w2"})
+    talk.undo()
+    reel = look(screen, talk)
+    assert reel["video"]["rev"] == reel["rev"]
+
+
+@pytest.mark.parametrize(
+    ("kind", "before", "phase"),
+    [
+        ("setup", True, "setup"),
+        ("prepare", False, "transcribe"),
+        ("draft", False, "work"),
+        ("draft", True, "render"),
+        ("final", True, "render"),
+    ],
+)
+def test_work_in_progress_shows_its_own_state(screen, talk, kind, before, phase):
+    if before:
+        video(talk, "base", talk.reel.rev)
+    state = {"kind": kind, "state": "run", "percent": 40, "step": "picture", "ready": ["c1"]}
+    screen.engine.write(talk.project, **state)
+    reel = look(screen, talk)
+    assert reel["phase"] == phase
+    assert (reel["work"]["percent"], reel["work"]["ready"]) == (40, ["c1"])
+
+
+def test_the_first_draft_is_not_called_an_update_in_its_last_second(screen, talk):
+    rev = talk.reel.rev
+    screen.engine.write(talk.project, kind="draft", rev=rev, state="run", percent=97)
+    video(talk, "base", rev)
+    assert look(screen, talk)["phase"] == "work"
+    talk.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w2"})
+    screen.engine.write(talk.project, kind="draft", rev=talk.reel.rev, state="run", percent=5)
+    assert look(screen, talk)["phase"] == "render"
+
+
+def test_a_work_that_was_cut_off_is_an_error_with_its_reason(screen, talk):
+    state = {"kind": "final", "state": "failed", "error": "No room", "code": "error"}
+    screen.engine.write(talk.project, **state)
+    reel = look(screen, talk)
+    assert (reel["phase"], reel["work"]["error"]) == ("error", "No room")
+
+
+def test_a_setup_that_failed_before_the_first_file_is_not_called_an_empty_reel(screen, empty):
+    failed = {"kind": "setup", "state": "failed", "error": "no network", "code": "error"}
+    screen.engine.write(empty.project, **failed)
+    assert look(screen, empty)["phase"] == "error"
+    screen.engine.write(empty.project, kind="setup", state="stopped")
+    assert look(screen, empty)["phase"] == "empty"
+
+
+def test_before_and_after_point_at_the_first_frame_that_differs(screen, talk):
+    talk.edit({"op": "cut", "clip": "c1", "from": "w6", "to": "w9"})
+    last = look(screen, talk)["last"]
+    assert last["changes"][0]["op"] == "cut"
+    assert last["changes"][0]["said"] == "выборе велосипеда Первая ошибка"
+    assert 57 <= last["frame"] <= 57 + 10, "word 6 starts at frame 60, the clip ends at 57"
+
+
+def test_paperwork_of_the_agent_does_not_hide_the_last_edit(screen, talk):
+    talk.edit({"op": "cut", "clip": "c1", "from": "w6", "to": "w9"})
+    rev = talk.reel.rev
+    talk.edit({"op": "add_brief", "text": "Ещё одно"})
+    assert look(screen, talk)["last"]["rev"] == rev
+
+
+def test_what_the_agent_missed_shows_only_when_it_has_made_its_list(screen, talk):
+    talk.edit({"op": "add_brief", "text": "В начале фото. И как в прошлый раз."})
+    assert look(screen, talk)["brief"]["gaps"] == []
+    talk.edit({"op": "add_task", "quote": "В начале фото.", "check": "code"})
+    assert look(screen, talk)["brief"]["gaps"] == ["И как в прошлый раз."]
+
+
+def test_nothing_new_is_answered_shortly(screen, talk):
+    first = screen.get(f"/reel/{talk.project.id}")
+    path = f"/reel/{talk.project.id}"
+    assert screen.get(path, have=first["stamp"]) == {"same": True}
+    talk.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w2"})
+    assert screen.get(path, have=first["stamp"])["reel"]["rev"] == talk.reel.rev
+
+
+def test_silence_and_speech_that_was_not_made_out_are_two_things(screen, stock):
+    """s2 is a video without words. The person has to hear about it only in the second case."""
+    file = stock.project.folder / "analysis" / "s2.json"
+    file.parent.mkdir(exist_ok=True)
+
+    def heard(note: dict | None):
+        if note is not None:
+            facts = {"sha256": "b" * 64, "words": 0, **note}
+            file.write_text(json.dumps(facts), encoding="utf-8")
+        return look(screen, stock)["sources"][1].get("heard")
+
+    assert heard(None) is None, "nobody has listened yet"
+    assert heard({"speech": []}) == "silence"
+    assert heard({"speech": [[0.5, 2.0]], "unheard": [[0.5, 2.0]]}) == "unclear"
+    assert heard({"speech": [], "sha256": "f" * 64}) is None, "a note about another film"
+
+
+def test_doubts_that_come_after_the_words_reach_the_open_screen(screen, talk):
+    path = f"/reel/{talk.project.id}"
+    stamp = screen.get(path)["stamp"]
+    folder = talk.project.folder / "analysis"
+    folder.mkdir(exist_ok=True)
+    (folder / "s1.json").write_text(
+        json.dumps({"sha256": "a" * 64, "unsure": [["w2", 0.3]]}), encoding="utf-8"
+    )
+    answer = screen.get(path, have=stamp)
+    assert answer["reel"]["clips"][0]["words"][1]["doubt"] is True
+
+
+def test_a_damaged_project_does_not_hide_the_others(screen, talk, root):
+    broken = screen.post("/reels")["id"]
+    (root / broken / "reel.json").write_bytes(b'{"schema": 1, "id"')
+    rows = {row["id"]: row["phase"] for row in screen.get("/reels")["reels"]}
+    assert rows == {broken: "broken", talk.project.id: "waiting"}
+    assert screen.get(f"/reel/{broken}")["refused"]["code"] == "broken"
+
+
+# --- edits by hand ----------------------------------------------------------------------------
+
+
+def test_every_edit_by_hand_is_signed_by_the_person_and_undone_by_one_button(screen, cut):
+    cut.edit(
+        {"op": "add_insert", "src": "s2", "in": 0, "out": 30, "at": {**W(1, 2)}},
+        {"op": "add_scene", "type": "hook", "at": {**W(1, 2)}, "props": {"text": "Раз"}},
+        {"op": "set", "music": {"file": "sources/m.mp3", "level": -22}},
+    )
+    hand = [
+        {"op": "move", "clip": "c3", "after": "start"},
+        {"op": "trim", "clip": "c1", "trim": [0, -5]},
+        {"op": "cut", "clip": "c3"},
+        {"op": "restore", "piece": "c2"},
+        {"op": "change_scene", "scene": "g1", "at": W(3, 4)},
+        {"op": "change_insert", "insert": "i1", "at": W(3, 4)},
+        {"op": "set", "music": {"level": -30}},
+    ]
+    for each in hand:
+        before = cut.content()
+        answer = by_hand(screen, cut, each)
+        assert "refused" not in answer, (each, answer)
+        assert cut.content() != before, each
+        assert cut.project.entry(cut.reel.rev)["by"] == "person"
+        assert answer["reel"]["rev"] == cut.reel.rev
+        by_hand(screen, cut, {"op": "undo"})
+        assert cut.content() == before, each
+
+
+def W(first: int, last: int) -> dict:
+    return {"clip": "c1", "from": f"w{first}", "to": f"w{last}"}
+
+
+def test_an_edit_made_for_an_old_revision_changes_nothing(screen, talk):
+    seen = talk.reel.rev
+    talk.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w2"})
+    now = talk.content()
+    refused = by_hand(screen, talk, {"op": "cut", "clip": "c1"}, rev=seen)["refused"]
+    assert (refused["code"], refused["rev"]) == ("conflict", talk.reel.rev)
+    assert talk.content() == now
+
+
+def test_nothing_is_edited_while_work_is_going_on(screen, talk):
+    screen.engine.write(talk.project, kind="draft", state="run", percent=10)
+    before = talk.reel.rev
+    refused = by_hand(screen, talk, {"op": "cut", "clip": "c1", "extra": 1})["refused"]
+    assert refused["code"] == "refused"
+    refused = by_hand(screen, talk, {"op": "cut", "clip": "c1"})["refused"]
+    assert (refused["code"], talk.reel.rev) == ("working", before)
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"op": "add_source", "file": "sources/x.mp4", "sha256": "d" * 64, "kind": "photo"},
+        {"op": "set", "music": {"file": "../../secret.mp3", "level": -20}},
+        {"op": "set", "lang": "en"},
+        {"op": "set", "music": {"level": 40}},
+        {"op": "set", "music": {"level": False}},
+        {"op": "change_scene", "scene": "g1", "props": {"text": "x"}},
+        {"op": "undo", "to": 1},
+        {"op": ["cut"]},
+        {},
+    ],
+)
+def test_the_studio_makes_only_the_edits_of_a_hand(screen, talk, edit):
+    talk.edit({"op": "set", "music": {"file": "sources/m.mp3", "level": -22}})
+    before = talk.reel.rev
+    assert by_hand(screen, talk, edit)["refused"]["code"] == "refused"
+    assert talk.reel.rev == before
+
+
+def test_a_photo_cannot_be_stretched_until_hermes_runs_out_of_memory(screen, stock):
+    stock.edit({"op": "add_clip", "src": "s3", "out": 45, "after": "end"})
+    edit = {"op": "trim", "clip": "c1", "trim": [0, 900_000_000]}
+    assert by_hand(screen, stock, edit)["refused"]["code"] == "refused"
+    assert by_hand(screen, stock, {**edit, "trim": [0, 900]})["reel"]["length"] == 945
+
+
+def test_an_edit_and_a_render_do_not_begin_at_the_same_moment(screen, talk):
+    """One window presses "Make the final" while the edit of another is on its way in."""
+    status, slowed = screen.engine.status, threading.Event()
+
+    def slow(project):
+        now = status(project)
+        if not slowed.is_set():
+            slowed.set()
+            time.sleep(0.4)  # the edit has seen that nothing is going on and is about to be made
+        return now
+
+    screen.engine.status = slow
+    rev = talk.reel.rev
+    with ThreadPoolExecutor(2) as windows:
+        cut = {"op": "trim", "clip": "c1", "trim": [5, 0]}
+        edited = windows.submit(by_hand, screen, talk, cut)
+        slowed.wait(5)
+        made = screen.post(f"/reel/{talk.project.id}/make", {"what": "final", "rev": rev})
+        assert "refused" not in edited.result()
+    assert made["refused"]["code"] == "conflict", "the final would show an edit nobody has seen"
+
+
+def test_other_windows_hear_of_an_edit_without_its_text(screen, talk):
+    by_hand(screen, talk, {"op": "cut", "clip": "c1", "why": "x"})
+    assert screen.events == []
+    by_hand(screen, talk, {"op": "trim", "clip": "c1", "trim": [5, 0]})
+    facts = {"project": talk.project.id, "rev": talk.reel.rev}
+    assert screen.events == [("changed", facts)]
+
+
+def test_a_final_is_made_only_of_the_version_on_the_screen(screen, talk):
+    seen = talk.reel.rev
+    talk.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w2"})
+    path = f"/reel/{talk.project.id}/make"
+    assert screen.post(path, {"what": "final", "rev": seen})["refused"]["code"] == "conflict"
+    start, asked = screen.engine.start, []
+    screen.engine.start = lambda *args: (asked.append(args[1:]), start(*args))
+    answer = screen.post(path, {"what": "final", "rev": talk.reel.rev})
+    assert answer["reel"]["phase"] == "render"
+    assert asked == [("final", talk.reel.rev)], "the agent may edit before the renderer has begun"
+    stopped = screen.post(f"/reel/{talk.project.id}/stop")
+    assert stopped["reel"]["phase"] == "waiting"
+
+
+# --- files ------------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("reel", ["..", "r-..%2f..", "r-0000", "%2e%2e%2fprojects", "r-7f3a%00"])
+def test_a_reel_is_named_by_its_number_only(screen, talk, reel):
+    answer = screen.client.get(f"/reel/{reel}")
+    refused = answer.status_code == 404 or answer.json()["refused"]["code"] == "not_found"
+    assert refused, answer.text
+
+
+def test_a_video_comes_whole_in_pieces_and_only_by_its_number(screen, talk):
+    content = bytes(range(256)) * 5000
+    video(talk, "base", 3, content)
+    path, got = f"/reel/{talk.project.id}/video/base/3", b""
+    while piece := base64.b64decode(screen.get(path, at=len(got))["data"]):
+        got += piece
+    assert got == content
+    assert screen.get(path.replace("/3", "/4"))["refused"]["code"] == "gone"
+    assert screen.client.get(path.replace("base", "draft")).status_code == 422
+
+
+def test_pictures_are_made_together_once_and_kept(screen, stock):
+    asked = []
+
+    def stills(project, wanted):
+        asked.append([(path.name, frame) for path, frame, _ in wanted])
+        for path, frame, out in wanted:
+            out.write_bytes(f"{path.name} {frame}".encode())
+
+    screen.engine.stills = stills
+    path = f"/reel/{stock.project.id}/stills"
+    first = screen.get(path, want="s1:30,s3:12,s1:9999")["pictures"]
+    assert base64.b64decode(first["s1:30"]) == b"s1.mp4 30"
+    assert base64.b64decode(first["s1:9999"]) == b"s1.mp4 299", "the last frame there is"
+    assert base64.b64decode(first["s3:12"]) == b"s3.jpg 0", "a photo has one picture"
+    assert screen.get(path, want="s1:30,s3:0")["pictures"].keys() == {"s1:30", "s3:0"}
+    assert len(asked) == 1, "what was made once is not made again"
+    for bad in ("s9:1", "s1", "s1:-1", "../s1:1", ""):
+        assert screen.get(path, want=bad)["refused"]["code"] == "not_found"
+
+
+def test_a_damaged_file_does_not_take_the_other_pictures_with_it(screen, stock):
+    def stills(project, wanted):
+        for path, frame, out in wanted:
+            if path.name == "s3.jpg":
+                raise screen.backend.ProjectError("The media process broke")
+            out.write_bytes(str(frame).encode())
+
+    screen.engine.stills = stills
+    path, calls = f"/reel/{stock.project.id}/stills", []
+    answer = screen.get(path, want="s1:1,s3:0,s2:2,s1:3")
+    assert answer["pictures"].keys() == {"s1:1", "s2:2", "s1:3"}
+    screen.engine.stills = lambda project, wanted: calls.append(wanted)
+    assert screen.get(path, want="s3:0,s1:1")["pictures"].keys() == {"s1:1"}
+    assert calls == [], "nobody waits for the damaged file again"
+
+
+def test_pictures_that_are_ready_do_not_wait_for_those_that_are_not(screen, stock):
+    path = f"/reel/{stock.project.id}/stills"
+    screen.engine.stills = lambda project, wanted: [out.write_bytes(b"x") for *_, out in wanted]
+    screen.get(path, want="s1:1")
+    begun, over = threading.Event(), threading.Event()
+    screen.engine.stills = lambda project, wanted: (begun.set(), over.wait(10))
+    with ThreadPoolExecutor(1) as window:
+        slow = window.submit(screen.get, path, want="s2:5")
+        begun.wait(5)
+        assert screen.get(path, want="s1:1")["pictures"].keys() == {"s1:1"}
+        assert not slow.done()
+        over.set()
+
+
+def test_the_numbers_of_a_recovered_project_do_not_bring_the_old_edit_back(screen, talk):
+    path = f"/reel/{talk.project.id}"
+    talk.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w2"})
+    stamp, lost = screen.get(path)["stamp"], talk.reel.rev
+    (talk.project.folder / "history" / f"{lost:06d}.json").write_bytes(b"{")
+    (talk.project.folder / "reel.json").write_bytes(b"{")
+    talk.project.recover()
+    talk.edit({"op": "cut", "clip": "c1", "from": "w9", "to": "w20"})
+    assert talk.reel.rev == lost
+    words = screen.get(path, have=stamp)["reel"]["clips"][0]["words"]
+    assert [word["text"] for word in words][:2] == ["Привет", "сегодня"]
+
+
+def test_one_place_that_cannot_be_drawn_leaves_the_rest_of_the_film(screen, stock):
+    calls = []
+
+    def stills(project, wanted):
+        calls.append(len(wanted))
+        for _, frame, out in wanted:
+            if frame != 299:  # the film is cut short near its end
+                out.write_bytes(b"x")
+
+    screen.engine.stills = stills
+    path = f"/reel/{stock.project.id}/stills"
+    for _ in range(2):
+        assert screen.get(path, want="s1:1,s1:299,s1:5")["pictures"].keys() == {"s1:1", "s1:5"}
+    assert calls == [3]
+
+
+def mark_of(content: bytes) -> str:
+    pieces = [content[at : at + (1 << 20)] for at in range(0, len(content), 1 << 20)]
+    return hashlib.sha256(b"".join(hashlib.sha256(p).digest() for p in pieces)).hexdigest()
+
+
+def send(screen, bench, content: bytes, name: str = "видео с моря.mp4", upto: int | None = None):
+    """Do what the screen does with a file; `upto`: the page is closed after so many bytes."""
+    mark = mark_of(content)
+    path = f"/reel/{bench.project.id}/upload"
+    begun = screen.post(path, {"name": name, "size": len(content), "mark": mark})
+    if "refused" in begun:
+        return begun
+    have, started = begun["have"], begun["have"]
+    while have < (len(content) if upto is None else upto):
+        data = base64.b64encode(content[have : have + 100_000]).decode()
+        have = screen.post(f"{path}/{begun['upload']}", {"at": have, "data": data})["have"]
+    if upto is not None:
+        return {"started": started}
+    return {"started": started, **screen.post(f"{path}/{begun['upload']}/end")}
+
+
+def test_an_upload_goes_on_after_the_page_was_closed(screen, stock):
+    content = b"".join(i.to_bytes(4, "big") for i in range(90_000))
+    send(screen, stock, content, upto=200_000)
+    done = send(screen, stock, content)
+    assert done["started"] == 200_000, "nothing is sent twice"
+    source = stock.reel.sources[done["source"]]
+    assert (stock.project.folder / source["file"]).read_bytes() == content
+    left = [path.suffix for path in (stock.project.folder / "inbox").iterdir()]
+    assert left == [".json"], "of the copy only a small record is left"
+
+
+def test_a_piece_sent_twice_is_written_once(screen, stock):
+    content = b"0123456789" * 1000
+    mark = mark_of(content)
+    path = f"/reel/{stock.project.id}/upload"
+    body = {"name": "a.mp4", "size": len(content), "mark": mark}
+    number = screen.post(path, body)["upload"]
+    piece = {"at": 0, "data": base64.b64encode(content[:4000]).decode()}
+    assert screen.post(f"{path}/{number}", piece)["have"] == 4000
+    assert screen.post(f"{path}/{number}", piece)["have"] == 4000
+    assert (stock.project.folder / "inbox" / number).read_bytes() == content[:4000]
+
+
+def test_a_file_that_came_damaged_is_refused_and_can_be_sent_again(screen, stock):
+    content = b"0123456789" * 30_000
+    mark = mark_of(content)
+    path = f"/reel/{stock.project.id}/upload"
+    body = {"name": "a.mp4", "size": len(content), "mark": mark}
+    number = screen.post(path, body)["upload"]
+    spoiled = content[:150_000] + b"X" + content[150_001:]  # far from both ends
+    screen.post(f"{path}/{number}", {"at": 0, "data": base64.b64encode(spoiled).decode()})
+    before = len(stock.reel.data["sources"])
+    assert screen.post(f"{path}/{number}/end")["refused"]["code"] == "bad_file"
+    assert len(stock.reel.data["sources"]) == before
+    assert send(screen, stock, content)["started"] == 0
+
+
+def test_a_finished_upload_whose_answer_was_lost_is_not_sent_again(screen, stock):
+    content = b"0123456789" * 30_000
+    first = send(screen, stock, content)
+    again = send(screen, stock, content)
+    assert (again["started"], again["source"]) == (len(content), first["source"])
+    assert again["new"] is False
+    assert len(stock.reel.data["sources"]) == 4
+
+
+def test_two_windows_that_finish_one_file_take_it_once(screen, stock):
+    content = b"0123456789" * 30_000
+    take, calls = screen.engine.take, []
+
+    def slow(project, path):
+        calls.append(path)
+        time.sleep(0.3)
+        return take(project, path)
+
+    screen.engine.take = slow
+    send(screen, stock, content, upto=len(content))
+    number = next((stock.project.folder / "inbox").glob("*.json")).stem
+    path = f"/reel/{stock.project.id}/upload/{number}/end"
+    with ThreadPoolExecutor(3) as windows:
+        answers = list(windows.map(lambda _: screen.post(path), range(3)))
+    assert {answer.get("source") for answer in answers} == {"s4"}, answers
+    assert len(calls) == 1
+
+
+def test_while_a_large_file_is_taken_in_others_hear_of_it_and_do_not_hang(screen, stock):
+    """Hermes gives an answer 60 seconds; the copy of a large file may take longer."""
+    screen.backend.PATIENCE = 0.2
+    content = b"0123456789" * 30_000
+    take, begun, over = screen.engine.take, threading.Event(), threading.Event()
+
+    def slow(project, path):
+        begun.set()
+        over.wait(10)
+        return take(project, path)
+
+    screen.engine.take = slow
+    send(screen, stock, content, upto=len(content))
+    number = next((stock.project.folder / "inbox").glob("*.json")).stem
+    path = f"/reel/{stock.project.id}/upload"
+    with ThreadPoolExecutor(1) as window:
+        first = window.submit(screen.post, f"{path}/{number}/end")
+        begun.wait(5)
+        body = {"name": "видео с моря.mp4", "size": len(content), "mark": mark_of(content)}
+        assert screen.post(path, body)["refused"]["code"] == "taking"
+        over.set()
+        assert first.result()["source"] == "s4"
+    assert screen.post(f"{path}/{number}/end")["source"] == "s4"
+
+
+def test_a_file_that_came_whole_is_kept_while_the_project_is_busy(screen, stock):
+    content, take = b"0123456789" * 30_000, screen.engine.take
+
+    def busy(project, path):
+        error = screen.backend.ProjectError("being changed by someone else")
+        error.code = "busy"
+        raise error
+
+    screen.engine.take = busy
+    assert send(screen, stock, content)["refused"]["code"] == "taking"
+    screen.engine.lacks = "removed meanwhile"
+    number = next((stock.project.folder / "inbox").glob("*.json")).stem
+    path = f"/reel/{stock.project.id}/upload/{number}/end"
+    assert screen.post(path)["refused"]["code"] == "no_libraries"
+    screen.engine.take, screen.engine.lacks = take, ""
+    assert screen.post(path)["new"] is True, "not a byte was sent again"
+
+
+def test_only_videos_and_photos_are_taken(screen, stock):
+    assert send(screen, stock, b"MZ", "setup.exe")["refused"]["code"] == "bad_file"
+    inbox = stock.project.folder / "inbox"
+    assert not inbox.exists() or not list(inbox.iterdir())
+
+
+def test_a_file_is_not_sent_in_vain_while_the_media_libraries_are_not_there(screen, stock):
+    screen.engine.lacks = "about 450 MB from pypi.org"
+    refused = send(screen, stock, b"0123456789" * 1000)["refused"]
+    assert refused["code"] == "no_libraries"
+    assert not list((stock.project.folder / "inbox").glob("*"))
+    path = f"/reel/{stock.project.id}/make"
+    assert "refused" in screen.post(path, {"what": "draft", "rev": stock.reel.rev})
+    begun = screen.post(path, {"what": "setup", "rev": stock.reel.rev})
+    assert begun["reel"]["phase"] == "setup", "it is neither a render nor a transcription"
+    screen.engine.lacks = ""
+    assert send(screen, stock, b"0123456789" * 1000)["new"] is True
+
+
+def test_the_panel_opens_in_hermes_which_gives_services_only_inside_a_request(screen, talk):
+    data = talk.project.folder.parent.parent
+    own = types.SimpleNamespace(data_dir=data, settings={}, events=None)
+    app, panel = FastAPI(), screen.backend.Panel()  # with the engine of the plugin itself
+    load("hermes_of_the_page", ROOT / "studio" / "mock" / "hermes.py").mount(app, panel, own)
+    answer = TestClient(app).get(f"/reel/{talk.project.id}").json()
+    assert answer["reel"]["phase"] == "waiting"
+    assert answer["reel"]["stage"]["captions"]["words"][0]["text"] == "Привет"
+    own.settings["python"] = "/opt/media/python"  # the settings are those of the plugin, too
+    body = {"name": "a.mp4", "size": 10, "mark": "0" * 64}
+    assert TestClient(app).post(f"/reel/{talk.project.id}/upload", json=body).json()["have"] == 0
+
+
+def test_the_plugin_finds_the_python_with_the_libraries_as_the_tools_do(screen, tmp_path):
+    services = types.SimpleNamespace(settings={"python": "/opt/media/python"}, data_dir=tmp_path)
+    engine = screen.backend.view.Engine(services)
+    assert engine.python() == "/opt/media/python"
+    started = []
+    real = sys.modules[type(engine).__module__]
+    real.jobs.start = lambda *args, **more: started.append((args[1:], more))
+    engine.start(None, "draft", 7)
+    engine.start(None, "setup")
+    home = str(tmp_path)
+    assert started == [
+        (("draft", "/opt/media/python"), {"wait": 0, "rev": 7}),
+        (("setup", sys.executable), {"wait": 0, "home": home}),
+    ]

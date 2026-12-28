@@ -2,7 +2,7 @@
 
 A plugin for [Hermes Agent](https://github.com/NousResearch/hermes-agent) that edits vertical short videos (Reels, Shorts, TikTok) in a conversation. The idea: send your clips, photos and a few words about what you want, get a finished reel back, and correct it in plain language.
 
-> **Status: early development, not installable yet.** The way from footage to a captioned video works inside Hermes, from the command line and from Telegram, and has been tried there on generated footage. Titles, brands and the Studio are not written. This page says which is which.
+> **Status: early development, not installable yet.** The way from footage to a captioned video works inside Hermes, from the command line and from Telegram, and has been tried there on generated footage. The Studio works on a page of its own and has not been opened in Hermes yet. Titles and brands are not written. This page says which is which.
 
 ## What it is going to be
 
@@ -11,7 +11,7 @@ It is made for people who film themselves on a phone and do not want to open a v
 - **You talk, it edits.** Several videos, photos and an instruction go in. The agent drops retakes and pauses, puts photos over your words, adds subtitles, a hook and a final card, and shows a draft. "Move the third one to the start" or "bring back the bit about the price" is all it takes to change it.
 - **Your instruction is a checklist.** It is kept word for word and split into tasks. With each draft you see what was done, what was not and why, and what you should check yourself.
 - **At your desk or from your phone.** The same conversation works in Hermes Desktop and in Telegram.
-- **You can see the edit.** A Studio panel next to the chat will show the timeline and replay changes without a new render.
+- **You can see the edit and move it by hand.** A Studio panel next to the chat shows the work as it goes, the frames and the tracks, and plays most changes without a new render.
 - **Your brand is remembered.** Colours, fonts, logo and rules are set once.
 - **Rendering happens on the machine Hermes runs on**, with the Chromium and ffmpeg that Hermes uses. The plugin itself uploads nothing. The transcript and the frames the agent looks at do go to whichever model you use.
 
@@ -24,7 +24,7 @@ Not planned: publishing to social networks, stock footage, generated video.
 | Rendering: captions, photos and video over speech, even loudness, draft and final | works on Windows and Linux; on macOS not tried yet |
 | Chat tools and the skill for Hermes | a live agent has made a draft, three corrections and a final; Hermes Desktop not tried yet |
 | Titles, final card, cover, framing by face, brand | not yet |
-| Studio in Hermes Desktop | being tried out |
+| Studio: progress, storyboard, tracks to edit by hand, uploads, download | works in Chrome with the real renderer; inside Hermes Desktop not tried yet |
 
 ## What works today: the core
 
@@ -78,6 +78,8 @@ All edits and their fields are listed in `OPS` at the end of [`reelsmaker/ops.py
 | `reelsmaker/jobs.py`, `wait.py` | long work in its own process |
 | `stage/` | the page that draws captions; `reelsmaker/stage/stage.js` is built from it |
 | `__init__.py`, `skills/` | the tools and the skill for Hermes |
+| `dashboard/` | the backend of the Studio: numbers of reels and files only |
+| `studio/`, `desktop/plugin.js` | the screen beside the chat; the second is built from the first and `stage/` by `python tools/build_studio.py` |
 
 The first three files use only the standard library, and only `__init__.py` knows about Hermes. After a change in `stage/` run `bun build stage/stage.ts --outfile reelsmaker/stage/stage.js --format iife --target browser`.
 

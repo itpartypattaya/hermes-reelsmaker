@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="ru" data-shell="portal">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><title>Reel Studio outside Hermes</title>
+<style>
+/* plain roles for a page without the theme of Hermes; --tokens gives the real ones */
+:root{--portal-font-display:system-ui;--portal-font-body:system-ui;--portal-font-mono:ui-monospace,monospace;--portal-radius-chip:2px;--portal-radius-control:3px;--portal-radius-card:4px;--portal-radius-surface:6px;--portal-radius-floating:8px;--portal-ease:ease;
+--portal-surface-stage:#f9f9f9;--portal-surface-floating:#fff;--portal-surface-card:#0001;--portal-surface-brand:#0000f2;--portal-surface-brand-hover:#00c;--portal-surface-brand-selected:#0000f21f;--portal-text-on-brand:#f2f2f2;--portal-text-brand:#0000f2;--portal-text-primary:#171719;--portal-text-secondary:#444;--portal-text-tertiary:#555;--portal-text-quaternary:#666;
+--portal-surface-selected:#0000001a;--portal-surface-row-hover:#00000012;--portal-surface-skeleton:#00000014;--portal-surface-control:#00000008;--portal-surface-control-hover:#0000000d;--portal-surface-control-pressed:#00000014;--portal-surface-field:#00000005;--portal-surface-danger:#a22a2014;--portal-stroke-danger:#a22a2080;--portal-text-danger:#a22a20;
+--portal-stroke-hairline:#0000001a;--portal-stroke-control:#00000042;--portal-stroke-field:#00000052;--portal-stroke-strong:#00000047;--portal-status-online:#0f6d4a;--portal-status-attention:#8a4b00}
+</style>
+<link rel="stylesheet" href="/tokens.css">
+<style>
+html,body{height:100%;margin:0}body{background:var(--portal-surface-canvas,#ededed);color:var(--portal-text-primary);font:500 14px/1.45 var(--portal-font-body)}
+#window{display:grid;height:100%;grid-template-columns:minmax(0,1fr) 352px}#window>*{min-width:0;min-height:0}
+#chat{display:flex;flex-direction:column;justify-content:flex-end;gap:12px;padding:16px}#chat textarea{font:inherit;height:90px}
+#studio{overflow:hidden;background:var(--portal-surface-stage)}
+[data-view=page] #window,[data-view=phone] #window{grid-template-columns:minmax(0,1fr)}[data-view=page] #chat,[data-view=phone] #chat{display:none}
+</style>
+<script type="importmap">{"imports":{"@hermes/plugin-sdk":"/sdk.js","react":"/react.js","react/jsx-runtime":"/jsx.js"}}</script>
+</head>
+<body><div id="window"><div id="chat"><div id="cards"></div><textarea id="composer" aria-label="Chat"></textarea></div><div id="studio"></div></div><script type="module" src="/page.js"></script></body>
+</html>

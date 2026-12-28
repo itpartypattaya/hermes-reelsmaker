@@ -1,0 +1,463 @@
+"""Backend of the Studio.
+
+It takes numbers of projects, files and revisions, never paths, and reads and writes only inside
+the data folder of the plugin. Edits go through `ops.edit` like those of the agent, signed
+"person" and made for the revision the person was looking at.
+
+A refusal that the person should hear about ("the agent has changed the reel meanwhile") is an
+ordinary answer with `refused`, so the screen can tell it from a lost connection.
+
+No `from __future__ import annotations` here: Hermes need not put this module into `sys.modules`,
+and then pydantic cannot look up annotations kept as text.
+"""
+
+import base64
+import contextlib
+import hashlib
+import importlib
+import json
+import re
+import shutil
+import sys
+import threading
+import types
+from collections.abc import Callable, Iterator
+from pathlib import Path
+from typing import Any, Literal
+
+from fastapi import APIRouter, HTTPException, Query
+from pydantic import BaseModel, Field
+
+
+def _own() -> Any:
+    """This plugin as a package of its own name, read anew each time Hermes loads this file.
+
+    Hermes loads it alone, by its path. Putting the folder on `sys.path` would offer our `tools`
+    and `tests` to all of Hermes, and after an update the old modules would stay in memory."""
+    name = "hermes_reelsmaker_panel"
+    for old in [each for each in sys.modules if each == name or each.startswith(f"{name}.")]:
+        del sys.modules[old]
+    package = types.ModuleType(name)
+    package.__path__ = [str(Path(__file__).resolve().parent.parent)]
+    sys.modules[name] = package
+    return importlib.import_module(f"{name}.dashboard.view")
+
+
+view = _own()
+ops, Project, ProjectError = view.ops, view.Project, view.ops.ProjectError
+_core = sys.modules[ops.__name__.replace(".ops", ".project")]
+Conflict, NotFound = _core.Conflict, _core.NotFound
+
+CHUNK = 1 << 20
+UPLOAD = re.compile(r"u-[0-9a-f]{16}")
+PATIENCE = 15  # s to wait for another request about the same file
+SPARE = 2 << 30  # bytes left free beside an upload: its copy in the project and a render
+STILLS = 600  # small pictures kept with a project, about 20 KB each
+# What a hand can do in the Studio, and with which fields. The rest belongs to the chat.
+BY_HAND = {
+    "move": {"clip", "after"},
+    "trim": {"clip", "trim"},
+    "cut": {"clip"},
+    "restore": {"piece"},
+    "join": {"clip"},
+    "change_scene": {"scene", "at"},
+    "change_insert": {"insert", "at"},
+    "set": {"music"},
+    "undo": set(),
+}
+LEVEL = (-60, 0)  # dB
+SHIFT = 10 * 60 * 30  # frames an edge moves at most: a photo has no end of its own to stop it
+
+
+class Edits(BaseModel):
+    base_rev: int
+    edits: list[dict] = Field(min_length=1, max_length=20)
+
+
+class Make(BaseModel):
+    what: Literal["draft", "final", "setup"]
+    rev: int
+
+
+class Begin(BaseModel):
+    name: str = Field(max_length=400)
+    size: int = Field(gt=0)
+    mark: str = Field(pattern="^[0-9a-f]{64}$")  # of the whole file, see `_mark`
+
+
+class Part(BaseModel):
+    at: int = Field(ge=0)
+    data: str = Field(max_length=2 * CHUNK)
+
+
+class Refused(ProjectError):
+    def __init__(self, code: str, text: str):
+        super().__init__(text)
+        self.code = code
+
+
+def _check_by_hand(edits: list[dict]) -> None:
+    for each in edits:
+        allowed = BY_HAND.get(str(each.get("op")))
+        if allowed is None or not set(each) <= allowed | {"op"}:
+            raise Refused("refused", "The Studio cannot make this edit, write it in the chat.")
+        if each["op"] == "trim":
+            trim = each.get("trim")
+            if isinstance(trim, list) and any(isinstance(v, int) and abs(v) > SHIFT for v in trim):
+                raise Refused("refused", "An edge cannot be moved that far.")
+        if each["op"] == "set":
+            music = each.get("music")
+            level = music.get("level") if isinstance(music, dict) else None
+            if type(level) not in (int, float) or set(music) != {"level"}:
+                raise Refused("refused", "In the Studio only the level of the music is set.")
+            if not LEVEL[0] <= level <= LEVEL[1]:
+                raise Refused("refused", f"The level goes from {LEVEL[0]} to {LEVEL[1]} dB.")
+
+
+def _mark(path: Path) -> str:
+    """What a file is known by: the hash of the hashes of its pieces. A browser cannot hash a file
+    of 500 MB in one go, `crypto.subtle` wants all of it in memory."""
+    pieces = hashlib.sha256()
+    with open(path, "rb") as file:
+        while piece := file.read(CHUNK):
+            pieces.update(hashlib.sha256(piece).digest())
+    return pieces.hexdigest()
+
+
+class Panel:
+    def __init__(self, engine: Any = None):
+        self.engine = engine
+        self.seen: dict = {}
+        self.drawing = threading.Lock()  # one process at a time looks into the sources
+        self.acting = threading.Lock()  # an edit and a render do not begin at the same moment
+        self.damaged: set[Path] = set()  # films that broke the decoder, pictures that failed
+        self.locks = threading.Lock()
+        self.files: dict[str, threading.Lock] = {}
+
+    @contextlib.contextmanager
+    def sending(self, project: Any, number: str) -> Iterator[None]:
+        """Two windows may send the same file at once: its pieces and its end go one by one.
+
+        Taking a large file in lasts longer than Hermes waits for an answer. Whoever asks meanwhile
+        hears that it is going on, and finds the result a little later."""
+        if not UPLOAD.fullmatch(number):
+            raise Refused("gone", "There is no such upload.")
+        with self.locks:
+            lock = self.files.setdefault(f"{project.folder}/{number}", threading.Lock())
+        if not lock.acquire(timeout=PATIENCE):
+            raise Refused("taking", "The file is being taken in.")
+        try:
+            yield
+        finally:
+            lock.release()
+
+    def build_router(self, services: Any) -> APIRouter:
+        router = APIRouter()
+
+        def engine() -> Any:
+            """Hermes gives its services only inside a request, for the profile that sent it."""
+            return self.engine or view.Engine(services.services)
+
+        def root() -> Path:
+            try:
+                return Path(services.services.data_dir) / "projects"
+            except RuntimeError as error:  # the plugin is off for this agent
+                raise HTTPException(409, str(error)) from error
+
+        def opened(reel: str) -> Any:
+            project = Project.open(root(), reel)
+            if not (project.folder / "reel.json").exists():
+                raise Refused("not_found", f"There is no project {reel}.")
+            return project
+
+        def answer(act: Callable[[], dict]) -> dict:
+            try:
+                return act()
+            except ProjectError as error:
+                refused = {"code": error.code, "text": str(error)}
+                if isinstance(error, Conflict):
+                    refused["rev"] = error.rev
+                return {"refused": refused}
+
+        def show(project: Any) -> dict:
+            return view.describe(project, engine(), self.seen)
+
+        def idle(project: Any) -> None:
+            work = engine().status(project)
+            if work and work["state"] in view.BUSY:
+                raise Refused("working", "Work on this reel is going on, wait for its end.")
+
+        @router.get("/reels")
+        def reels() -> dict:
+            """All the reels, the one touched last first."""
+            files = [path / "reel.json" for path in root().glob("r-*")]
+            found = [(path.stat().st_mtime, path.parent) for path in files if path.exists()]
+            rows = []
+            for changed, folder in sorted(found, reverse=True)[:30]:
+                row = {"id": folder.name, "changed": changed}
+                try:
+                    now = show(Project(folder))
+                    row |= {"title": now["title"], "phase": now["phase"], "rev": now["rev"]}
+                except ProjectError:
+                    row |= {"title": "", "phase": "broken"}
+                rows.append(row)
+            return {"reels": rows}
+
+        @router.post("/reels")
+        def create() -> dict:
+            return answer(lambda: {"id": Project.create(root(), by="person").id})
+
+        @router.get("/reel/{reel}")
+        def look(reel: str, have: str = "") -> dict:
+            def act() -> dict:
+                now = show(opened(reel))
+                names = ("rev", "work", "video", "final", "written")
+                facts = json.dumps([now[name] for name in names])
+                stamp = hashlib.sha256(facts.encode()).hexdigest()[:16]
+                return {"same": True} if have == stamp else {"stamp": stamp, "reel": now}
+
+            return answer(act)
+
+        @router.post("/reel/{reel}/edit")
+        def edit(reel: str, body: Edits) -> dict:
+            def act() -> dict:
+                _check_by_hand(body.edits)
+                project = opened(reel)
+                music = project.load().data.get("music")
+                for each in body.edits:
+                    if each["op"] == "set":
+                        if not music:
+                            raise Refused("refused", "There is no music in the reel.")
+                        each["music"]["file"] = music["file"]  # the screen knows no paths
+                with self.acting:
+                    idle(project)
+                    result = ops.edit(project, body.base_rev, "person", body.edits)
+                with contextlib.suppress(RuntimeError):  # it only saves other windows a second
+                    news = {"project": project.id, "rev": result["rev"]}
+                    services.services.events.emit("changed", news)
+                return {"rev": result["rev"], "notes": result["notes"], "reel": show(project)}
+
+            return answer(act)
+
+        @router.post("/reel/{reel}/make")
+        def make(reel: str, body: Make) -> dict:
+            def act() -> dict:
+                project = opened(reel)
+                with self.acting:
+                    rev = project.load().rev
+                    if rev != body.rev:
+                        raise Conflict("The reel has changed since it was shown.", body.rev, rev)
+                    engine().start(project, body.what, rev)
+                return {"reel": show(project)}
+
+            return answer(act)
+
+        @router.post("/reel/{reel}/stop")
+        def stop(reel: str) -> dict:
+            def act() -> dict:
+                project = opened(reel)
+                engine().stop(project)
+                return {"reel": show(project)}
+
+            return answer(act)
+
+        @router.get("/reel/{reel}/video/{kind}/{rev}")
+        def video(reel: str, kind: Literal["base", "final"], rev: int, at: int = 0) -> dict:
+            def act() -> dict:
+                project = opened(reel)
+                try:
+                    with open(engine().video(project, kind, rev), "rb") as file:
+                        file.seek(max(0, at))
+                        return {"data": base64.b64encode(file.read(CHUNK)).decode()}
+                except (FileNotFoundError, NotFound) as error:
+                    raise Refused("gone", "This video is no longer there.") from error
+
+            return answer(act)
+
+        def draw(project: Any, missing: list[tuple[Path, int, Path]]) -> None:
+            """All together; when that breaks, file by file, so a damaged one hides only itself."""
+            try:
+                engine().stills(project, missing)
+                self.damaged |= {out for _, _, out in missing if not out.exists()}
+            except ProjectError as error:
+                if error.code == "no_libraries":
+                    raise
+                missing = [each for each in missing if not each[2].exists()]
+                files = {each[0] for each in missing}
+                if len(files) == 1:  # its place stays empty on the screen, and nobody waits again
+                    self.damaged |= files
+                    return
+                for file in files:
+                    draw(project, [each for each in missing if each[0] == file])
+
+        @router.get("/reel/{reel}/stills")
+        def stills(reel: str, want: str = Query(max_length=400)) -> dict:
+            """Pictures of the sources, want=s1:30,s2:0. They are made together, by one process, and
+            kept: a source never changes."""
+
+            def act() -> dict:
+                project = opened(reel)
+                sources, folder = project.load().sources, project.folder / "stills"
+                folder.mkdir(exist_ok=True)
+                asked = {}
+                names = dict.fromkeys(want.split(","))
+                if len(names) > 24:
+                    raise Refused("refused", "Too many pictures at once.")
+                for name in names:
+                    source, _, frame = name.partition(":")
+                    if source not in sources or not re.fullmatch(r"\d{1,9}", frame):
+                        raise Refused("not_found", f"There is no picture {name}.")
+                    known = sources[source]
+                    # a photo is the same in every frame
+                    place = min(int(frame), known.get("frames", 1) - 1)
+                    path = folder / f"{known['sha256'][:16]}-{place}.jpg"
+                    asked[name] = (project.folder / known["file"], place, path)
+
+                def lacking() -> list[tuple[Path, int, Path]]:
+                    return [
+                        each
+                        for each in {each[2]: each for each in asked.values()}.values()
+                        if not each[2].exists() and self.damaged.isdisjoint(each)
+                    ]
+
+                if lacking():
+                    with self.drawing:
+                        if missing := lacking():  # another window may have asked for the same
+                            draw(project, missing)
+                        old = sorted(folder.glob("*.jpg"), key=lambda path: path.stat().st_mtime)
+                        for path in set(old[:-STILLS]) - {each[2] for each in asked.values()}:
+                            path.unlink(missing_ok=True)
+                pictures = {}
+                for name, (_, _, path) in asked.items():
+                    with contextlib.suppress(FileNotFoundError):
+                        pictures[name] = path.read_bytes()
+                coded = {name: base64.b64encode(data).decode() for name, data in pictures.items()}
+                return {"pictures": coded}
+
+            return answer(act)
+
+        @router.get("/font")
+        def font() -> dict:
+            return answer(lambda: {"data": base64.b64encode(engine().font()).decode()})
+
+        # A file goes straight to the machine of the agent in pieces. The same file offered again,
+        # after a lost connection or a closed page, goes on from where it stopped.
+
+        # Of a finished one only its small record stays: when the answer was lost on its way, the
+        # file is not sent all over again.
+
+        def upload(project: Any, number: str) -> tuple[Path, dict]:
+            path = project.folder / "inbox" / number
+            if not path.with_suffix(".json").exists():
+                raise Refused("gone", "This upload is not there, choose the file again.")
+            return path, json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+
+        def finished(project: Any, facts: dict) -> str:
+            """The source that this upload has become, unless a recovery has taken it back."""
+            source = facts.get("source", "")
+            return source if source in project.load().sources else ""
+
+        def note(path: Path, facts: dict) -> None:
+            draft = path.with_suffix(".part")
+            draft.write_text(json.dumps(facts), encoding="utf-8")
+            draft.replace(path.with_suffix(".json"))
+
+        def taken(project: Any, source: str, new: bool) -> dict:
+            return {"source": source, "new": new, "reel": show(project)}
+
+        @router.post("/reel/{reel}/upload")
+        def begin(reel: str, body: Begin) -> dict:
+            def act() -> dict:
+                project = opened(reel)
+                engine().python()  # said before the file is on its way, not after
+                suffix = Path(body.name).suffix.lower()
+                if suffix not in engine().suffixes():
+                    raise Refused("bad_file", f"{suffix or 'This file'} is not a video or a photo.")
+                inbox = project.folder / "inbox"
+                inbox.mkdir(exist_ok=True)
+                name = hashlib.sha256(f"{body.size}|{body.mark}|{suffix}".encode()).hexdigest()
+                path = inbox / f"u-{name[:16]}"
+                with self.sending(project, path.name):
+                    if path.with_suffix(".json").exists():
+                        _, facts = upload(project, path.name)
+                        if finished(project, facts):
+                            return {"upload": path.name, "have": body.size}
+                    have = path.stat().st_size if path.exists() else 0
+                    if 2 * body.size - have + SPARE > shutil.disk_usage(inbox).free:
+                        raise Refused("no_space", "There is not enough free space for this file.")
+                    note(path, {"size": body.size, "mark": body.mark, "suffix": suffix})
+                return {"upload": path.name, "have": have}
+
+            return answer(act)
+
+        @router.post("/reel/{reel}/upload/{number}")
+        def part(reel: str, number: str, body: Part) -> dict:
+            def act() -> dict:
+                project = opened(reel)
+                try:
+                    raw = base64.b64decode(body.data, validate=True)
+                except ValueError as error:
+                    raise Refused("bad_file", "A damaged piece of the file.") from error
+                with self.sending(project, number):
+                    path, facts = upload(project, number)
+                    if finished(project, facts):
+                        return {"have": facts["size"]}
+                    have = path.stat().st_size if path.exists() else 0
+                    if body.at != have:  # sent twice, or something before it was lost
+                        return {"have": have}
+                    if have + len(raw) > facts["size"]:
+                        raise Refused("bad_file", "The file is longer than it was said to be.")
+                    with open(path, "ab") as file:
+                        file.write(raw)
+                return {"have": have + len(raw)}
+
+            return answer(act)
+
+        @router.post("/reel/{reel}/upload/{number}/end")
+        def end(reel: str, number: str) -> dict:
+            def act() -> dict:
+                project = opened(reel)
+                with self.sending(project, number):
+                    path, facts = upload(project, number)
+                    if source := finished(project, facts):
+                        return taken(project, source, new=False)
+                    have = path.stat().st_size if path.exists() else 0
+                    if have < facts["size"]:
+                        return {"have": have}
+                    engine().python()  # before anything is moved: without it the file only waits
+                    named = path.with_name(path.name + facts["suffix"])
+                    try:
+                        if _mark(path) != facts["mark"]:
+                            raise Refused("bad_file", "The file came damaged, send it again.")
+                        path.replace(named)
+                        source = engine().take(project, named)
+                        note(path, {**facts, "source": source["id"]})
+                    except ProjectError as error:
+                        if error.code == "busy":  # somebody writes into the project right now
+                            named.replace(path)
+                            raise Refused("taking", str(error)) from error
+                        path.with_suffix(".json").unlink()
+                        path.unlink(missing_ok=True)
+                        raise
+                    finally:  # taken or refused, this copy is not needed
+                        named.unlink(missing_ok=True)
+                return taken(project, source["id"], source["new"])
+
+            return answer(act)
+
+        @router.post("/reel/{reel}/upload/{number}/forget")
+        def forget(reel: str, number: str) -> dict:
+            def act() -> dict:
+                project = opened(reel)
+                with self.sending(project, number):
+                    path, _ = upload(project, number)
+                    path.unlink(missing_ok=True)
+                    path.with_suffix(".json").unlink()
+                return {}
+
+            return answer(act)
+
+        return router
+
+
+dashboard_backend = Panel()
