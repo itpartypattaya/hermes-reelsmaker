@@ -73,7 +73,7 @@ class Edits(BaseModel):
 
 
 class Make(BaseModel):
-    what: Literal["draft", "final"]
+    what: Literal["draft", "final", "setup"]
     rev: int
 
 
@@ -124,7 +124,7 @@ def _mark(path: Path) -> str:
 
 class Panel:
     def __init__(self, engine: Any = None):
-        self.engine = engine or view.Engine()
+        self.engine = engine
         self.seen: dict = {}
         self.drawing = threading.Lock()  # one process at a time looks into the sources
         self.acting = threading.Lock()  # an edit and a render do not begin at the same moment
@@ -138,10 +138,7 @@ class Panel:
 
     def build_router(self, services: Any) -> APIRouter:
         router = APIRouter()
-        # Where the media libraries live, when not with Hermes; the same setting the tools read.
-        self.engine.python = lambda: (
-            services.services.settings.get("python") or sys.executable  # looked up at every start
-        )
+        self.engine = self.engine or view.Engine(services.services)
 
         def root() -> Path:
             try:
@@ -330,6 +327,7 @@ class Panel:
         def begin(reel: str, body: Begin) -> dict:
             def act() -> dict:
                 project = opened(reel)
+                self.engine.python()  # said before the file is on its way, not after
                 suffix = Path(body.name).suffix.lower()
                 if suffix not in self.engine.suffixes():
                     raise Refused("bad_file", f"{suffix or 'This file'} is not a video or a photo.")

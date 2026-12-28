@@ -106,6 +106,7 @@ def layout(bench: Bench, theme: str) -> None:
     states = {
         "empty": (empty, {}),
         "waiting": (bare, {}),
+        "setup": (bare, {**working, "kind": "setup", "step": "downloading the speech model"}),
         "transcribe": (bare, {**working, "kind": "prepare", "step": "listening"}),
         "work": (bare, {**working, "kind": "draft", "ready": ["c6", "c1"]}),
         "draft": (whole, {}),
@@ -312,12 +313,18 @@ def hand(bench: Bench) -> None:
     ok("the reel is downloaded whole", got == size, f"{given.value.suggested_filename} {got}")
 
     page.click("[data-tab=files]")
+    bench.ask("/mock/lacks", {"text": "about 450 MB from pypi.org"})
     content = hashlib.sha256(b"x").digest() * 80_000
     with tempfile.TemporaryDirectory() as folder:
         file = Path(folder) / "второй дубль.mp4"
         file.write_bytes(content)
         page.set_input_files("input[type=file]", str(file))
+        page.wait_for_selector("[data-upload=libraries]")
+        said = page.locator(".say").inner_text()
+        page.click(".say .link")
+        page.wait_for_selector(".reel-studio[data-phase=setup]")
         page.wait_for_selector("[data-upload=done]", timeout=20000)
+    ok("without the libraries it is said what is missing, then all goes by itself", "2 ГБ" in said)
     source = bench.look(reel)["sources"][-1]
     ok(
         "a file is uploaded and numbered",
@@ -327,8 +334,15 @@ def hand(bench: Bench) -> None:
     bench.shot(page, "hand-files")
     page.context.close()
 
-    page = bench.page(reel, "panel")
+    page = bench.page(bench.reel(), "panel")
     page.wait_for_selector(".shot img")
+    page.click("[data-mode=manual]")
+    page.locator(".ruler").click(position={"x": 2, "y": 6})
+    page.click("[data-mode=auto]")
+    page.wait_for_timeout(200)
+    titles = page.evaluate("[...document.querySelectorAll('.top2 .pl')].map(e=>e.innerText)")
+    old, new = "Почему ваш кофе", "Почему кофе"
+    ok("before and after show one moment", old in titles[0] and new in titles[1], str(titles))
     page.locator(".shot").nth(1).click()
     page.wait_for_timeout(200)
     mark = page.input_value("#composer")

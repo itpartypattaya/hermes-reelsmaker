@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './bits.jsx'
 import { clamp, FPS, pictureAt, plan, spanAt } from './model.js'
-import { createStage } from './stage.js'
+import { createStage } from '../stage/stage.ts'
 
 // The place in the reel. It changes 30 times a second, so it lives beside React: only what depends
 // on it asks to be told, and only a changed answer draws anything.

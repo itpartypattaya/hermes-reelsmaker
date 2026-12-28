@@ -8,50 +8,40 @@ another engine in its place (`studio/mock/engine.py`).
 from __future__ import annotations
 
 import contextlib
-import importlib
 import re
 import sys
 from pathlib import Path
 from typing import Any
 
+from ..reelsmaker import environment, jobs, media, render
 from ..reelsmaker.project import Project, ProjectError, Reel
 
-BUSY = ("start", "wait", "run")
-VIDEO = re.compile(r"(\d+)(?:-[0-9a-f]+)?\.mp4")
-ROOT = __package__.rpartition(".")[0]
-
-
-class NoEngine(ProjectError):
-    """This installation can show and edit a reel, but not make one."""
-
-    code = "no_engine"
-
-
-def _part(name: str) -> Any:
-    try:
-        return importlib.import_module(f"{ROOT}.reelsmaker.{name}")
-    except ImportError as error:
-        raise NoEngine(f"A part of the plugin is missing: {error}") from error
+BUSY = jobs.BUSY
+VIDEO = re.compile(r"(\d+)-[0-9a-f]+\.mp4")
 
 
 class Engine:
+    def __init__(self, services: Any):
+        self.services = services
+
     def python(self) -> str:
-        """The interpreter that has the media libraries; the panel puts the setting in its place."""
-        return sys.executable
+        """The interpreter that has the media libraries; `NoLibraries` while there is none."""
+        named = str(self.services.settings.get("python") or "")
+        return environment.python_for_media(Path(self.services.data_dir), named)
 
     def status(self, project: Project) -> dict | None:
-        """The last long work: kind, state, step, percent, ready, error, code. None: there was none.
-
-        A project that nothing was started in needs no engine to say so."""
-        if not (project.folder / "jobs" / "state.json").exists():
-            return None
-        return _part("jobs").status(project)
+        """The last long work: kind, state, step, percent, ready, error, code; None before it."""
+        return jobs.status(project)
 
     def start(self, project: Project, kind: str) -> None:
-        _part("jobs").start(project, kind, self.python(), wait=0)
+        if kind == "setup":  # it is what brings the libraries, so it runs without them
+            home = str(self.services.data_dir)
+            jobs.start(project, kind, sys.executable, wait=0, home=home)
+        else:
+            jobs.start(project, kind, self.python(), wait=0)
 
     def stop(self, project: Project) -> None:
-        _part("jobs").stop(project)
+        jobs.stop(project)
 
     def videos(self, project: Project, kind: str) -> dict[int, Path]:
         """Finished files of one kind by the revision whose edit they show.
@@ -65,42 +55,32 @@ class Engine:
             rev = int(name[1])
             # The name carries the edit too: after a recovery a number may mean another one.
             with contextlib.suppress(ProjectError):  # there is no such revision any more
-                if path == _part("jobs").result_path(project, kind, project.revision(rev)):
+                if path == jobs.result_path(project, kind, project.revision(rev)):
                     found[rev] = path
         return found
 
     def doubts(self, project: Project, source_id: str) -> set[str]:
         """Words that the recogniser was not sure of."""
-        if not (project.folder / "analysis" / f"{source_id}.json").exists():
-            return set()
-        known = _part("jobs").analysis(project, source_id) or {}
+        known = jobs.analysis(project, source_id) or {}
         return {word for word, _ in known.get("unsure", [])}
 
     def stage(self, project: Project, reel: Reel) -> dict | None:
         """What to draw over the video, for `createStage`; None when there is nothing."""
-        return _part("render").stage_of(project, reel)
+        return render.stage_of(project, reel)
 
     def font(self) -> bytes:
-        _, file = _part("render").FONT
-        return file.read_bytes()
+        return render.FONT[1].read_bytes()
 
     def suffixes(self) -> set[str]:
-        media = _part("media")
         return media.VIDEOS | media.PHOTOS
 
     # The files of the person are opened by native decoders. A damaged one may bring such a decoder
     # down, so it happens in a process of its own and never in that of Hermes.
 
     def take(self, project: Project, path: Path) -> dict:
-        for attempt in range(3):  # a file does not depend on what the agent changed meanwhile
-            try:
-                return _part("jobs").helper(self.python(), "take", project.folder, path, "person")
-            except ProjectError as error:
-                if error.code != "conflict" or attempt == 2:
-                    raise
-        raise AssertionError
+        return jobs.helper(self.python(), "take", project.folder, path, "person")
 
     def stills(self, project: Project, wanted: list[tuple[Path, int, Path]]) -> None:
         """Write small pictures: (source, its frame, the JPEG to write) for each."""
         facts = [each for one in wanted for each in one]
-        _part("jobs").helper(self.python(), "stills", project.folder, *facts, limit=120)
+        jobs.helper(self.python(), "stills", project.folder, *facts, limit=120)

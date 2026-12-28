@@ -10,7 +10,7 @@ from typing import Any
 from ..reelsmaker import ops
 from ..reelsmaker.project import Project, Reel, Word
 from ..reelsmaker.schema import parts_of
-from .engine import BUSY, Engine, NoEngine
+from .engine import BUSY, Engine
 
 TITLE = 40  # letters of a name made from the first words
 LONGEST = 20 * 60 * 30  # frames of a reel still compared picture by picture with its last version
@@ -47,8 +47,8 @@ def _phase(
 ) -> str:
     state = work["state"] if work else ""
     if state in BUSY:
-        if work["kind"] == "prepare":
-            return "transcribe"
+        if work["kind"] in ("setup", "prepare"):
+            return {"setup": "setup", "prepare": "transcribe"}[work["kind"]]
         return "render" if work["kind"] == "final" or again else "work"
     if not reel.data["sources"]:
         return "empty"
@@ -123,18 +123,11 @@ def _still_part(project: Project, reel: Reel, engine: Engine) -> dict:
         "music": _music(reel),
         "brief": _brief(reel, layout),
         "sources": _sources(project, reel),
-        "stage": _stage(project, reel, engine),
+        "stage": engine.stage(project, reel),
         "last": changed,
         "history": _history(project, reel.rev),
         "can_undo": _origin(project, reel.rev) > 1,
     }
-
-
-def _stage(project: Project, reel: Reel, engine: Engine) -> dict | None:
-    try:
-        return engine.stage(project, reel)
-    except NoEngine:
-        return None
 
 
 def title(reel: Reel) -> str:
@@ -191,7 +184,7 @@ def _words(reel: Reel, clip: dict, at: int, doubts: set[str]) -> list[dict]:
         run: list[Word] = words[i : i + (len(fix["words"]) if fix else 1)]
         i += len(run)
         row = {"id": run[0].id, "to": run[-1].id, "text": fix["text"] if fix else run[0].text}
-        row |= {"start": when(_shown(run[0])[0]), "end": when(_shown(run[-1])[1])}
+        row |= {"start": when(run[0].shown[0]), "end": when(run[-1].shown[1])}
         if fix:
             row["fixed"] = True
         elif run[0].id in doubts:
@@ -200,18 +193,13 @@ def _words(reel: Reel, clip: dict, at: int, doubts: set[str]) -> list[dict]:
     return out
 
 
-def _shown(word: Word) -> tuple[int, int]:
-    """When a word is on the screen, by the same rule as in the captions of the render."""
-    return getattr(word, "shown", (word.start, word.end))
-
-
 def _cuts(reel: Reel) -> list[dict]:
     """What can be put back, each at its place in the reel: cut pieces and shortened pauses."""
     out, at, before = [], 0, None
     for item in reel.order:
         first, last = reel.span(item)
         if item["id"] in reel.on_reel:
-            if before and "join" in ops.OPS and _pause_between(reel, before, item):
+            if before and _pause_between(reel, before, item):
                 n = first - reel.span(before)[1]
                 out.append({"id": f"{before['id']}+", "clip": before["id"], "at": at, "n": n})
             at += last - first
@@ -324,7 +312,7 @@ def _last_change(project: Project, reel: Reel, engine: Engine) -> dict | None:
             "pieces": _pieces(before),
             "inserts": _over(before, "inserts", before.layout()),
             "length": before.length,
-            "stage": _stage(project, before, engine),
+            "stage": engine.stage(project, before),
         }
     return out
 

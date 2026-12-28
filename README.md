@@ -78,6 +78,8 @@ All edits and their fields are listed in `OPS` at the end of [`reelsmaker/ops.py
 | `reelsmaker/jobs.py`, `wait.py` | long work in its own process |
 | `stage/` | the page that draws captions; `reelsmaker/stage/stage.js` is built from it |
 | `__init__.py`, `skills/` | the tools and the skill for Hermes |
+| `dashboard/` | the backend of the Studio: numbers of reels and files only |
+| `studio/`, `desktop/plugin.js` | the screen beside the chat; the second is built from the first and `stage/` by `python tools/build_studio.py` |
 
 The first three files use only the standard library, and only `__init__.py` knows about Hermes. After a change in `stage/` run `bun build stage/stage.ts --outfile reelsmaker/stage/stage.js --format iife --target browser`.
 

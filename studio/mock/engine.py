@@ -10,6 +10,7 @@ from __future__ import annotations
 import hashlib
 import json
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -25,9 +26,17 @@ BRAND = {
 
 
 def make(view, tempo: float = 0.4):
+    real = sys.modules[view.Engine.__module__]
+
     class FakeEngine(view.Engine):
         def __init__(self):
             self.stopped: set[str] = set()
+            self.lacks = ""  # what is missing on this machine, in the words of the real engine
+
+        def python(self):
+            if self.lacks:
+                raise real.environment.NoLibraries(self.lacks)
+            return sys.executable
 
         def status(self, project):
             path = project.folder / "jobs" / "state.json"
@@ -51,6 +60,8 @@ def make(view, tempo: float = 0.4):
                     time.sleep(0.01)
 
         def start(self, project, kind):
+            if kind != "setup":
+                self.python()
             state = self.status(project)
             if state and state["state"] in view.BUSY:
                 return
@@ -67,6 +78,13 @@ def make(view, tempo: float = 0.4):
                 self.write(project, kind=state["kind"], state="stopped")
 
         def work(self, project, kind):
+            if kind == "setup":
+                for percent in range(5, 100, 20):
+                    step = "installing the media libraries" if percent < 30 else "downloading"
+                    self.write(project, kind=kind, state="run", percent=percent, step=step)
+                    time.sleep(tempo)
+                self.lacks = ""
+                return self.write(project, kind=kind, state="done", percent=100)
             reel = project.load()
             clips = [clip["id"] for clip in reel.data["clips"]]
             for number in range(len(clips) + 1):
@@ -104,9 +122,8 @@ def make(view, tempo: float = 0.4):
             graph.append("".join(f"[v{i}]" for i in range(count)) + f"concat=n={count}:v=1[v]")
             seconds = reel.footage / FPS
             tone = f"sine=frequency=330:duration={seconds}"
-            edit = view._origin(project, reel.rev)
             name = "final" if kind == "final" else "base"
-            out = project.folder / "out" / f"{project.id}-{name}-{edit}.mp4"
+            out = real.jobs.result_path(project, name, reel)
             out.parent.mkdir(exist_ok=True)
             command = ["ffmpeg", "-y", "-v", "error", *inputs, "-f", "lavfi", "-i", tone]
             command += ["-filter_complex", ";".join(graph), "-map", "[v]", "-map", f"{count}:a"]
@@ -115,10 +132,6 @@ def make(view, tempo: float = 0.4):
             part = out.with_suffix(".part.mp4")
             subprocess.run([*command, str(part)], check=True, stdin=subprocess.DEVNULL)
             part.replace(out)
-
-        def doubts(self, project, source_id):
-            path = project.folder / "analysis" / f"{source_id}.json"
-            return set(json.loads(path.read_text("utf-8"))["unsure"]) if path.exists() else set()
 
         def stage(self, project, reel):
             words = [
@@ -139,9 +152,6 @@ def make(view, tempo: float = 0.4):
                     place = {"from": scene["start"], "to": scene["end"]}
                     out[name] = {**place, "lines": scene["text"].split("\n")}
             return out
-
-        def font(self):
-            return b""
 
         def suffixes(self):
             return {".mp4", ".mov", ".jpg", ".png"}
@@ -168,10 +178,5 @@ def make(view, tempo: float = 0.4):
                 command = ["ffmpeg", "-v", "error", "-y", "-ss", f"{frame / FPS + 0.001:.4f}"]
                 command += ["-i", str(path), "-frames:v", "1", "-q:v", "5", str(out)]
                 subprocess.run(command, stdin=subprocess.DEVNULL)
-
-        def videos(self, project, kind):
-            found = (project.folder / "out").glob(f"{project.id}-{kind}-*.mp4")
-            names = {path: path.stem.rpartition("-")[2] for path in found}
-            return {int(rev): path for path, rev in names.items() if rev.isdigit()}
 
     return FakeEngine()

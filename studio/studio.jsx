@@ -6,15 +6,15 @@ import { Manual, Strip, Transport } from './manual.jsx'
 import { clock as clockText, find } from './model.js'
 import { notThere, Refused } from './net.js'
 import { Clock } from './player.jsx'
-import { loadFont } from './stage.js'
+import { loadFont } from '../stage/stage.ts'
 import { BriefTab, Drop, FilesTab, TextTab } from './tabs.jsx'
 
 export const ID = 'hermes-reelsmaker'
-const BUSY = ['transcribe', 'work', 'render']
+const BUSY = ['setup', 'transcribe', 'work', 'render']
 const QUICK = 1000, SLOW = 5000 // ms between looks: while work goes on, and in peace
 
 // Which reel to show, asked from outside: by the card in the chat. Every open Studio hears it.
-const asked = { reel: '', heard: new Set() }
+const asked = { reel: '', heard: new Set(), told: false }
 export function show(reel) { asked.reel = reel; for (const listener of asked.heard) listener(reel) }
 
 const never = { get: () => false, listen: () => () => {}, subscribe: () => () => {} }
@@ -109,13 +109,13 @@ export function Studio({ ctx, net, news }) {
     return () => { clearTimeout(again); stop.abort(new Error('another video')); if (url) setTimeout(() => URL.revokeObjectURL(url), 2000) }
   }, [address, net, attempt])
   useEffect(() => { if (reel?.stage && !fontReady) net.font(data => loadFont(reel.stage.font, data)).then(() => setFontReady(true), () => ctx.setTimeout(() => setFontTry(count => count + 1), SLOW)) }, [reel?.stage?.font, fontReady, fontTry])
-  // after an edit the player stands where it shows, unless the person is at work on the tracks
-  useEffect(() => { if (reel?.last?.frame != null && mode === 'auto' && !clock.playing) clock.seek(reel.last.frame) }, [reel?.id, reel?.last?.rev])
+  // "after" shows the same moment as "before"; on the tracks the person chooses the moment
+  useEffect(() => { if (reel?.last?.frame != null && mode === 'auto' && !clock.playing) clock.seek(reel.last.frame) }, [reel?.id, reel?.last?.rev, mode])
   useEffect(() => { if (reel && clock.frame > reel.length) clock.seek(reel.length - 1) }, [reel?.length])
   useEffect(() => { if (reel && selected && !find(reel, selected)) select(null) }, [reel])
 
   // --- what the person does
-  const refused = error => say(t(`refused.${{ conflict: 1, working: 1, busy: 1, no_space: 1, bad_file: 1, gone: 1, refused: 1 }[error.code] ? error.code : 'other'}`, error.rev), 'bad')
+  const refused = error => say(t(`refused.${{ no_libraries: 1, conflict: 1, working: 1, busy: 1, no_space: 1, bad_file: 1, gone: 1, refused: 1 }[error.code] ? error.code : 'other'}`, error.rev), 'bad', error.code === 'no_libraries' ? { label: t('install'), run: () => make('setup') } : null)
   const act = async job => {
     setSaving(true)
     setMessage(null)
@@ -144,7 +144,7 @@ export function Studio({ ctx, net, news }) {
     if (notes) say(notes)
     return true
   }
-  const make = what => act(() => net.make(reel.id, what, reel.rev))
+  const make = async what => act(async () => net.make(id, what, (reel ?? (await net.look(id)).reel).rev))
   const mark = async (frame, text, tell) => {
     const next = `${clockText(frame)} ${text}`, draft = await host.composer?.getDraft(null)
     // the mark of the last press gives its place to the new one, what was typed stays
@@ -178,6 +178,7 @@ export function Studio({ ctx, net, news }) {
     if (state === 'drop') setUploads(all => all.filter(other => other.key !== each.key))
   }
   const onFiles = async files => {
+    asked.told = false
     if (files.some(file => !file.size)) say(t('refused.bad_file'), 'bad')
     files = files.filter(file => file.size)
     if (!files.length) return
@@ -191,7 +192,7 @@ export function Studio({ ctx, net, news }) {
     for (const row of fresh) { // one after another: two at once share the same line
       if (row.control.state === 'leave') return
       try {
-        const answer = await net.upload(into, row.file, row.control, facts => change(row.key, facts))
+        const answer = await net.upload(into, row.file, row.control, facts => { if (facts.state === 'libraries' && !asked.told) { asked.told = true; refused({ code: 'no_libraries' }) } change(row.key, facts) })
         if (answer) { asking.current++; take(answer); const number = answer.reel.sources.find(source => source.id === answer.source).number; change(row.key, { state: 'done', have: row.size, why: t(answer.new ? 'taken' : 'known', number) }) }
       } catch (error) { change(row.key, { state: 'failed', why: t(`refused.${['no_space', 'bad_file'].includes(error.code) ? error.code : 'other'}`) }) }
       if (controls.current.get(row.key) === row.control) controls.current.delete(row.key)
@@ -222,7 +223,7 @@ export function Studio({ ctx, net, news }) {
   else content = <Auto studio={studio} note={note} onPick={shot => { select(shot.id); mark(shot.start, `${nameOf(t, find(reel, shot.id))}: `) }} />
 
   const working = phase === 'transcribe' || phase === 'work'
-  const foot = !reel || phase === 'empty' ? null
+  const foot = !reel || phase === 'empty' || phase === 'setup' ? null
     : working || phase === 'render' ? <button className="btn grow" disabled={offline || saving} onClick={() => act(() => net.stop(reel.id))}>{t(working ? 'stop' : 'cancel')}</button>
       : !reel.clips.length ? null : <><button className="btn" data-act="undo" disabled={!editable || !reel.can_undo} onClick={() => edit({ op: 'undo' })}>{t(phase === 'final' ? 'undoEdit' : 'undo')}</button>
         {phase === 'final' ? <button className="btn pri" data-act="download" disabled={offline || Boolean(saved?.percent != null)} onClick={download}>{saved?.percent != null ? t('downloading', saved.percent) : t('download')}</button>
@@ -248,7 +249,7 @@ export function Studio({ ctx, net, news }) {
     {reel && <nav className="tabs" role="tablist" onKeyDown={arrows}>{tabs.map(([name, label, count]) => <button key={name} role="tab" data-tab={name} aria-selected={tab === name} tabIndex={tab === name ? 0 : -1} onClick={() => open(name)}>{label}{count && <span className="n">{count}</span>}</button>)}</nav>}
     {message && <div className="say" role="alert" data-tone={message.tone}><span>{message.text}</span>{message.act && <button className="link" onClick={() => { message.act.run(); setMessage(null) }}>{message.act.label}</button>}<button className="play" onClick={() => setMessage(null)} aria-label={t('close')}><Icon name="x" /></button></div>}
     <div className="st-body" ref={body} data-tab={tab}>{content}</div>
-    {reel?.clips.length > 0 && !working && !manual && (tab === 'edit' || tab === 'text') && <div className="trans"><Transport studio={studio} /><Strip studio={studio} /></div>}
+    {reel?.clips.length > 0 && !working && phase !== 'setup' && !manual && (tab === 'edit' || tab === 'text') && <div className="trans"><Transport studio={studio} /><Strip studio={studio} /></div>}
     {foot && <footer className="st-foot">{foot}</footer>}
     {menu && list && <><div className="veil" onClick={close} /><div className="menu" role="menu" ref={into => { if (into && !into.contains(document.activeElement)) (into.querySelector('[aria-current]') ?? into.firstChild)?.focus() }} onKeyDown={walk}>{list.map(each => <button role="menuitem" key={each.id} aria-current={each.id === id || undefined} onClick={() => { setId(each.id); close() }}><span className="cut">{each.title || t('reel', each.id)}</span><span className="mono">{t(`phases.${each.phase}`)}</span></button>)}</div></>}
   </div></section>
@@ -262,7 +263,7 @@ function status(t, { reel, phase, offline, trouble, agentBusy, list }) {
   if (trouble) return [red, errorOf(t, trouble)]
   if (!reel) return [grey, list ? t('empty') : t('loading')]
   if (phase === 'render') return [blue, t(reel.work.kind === 'final' ? 'renderFinal' : 'renderDraft'), true]
-  if (phase === 'transcribe' || phase === 'work') return [blue, t(phase), true]
+  if (phase === 'setup' || phase === 'transcribe' || phase === 'work') return [blue, t(phase), true]
   if (agentBusy) return [blue, t('thinking'), true]
   if (phase === 'waiting') return [grey, t(reel.clips.length ? 'assembled' : 'waiting')]
   return [{ draft: green, final: green, stale: amber, error: red }[phase] ?? grey, t(phase)]

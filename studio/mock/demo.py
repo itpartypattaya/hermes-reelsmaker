@@ -165,5 +165,5 @@ def build(core_project, edit, root: Path, material: Path, plain: bool = False) -
     (project.folder / "analysis").mkdir()
     unsure = [find("помол.")[0], find("обжарки,")[0]]
     path = project.folder / "analysis" / "s1.json"
-    path.write_text(json.dumps({"unsure": unsure}), encoding="utf-8")
+    path.write_text(json.dumps({"unsure": [[word, 0.4] for word in unsure]}), encoding="utf-8")
     return project.id

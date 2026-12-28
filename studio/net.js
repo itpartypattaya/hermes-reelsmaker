@@ -132,7 +132,8 @@ export function connect(ctx) {
           }
           fails = 0
         } catch (error) {
-          if (error instanceof Refused) throw error
+          if (error instanceof Refused && error.code !== 'no_libraries') throw error
+          if (error instanceof Refused) { say({ state: 'libraries', have: 0 }); await wait(3000); continue }
           fails++
           say({ state: 'broken', have })
           for (let i = Math.min(50, 4 * fails); i > 0 && control.state === 'go'; i--) await wait(300)

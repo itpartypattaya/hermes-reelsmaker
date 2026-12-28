@@ -68,7 +68,7 @@ function Thumb({ studio, source }) {
 
 export function Upload({ t, each, control }) {
   const total = megabytes(each.size), bad = each.state === 'broken' || each.state === 'failed'
-  const text = each.state === 'failed' ? each.why : each.state === 'broken' ? t('broken') : each.state === 'paused' ? t('paused') : each.state === 'read' ? t('reading') : each.state === 'check' ? t('checking') : each.state === 'done' ? each.why
+  const text = each.state === 'failed' ? each.why : each.state === 'broken' ? t('broken') : each.state === 'paused' ? t('paused') : each.state === 'libraries' ? t('libraries') : each.state === 'read' ? t('reading') : each.state === 'check' ? t('checking') : each.state === 'done' ? each.why
     : t('uploading', megabytes(each.have), total, each.left == null ? '' : t('minutes', each.left))
   const percent = Math.round((100 * each.have) / each.size)
   return <li className={bad ? 'bad' : ''} data-upload={each.state}><span className="mono" /><span className="th"><Icon name="up" /></span><span className="t">{each.name}</span><span className="mono">{t('percent', percent)}</span>

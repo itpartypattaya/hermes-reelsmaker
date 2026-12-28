@@ -76,6 +76,7 @@ function BeforeAfter({ studio }) {
 export function Auto({ studio, note, onPick }) {
   const { t, reel, phase, lang, agentBusy } = studio
   const [done, setDone] = useState(false), [past, setPast] = useState(false)
+  if (phase === 'setup') return <div className="auto"><div className="now" role="status"><div className="l"><b>{t('setupTitle')}</b><span className="mono">{t('percent', reel.work.percent ?? 0)}</span></div><Bar value={reel.work.percent ?? 0} /><p>{t((reel.work.step ?? '').startsWith('downloading') ? 'setupModel' : 'setupLibraries')}</p><p className="dim">{t('setupNote')}</p></div></div>
   const working = phase === 'transcribe' || phase === 'work' || (phase === 'waiting' && agentBusy)
   if (working) {
     const now = stepOf(reel, phase), percent = reel.work && phase !== 'waiting' ? reel.work.percent ?? 0 : 0

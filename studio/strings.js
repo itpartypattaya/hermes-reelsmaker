@@ -17,9 +17,10 @@ export const STRINGS = {
     staleNote: 'Captions, titles and the order of clips are already new. Inserts, camera and sound change after an update.', update: 'Update the draft',
     offlineNote: 'Showing the last thing that came. If something was being made, it goes on at the agent. Connecting again…', reconnect: 'Connect now',
     enable: 'Turn the plugin on for this agent, then open the Studio again.', again: 'Try again', askAgent: 'Ask the agent',
-    errors: { no_model: 'A speech model is needed', not_yet: 'This version cannot draw that yet', bad_file: 'The file cannot be read', broken: 'The project cannot be read', no_engine: 'A part of the plugin is missing' },
+    errors: { no_model: 'A speech model is needed', not_yet: 'This version cannot draw that yet', bad_file: 'The file cannot be read', broken: 'The project cannot be read', no_libraries: 'The media libraries are not here yet' },
+    setup: 'Installing the libraries', setupTitle: 'Getting ready to work with video', setupLibraries: 'Media libraries, about 450 MB.', setupModel: 'The model that turns speech into words, up to 1.6 GB. It takes the longest, and the figure stands still meanwhile.', setupNote: 'This happens once. You can close the Studio.', install: 'Install',
     brokenText: 'Its versions are kept. Ask the agent to recover the reel.',
-    phases: { empty: 'waits for files', waiting: 'waits', transcribe: 'in work', work: 'in work', render: 'in work', draft: 'draft', stale: 'draft', final: 'final', error: 'stopped', broken: 'damaged' },
+    phases: { empty: 'waits for files', setup: 'in work', waiting: 'waits', transcribe: 'in work', work: 'in work', render: 'in work', draft: 'draft', stale: 'draft', final: 'final', error: 'stopped', broken: 'damaged' },
     // steps
     stepOf: (n, of) => `step ${n} of ${of}`, steps: { ...['Files taken', 'Speech to text', 'Choosing the cut', 'Drawing the picture', 'Sound', 'Draft'] },
     now: { ...['Taking the files', 'Listening to the speech', 'Choosing what stays', 'Drawing the picture', 'Levelling the sound', 'Finishing the draft'] },
@@ -53,7 +54,7 @@ export const STRINGS = {
     },
     refused: {
       conflict: rev => `The reel has changed meanwhile, here is version ${rev}. Your edit was not made: repeat it if it still makes sense.`, working: () => 'Work on the reel is going on, the edit was not made.', busy: () => 'The reel is being saved by someone else, try once more.',
-      no_space: () => 'There is not enough free space where the agent works.', bad_file: () => 'This file does not fit: a video or a photo is needed.', gone: () => 'The file is no longer there, opening the new one.', refused: () => 'The edit cannot be made there. The reel is as it was.', other: () => 'It did not work. The reel is as it was.'
+      no_libraries: () => 'Video needs its libraries first: up to 2 GB from pypi.org and huggingface.co, once.', no_space: () => 'There is not enough free space where the agent works.', bad_file: () => 'This file does not fit: a video or a photo is needed.', gone: () => 'The file is no longer there, opening the new one.', refused: () => 'The edit cannot be made there. The reel is as it was.', other: () => 'It did not work. The reel is as it was.'
     },
     lostAnswer: 'The connection broke during the edit. Check on the screen whether it was made.', otherReel: name => `The agent is working on another reel: ${name}`, show: 'Show', close: 'Close',
     noChat: 'Open a chat next to the Studio and press once more.', busyAgent: 'The agent is answering in the chat, the tracks are closed meanwhile.',
@@ -64,7 +65,7 @@ export const STRINGS = {
     noBrief: 'There is no instruction yet. Write in the chat what the reel should be.', notUnderstood: 'It is not a part of any task. Answer in the chat what is meant.', checkYourself: 'Code cannot check this, look yourself.', recheck: 'Changed after an edit, being checked again.', todo: 'Not done yet.', failed: 'It did not work out.',
     // files
     drop: 'Drop videos and photos here', choose: 'Choose files', bigFiles: 'Large files are fine. Or send a link to a cloud in the chat.', numbers: 'The numbers do not change: “the third one first” works in the chat.', video: 'Video', photo: 'Photo', dropFirst: 'Drop files here or attach them in the chat',
-    uploading: (have, size, left) => `${have} of ${size} MB${left ? `, ${left} left` : ''}`, minutes: n => (n < 1 ? 'less than a minute' : `about ${Math.round(n)} min`), broken: 'The connection broke. It goes on from this place by itself.', paused: 'Paused. It goes on from this place.', reading: 'Reading the file', checking: 'Checking that the file came whole',
+    uploading: (have, size, left) => `${have} of ${size} MB${left ? `, ${left} left` : ''}`, minutes: n => (n < 1 ? 'less than a minute' : `about ${Math.round(n)} min`), broken: 'The connection broke. It goes on from this place by itself.', paused: 'Paused. It goes on from this place.', reading: 'Reading the file', libraries: 'Waits until the libraries are installed, then goes by itself.', checking: 'Checking that the file came whole',
     pauseUpload: 'Pause', resume: 'Go on', drop_it: 'Do not upload', taken: n => `Taken as number ${n}. Write in the chat what to do with it.`, known: n => `This file is here already, number ${n}.`, damaged: 'The file came damaged. Send it again.', mb: n => `${n} MB`
   },
   ru: {
@@ -83,8 +84,9 @@ export const STRINGS = {
     staleNote: 'Субтитры, титры и порядок кусков уже новые. Вставки, камера и звук обновятся после пересборки.', update: 'Обновить черновик',
     offlineNote: 'Показываю последнее, что успел загрузить. Если шла сборка, она продолжается у агента. Подключаюсь снова…', reconnect: 'Подключиться сейчас',
     enable: 'Включи плагин для этого агента и открой Студию снова.', again: 'Повторить', askAgent: 'Спросить агента',
-    errors: { no_model: 'Нужна модель для расшифровки речи', not_yet: 'Такое эта версия рисовать ещё не умеет', bad_file: 'Файл не читается', broken: 'Проект не читается', no_engine: 'Не хватает части плагина' },
-    phases: { empty: 'ждёт файлы', waiting: 'ждёт', transcribe: 'в работе', work: 'в работе', render: 'в работе', draft: 'черновик', stale: 'черновик', final: 'финал', error: 'остановлен', broken: 'повреждён' },
+    errors: { no_model: 'Нужна модель для расшифровки речи', not_yet: 'Такое эта версия рисовать ещё не умеет', bad_file: 'Файл не читается', broken: 'Проект не читается', no_libraries: 'Нет библиотек для видео' },
+    setup: 'Ставлю библиотеки', setupTitle: 'Готовлюсь работать с видео', setupLibraries: 'Библиотеки для видео, около 450 МБ.', setupModel: 'Модель, которая превращает речь в текст, до 1,6 ГБ. Это самое долгое, цифра в это время стоит на месте.', setupNote: 'Это делается один раз. Студию можно закрыть.', install: 'Поставить',
+    phases: { empty: 'ждёт файлы', setup: 'в работе', waiting: 'ждёт', transcribe: 'в работе', work: 'в работе', render: 'в работе', draft: 'черновик', stale: 'черновик', final: 'финал', error: 'остановлен', broken: 'повреждён' },
     brokenText: 'Его версии сохранены. Попроси агента восстановить ролик.',
     stepOf: (n, of) => `шаг ${n} из ${of}`, steps: { ...['Файлы приняты', 'Речь в текст', 'Выбор кусков', 'Картинка', 'Звук', 'Черновик'] },
     now: { ...['Принимаю файлы', 'Расшифровываю речь', 'Выбираю, что оставить', 'Рисую картинку', 'Выравниваю звук', 'Заканчиваю черновик'] },
@@ -114,7 +116,7 @@ export const STRINGS = {
     },
     refused: {
       conflict: rev => `Ролик успел измениться, показываю версию ${rev}. Твоя правка не сделана: повтори её, если она ещё нужна.`, working: () => 'Идёт работа над роликом, правка не сделана.', busy: () => 'Ролик сейчас сохраняет кто-то ещё, попробуй ещё раз.',
-      no_space: () => 'Там, где работает агент, не хватает места на диске.', bad_file: () => 'Такой файл не подходит: нужно видео или фото.', gone: () => 'Этого файла уже нет, открываю новый.', refused: () => 'Сюда так не поставить. Ролик остался как был.', other: () => 'Не получилось. Ролик остался как был.'
+      no_libraries: () => 'Сначала нужны библиотеки для видео и речи: до 2 ГБ с pypi.org и huggingface.co, один раз.', no_space: () => 'Там, где работает агент, не хватает места на диске.', bad_file: () => 'Такой файл не подходит: нужно видео или фото.', gone: () => 'Этого файла уже нет, открываю новый.', refused: () => 'Сюда так не поставить. Ролик остался как был.', other: () => 'Не получилось. Ролик остался как был.'
     },
     lostAnswer: 'Связь прервалась во время правки. Проверь на экране, сделана ли она.', otherReel: name => `Агент работает над другим роликом: ${name}`, show: 'Показать', close: 'Закрыть',
     noChat: 'Открой чат рядом со Студией и нажми ещё раз.', busyAgent: 'Агент отвечает в чате, дорожки пока закрыты.',
@@ -122,7 +124,7 @@ export const STRINGS = {
     unsure: 'Распознавание не уверено. Послушай, то ли это слово.', listen: 'Послушать', fixInChat: 'Исправить в чате', noWords: 'без слов', textLater: 'Текст появится, когда закончу расшифровку.', fixWord: said => `исправь в субтитрах «${said}»: `,
     noBrief: 'Инструкции пока нет. Напиши в чате, каким должен быть ролик.', notUnderstood: 'Не попало ни в один пункт. Ответь в чате, что имелось в виду.', checkYourself: 'Кодом это не проверить, посмотри сам.', recheck: 'После правки проверяю заново.', todo: 'Ещё не сделано.', failed: 'Не вышло.',
     drop: 'Перетащи сюда видео и фото', choose: 'Выбрать файлы', bigFiles: 'Большие файлы тоже можно. Или пришли в чат ссылку на облако.', numbers: 'Номера не меняются: в чате можно писать «третье в начало».', video: 'Видео', photo: 'Фото', dropFirst: 'Перетащи файлы сюда или прикрепи в чате',
-    uploading: (have, size, left) => `${have} из ${size} МБ${left ? `, осталось ${left}` : ''}`, minutes: n => (n < 1 ? 'меньше минуты' : `около ${Math.round(n)} мин`), broken: 'Связь прервалась. Продолжу с этого места сам.', paused: 'Остановлено. Продолжу с этого места.', reading: 'Читаю файл', checking: 'Проверяю, что файл дошёл целиком',
+    uploading: (have, size, left) => `${have} из ${size} МБ${left ? `, осталось ${left}` : ''}`, minutes: n => (n < 1 ? 'меньше минуты' : `около ${Math.round(n)} мин`), broken: 'Связь прервалась. Продолжу с этого места сам.', paused: 'Остановлено. Продолжу с этого места.', reading: 'Читаю файл', libraries: 'Ждёт установки библиотек, потом пойдёт сам.', checking: 'Проверяю, что файл дошёл целиком',
     pauseUpload: 'Приостановить', resume: 'Продолжить', drop_it: 'Не загружать', taken: n => `Принят под номером ${n}. Напиши в чате, что с ним сделать.`, known: n => `Такой файл уже есть, номер ${n}.`, damaged: 'Файл дошёл повреждённым. Пришли его ещё раз.', mb: n => `${n} МБ`
   }
 }

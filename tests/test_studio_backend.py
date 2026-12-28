@@ -6,6 +6,7 @@ import base64
 import hashlib
 import importlib.util
 import json
+import sys
 import threading
 import time
 import types
@@ -13,6 +14,8 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+
+from reelsmaker.jobs import result_path
 
 pytest.importorskip("fastapi", reason="the backend of the panel needs FastAPI, Hermes brings it")
 pytest.importorskip("httpx", reason="the test client of FastAPI needs httpx")
@@ -82,9 +85,9 @@ def by_hand(screen: Screen, bench, *edits: dict, rev: int | None = None) -> dict
 
 
 def video(bench, kind: str, rev: int, content: bytes = b"film") -> None:
-    folder = bench.project.folder / "out"
-    folder.mkdir(exist_ok=True)
-    (folder / f"{bench.project.id}-{kind}-{rev}.mp4").write_bytes(content)
+    path = result_path(bench.project, kind, bench.project.revision(rev))
+    path.parent.mkdir(exist_ok=True)
+    path.write_bytes(content)
 
 
 # --- what the screen shows --------------------------------------------------------------------
@@ -114,8 +117,10 @@ def test_a_caption_fix_of_two_words_is_one_word_on_the_screen(screen, talk):
 
 def test_doubtful_words_are_marked_until_the_person_has_fixed_them(screen, talk):
     folder = talk.project.folder / "analysis"
-    folder.mkdir()
-    (folder / "s1.json").write_text(json.dumps({"unsure": ["w2", "w7"]}), encoding="utf-8")
+    folder.mkdir(exist_ok=True)
+    (folder / "s1.json").write_text(
+        json.dumps({"unsure": [["w2", 0.3], ["w7", 0.5]]}), encoding="utf-8"
+    )
     talk.edit({"op": "caption", "clip": "c1", "words": ["w2"], "text": "Сегодня"})
     words = look(screen, talk)["clips"][0]["words"]
     assert [word["id"] for word in words if word.get("doubt")] == ["w7"]
@@ -157,6 +162,7 @@ def test_the_numbers_of_versions_agree_after_an_undo(screen, talk):
 @pytest.mark.parametrize(
     ("kind", "before", "phase"),
     [
+        ("setup", True, "setup"),
         ("prepare", False, "transcribe"),
         ("draft", False, "work"),
         ("draft", True, "render"),
@@ -224,8 +230,8 @@ def test_doubts_that_come_after_the_words_reach_the_open_screen(screen, talk):
     path = f"/reel/{talk.project.id}"
     stamp = screen.get(path)["stamp"]
     folder = talk.project.folder / "analysis"
-    folder.mkdir()
-    (folder / "s1.json").write_text(json.dumps({"unsure": ["w2"]}), encoding="utf-8")
+    folder.mkdir(exist_ok=True)
+    (folder / "s1.json").write_text(json.dumps({"unsure": [["w2", 0.3]]}), encoding="utf-8")
     answer = screen.get(path, have=stamp)
     assert answer["reel"]["clips"][0]["words"][1]["doubt"] is True
 
@@ -503,12 +509,30 @@ def test_only_videos_and_photos_are_taken(screen, stock):
     assert not inbox.exists() or not list(inbox.iterdir())
 
 
-def test_without_the_engine_a_reel_can_still_be_seen_and_edited(screen, talk):
-    backend = screen.backend
-    panel = backend.Panel()
-    panel.engine.stage = lambda *_: (_ for _ in ()).throw(backend.view.NoEngine("no renderer"))
-    own = types.SimpleNamespace(data_dir=talk.project.folder.parent.parent, events=None)
-    app = FastAPI()
-    app.include_router(panel.build_router(types.SimpleNamespace(services=own)))
-    reel = TestClient(app).get(f"/reel/{talk.project.id}").json()["reel"]
-    assert reel["clips"] and reel["stage"] is None
+def test_a_file_is_not_sent_in_vain_while_the_media_libraries_are_not_there(screen, stock):
+    screen.engine.lacks = "about 450 MB from pypi.org"
+    refused = send(screen, stock, b"0123456789" * 1000)["refused"]
+    assert refused["code"] == "no_libraries"
+    assert not list((stock.project.folder / "inbox").glob("*"))
+    path = f"/reel/{stock.project.id}/make"
+    assert "refused" in screen.post(path, {"what": "draft", "rev": stock.reel.rev})
+    begun = screen.post(path, {"what": "setup", "rev": stock.reel.rev})
+    assert begun["reel"]["phase"] == "setup", "it is neither a render nor a transcription"
+    screen.engine.lacks = ""
+    assert send(screen, stock, b"0123456789" * 1000)["new"] is True
+
+
+def test_the_plugin_finds_the_python_with_the_libraries_as_the_tools_do(screen, tmp_path):
+    services = types.SimpleNamespace(settings={"python": "/opt/media/python"}, data_dir=tmp_path)
+    engine = screen.backend.view.Engine(services)
+    assert engine.python() == "/opt/media/python"
+    started = []
+    real = sys.modules[type(engine).__module__]
+    real.jobs.start = lambda *args, **more: started.append((args[1:], more))
+    engine.start(None, "draft")
+    engine.start(None, "setup")
+    home = str(tmp_path)
+    assert started == [
+        (("draft", "/opt/media/python"), {"wait": 0}),
+        (("setup", sys.executable), {"wait": 0, "home": home}),
+    ]

@@ -80,6 +80,11 @@ def app(data: Path, tempo: float, tokens: Path | None, real: bool = False):
         engine.join(backend.Project.open(projects, reel), kind)
         return {}
 
+    @page.post("/mock/lacks")
+    def lacks(facts: dict = given):
+        engine.lacks = facts["text"]
+        return {}
+
     @page.post("/mock/state/{reel}")
     def state(reel: str, facts: dict = given):
         project = backend.Project.open(projects, reel)

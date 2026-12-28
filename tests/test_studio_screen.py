@@ -41,7 +41,9 @@ def test_hermes_can_load_the_file():
     code = PLUGIN.read_text(encoding="utf-8")
     asked = set(re.findall(r"^(?:import|export)\b[^;]*?\"([^\"\n]+)\";$", code, re.M))
     assert asked == set(build_studio.GIVEN)
-    assert not re.search(r"\bimport\(|\beval\(|new Function\(|(?:inner|outer|Inner)HTML", code)
+    assert not re.search(r"\bimport\(|\beval\(|new Function\(", code)
+    # The words of people go in as text; the graphics only read the markup, to compare pictures.
+    assert not re.search(r"(?:inner|outer)HTML\s*=(?!=)|insertAdjacentHTML|InnerHTML", code)
 
 
 def test_every_half_of_the_plugin_has_one_name():
