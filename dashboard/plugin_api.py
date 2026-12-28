@@ -138,7 +138,10 @@ class Panel:
 
     def build_router(self, services: Any) -> APIRouter:
         router = APIRouter()
-        self.engine = self.engine or view.Engine(services.services)
+
+        def engine() -> Any:
+            """Hermes gives its services only inside a request, for the profile that sent it."""
+            return self.engine or view.Engine(services.services)
 
         def root() -> Path:
             try:
@@ -162,10 +165,10 @@ class Panel:
                 return {"refused": refused}
 
         def show(project: Any) -> dict:
-            return view.describe(project, self.engine, self.seen)
+            return view.describe(project, engine(), self.seen)
 
         def idle(project: Any) -> None:
-            work = self.engine.status(project)
+            work = engine().status(project)
             if work and work["state"] in view.BUSY:
                 raise Refused("working", "Work on this reel is going on, wait for its end.")
 
@@ -229,7 +232,7 @@ class Panel:
                     rev = project.load().rev
                     if rev != body.rev:
                         raise Conflict("The reel has changed since it was shown.", body.rev, rev)
-                    self.engine.start(project, body.what)
+                    engine().start(project, body.what)
                 return {"reel": show(project)}
 
             return answer(act)
@@ -238,7 +241,7 @@ class Panel:
         def stop(reel: str) -> dict:
             def act() -> dict:
                 project = opened(reel)
-                self.engine.stop(project)
+                engine().stop(project)
                 return {"reel": show(project)}
 
             return answer(act)
@@ -246,7 +249,7 @@ class Panel:
         @router.get("/reel/{reel}/video/{kind}/{rev}")
         def video(reel: str, kind: Literal["base", "final"], rev: int, at: int = 0) -> dict:
             def act() -> dict:
-                path = self.engine.videos(opened(reel), kind).get(rev)
+                path = engine().videos(opened(reel), kind).get(rev)
                 if path is None or at < 0:
                     raise Refused("gone", "This video is no longer there.")
                 with open(path, "rb") as file:
@@ -258,7 +261,7 @@ class Panel:
         def draw(project: Any, missing: list[tuple[Path, int, Path]]) -> None:
             """All together; when that breaks, file by file, so a damaged one hides only itself."""
             try:
-                self.engine.stills(project, missing)
+                engine().stills(project, missing)
             except ProjectError:
                 files = {each[0] for each in missing}
                 if len(files) == 1:
@@ -301,7 +304,7 @@ class Panel:
 
         @router.get("/font")
         def font() -> dict:
-            return answer(lambda: {"data": base64.b64encode(self.engine.font()).decode()})
+            return answer(lambda: {"data": base64.b64encode(engine().font()).decode()})
 
         # A file goes straight to the machine of the agent in pieces. The same file offered again,
         # after a lost connection or a closed page, goes on from where it stopped.
@@ -327,9 +330,9 @@ class Panel:
         def begin(reel: str, body: Begin) -> dict:
             def act() -> dict:
                 project = opened(reel)
-                self.engine.python()  # said before the file is on its way, not after
+                engine().python()  # said before the file is on its way, not after
                 suffix = Path(body.name).suffix.lower()
-                if suffix not in self.engine.suffixes():
+                if suffix not in engine().suffixes():
                     raise Refused("bad_file", f"{suffix or 'This file'} is not a video or a photo.")
                 inbox = project.folder / "inbox"
                 inbox.mkdir(exist_ok=True)
@@ -387,7 +390,7 @@ class Panel:
                         if _mark(path) != facts["mark"]:
                             raise Refused("bad_file", "The file came damaged, send it again.")
                         path.replace(named)
-                        source = self.engine.take(project, named)
+                        source = engine().take(project, named)
                         note(path, {**facts, "source": source["id"]})
                     except ProjectError:
                         path.with_suffix(".json").unlink()

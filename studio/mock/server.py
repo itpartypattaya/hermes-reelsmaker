@@ -61,8 +61,8 @@ def app(data: Path, tempo: float, tokens: Path | None, real: bool = False):
     own = types.SimpleNamespace(data_dir=data, events=events, settings={})
     page = FastAPI()
     given = Body()  # noqa: F841
-    router = panel.build_router(types.SimpleNamespace(services=own))
-    page.include_router(router, prefix="/api/plugins/hermes-reelsmaker")
+    hermes = load("studio_hermes", HERE / "hermes.py")
+    hermes.mount(page, panel, own, "/api/plugins/hermes-reelsmaker")
     projects = data / "projects"
 
     @page.post("/mock/demo")
@@ -96,7 +96,7 @@ def app(data: Path, tempo: float, tokens: Path | None, real: bool = False):
 
     @page.post("/mock/make/{reel}/{kind}")
     def make(reel: str, kind: str):
-        panel.engine.start(backend.Project.open(projects, reel), kind)
+        (panel.engine or backend.view.Engine(own)).start(backend.Project.open(projects, reel), kind)
         return {}
 
     @page.post("/mock/agent/{reel}")

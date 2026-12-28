@@ -43,7 +43,7 @@ class Screen:
         own = types.SimpleNamespace(data_dir=data, events=events)
         app = FastAPI()
         panel = self.backend.Panel(self.engine)
-        app.include_router(panel.build_router(types.SimpleNamespace(services=own)))
+        load("hermes_of_the_page", ROOT / "studio" / "mock" / "hermes.py").mount(app, panel, own)
         self.client = TestClient(app)
 
     def get(self, path: str, **query):
@@ -520,6 +520,16 @@ def test_a_file_is_not_sent_in_vain_while_the_media_libraries_are_not_there(scre
     assert begun["reel"]["phase"] == "setup", "it is neither a render nor a transcription"
     screen.engine.lacks = ""
     assert send(screen, stock, b"0123456789" * 1000)["new"] is True
+
+
+def test_the_panel_opens_in_hermes_which_gives_services_only_inside_a_request(screen, talk):
+    data = talk.project.folder.parent.parent
+    own = types.SimpleNamespace(data_dir=data, settings={}, events=None)
+    app, panel = FastAPI(), screen.backend.Panel()  # with the engine of the plugin itself
+    load("hermes_of_the_page", ROOT / "studio" / "mock" / "hermes.py").mount(app, panel, own)
+    answer = TestClient(app).get(f"/reel/{talk.project.id}").json()
+    assert answer["reel"]["phase"] == "waiting"
+    assert answer["reel"]["stage"]["captions"]["words"][0]["text"] == "Привет"
 
 
 def test_the_plugin_finds_the_python_with_the_libraries_as_the_tools_do(screen, tmp_path):
