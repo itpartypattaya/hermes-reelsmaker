@@ -6,7 +6,7 @@ export const STRINGS = {
     versions: (project, video) => `project ${project} · video ${video}`, noVideo: '–', version: rev => `version ${rev}`,
     open: 'Open in the Studio', draftReel: 'Draft',
     // states
-    empty: 'No reels yet', waiting: 'Waiting for the instruction', assembled: 'Cut chosen, no draft yet', transcribe: 'Listening to the speech', work: 'The agent is editing',
+    empty: 'No reels yet', noFiles: 'Waiting for files', waiting: 'Waiting for the instruction', assembled: 'Cut chosen, no draft yet', transcribe: 'Listening to the speech', work: 'The agent is editing',
     thinking: 'The agent is working', draft: 'Draft is ready', stale: 'Edits newer than the video', renderFinal: 'Making the final', renderDraft: 'Updating the draft', final: 'Final is ready',
     error: 'The work has stopped', offline: 'No connection to the agent', loading: 'Opening…',
     emptyTitle: 'Send videos, get a reel', emptyText: 'Several videos, photos and a few words on how to edit. Frames appear here as soon as the work starts.',
@@ -73,7 +73,7 @@ export const STRINGS = {
     tabEdit: 'Ход', tabTracks: 'Дорожки', tabText: 'Субтитры', tabBrief: 'Инструкция', tabFiles: 'Файлы',
     versions: (project, video) => `проект ${project} · видео ${video}`, noVideo: '–', version: rev => `версия ${rev}`,
     open: 'Открыть в Студии', draftReel: 'Черновик',
-    empty: 'Роликов пока нет', waiting: 'Жду инструкцию', assembled: 'Монтаж выбран, черновика ещё нет', transcribe: 'Расшифровываю речь', work: 'Агент монтирует',
+    empty: 'Роликов пока нет', noFiles: 'Жду файлы', waiting: 'Жду инструкцию', assembled: 'Монтаж выбран, черновика ещё нет', transcribe: 'Расшифровываю речь', work: 'Агент монтирует',
     thinking: 'Агент работает', draft: 'Черновик готов', stale: 'Правки новее видео', renderFinal: 'Собираю финал', renderDraft: 'Обновляю черновик', final: 'Финал готов',
     error: 'Работа остановилась', offline: 'Нет связи с агентом', loading: 'Открываю…',
     emptyTitle: 'Пришли видео, соберу ролик', emptyText: 'Можно несколько видео, фото и пару слов, как монтировать. Кадры появятся здесь сразу, как только начну.',

@@ -152,11 +152,11 @@ export function Studio({ ctx, net, news }) {
   // The press is the person's yes to a large download: it stands beside its size, never by itself.
   const install = () => act(async () => { const to = here.current; return net.make(to, 'setup', (await net.look(to)).reel.rev) })
   const mark = async (frame, text, tell) => {
-    const next = `${clockText(frame)} ${text}`, draft = await host.composer?.getDraft(null)
-    // the mark of the last press gives its place to the new one, what was typed stays
-    const done = draft && marked.current && draft.startsWith(marked.current)
-      ? await host.composer.setDraft(null, next + draft.slice(marked.current.length))
-      : await host.composer?.insertText(null, next, { mode: 'prefix' })
+    const next = `${clockText(frame)} ${text}`, draft = (await host.composer?.getDraft(null)) ?? '', before = marked.current.trimEnd()
+    // The mark of the last press gives its place to the new one, what was typed stays. The whole
+    // draft is set: `insertText` of Hermes cuts the space off the end of a mark.
+    const typed = before && draft.startsWith(before) ? draft.slice(before.length).trimStart() : draft
+    const done = await host.composer?.setDraft(null, next + typed)
     if (done) marked.current = next
     else if (tell) say(t('noChat'))
     if (done) host.composer.focus(null)
@@ -270,6 +270,7 @@ function status(t, { reel, phase, offline, trouble, agentBusy, list }) {
   if (phase === 'render') return [blue, t(reel.work.kind === 'final' ? 'renderFinal' : 'renderDraft'), true]
   if (phase === 'setup' || phase === 'transcribe' || phase === 'work') return [blue, t(phase), true]
   if (agentBusy) return [blue, t('thinking'), true]
+  if (phase === 'empty') return [grey, t('noFiles')]
   if (phase === 'waiting') return [grey, t(reel.clips.length ? 'assembled' : 'waiting')]
   return [{ draft: green, final: green, stale: amber, error: red }[phase] ?? grey, t(phase)]
 }
