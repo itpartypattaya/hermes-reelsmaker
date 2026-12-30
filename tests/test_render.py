@@ -362,8 +362,8 @@ def test_captions_follow_the_cut_and_the_corrections(bench):
     shown = [(word["text"], word["start"], word["end"]) for word in words]
     assert shown == [
         ("Мы", 0, 0.4),
-        ("запустили", 0.4, 0.6),
-        ("большую", 0.6, 0.8),
+        ("запустили", 0.4, 0.625),  # 9 letters of 16: said longer than the other
+        ("большую", 0.625, 0.8),
         ("школу", 0.8, 1.2),
         ("сделали", 1.2, 1.6),
         ("<b>три</b>", 1.6, 2.0),
