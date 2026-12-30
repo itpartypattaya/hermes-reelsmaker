@@ -4,6 +4,8 @@ A plugin for [Hermes Agent](https://github.com/NousResearch/hermes-agent) that e
 
 > **Status: early development, not installable yet.** The way from footage to a captioned video works inside Hermes, from the command line and from Telegram, and has been tried there on generated footage. The Studio has been tried in Hermes Desktop on Windows. Titles, the camera, music, covers and brands are written and have been tried on Windows on real footage, in Hermes Desktop too, though not in a conversation with a live model. This page says which is which.
 
+After an update of the plugin restart Hermes: a gateway that keeps running reads new reels with the old code.
+
 ## What it is going to be
 
 It is made for people who film themselves on a phone and do not want to open a video editor.
@@ -56,6 +58,7 @@ Not planned: publishing to social networks, stock footage, generated video.
 - **Any other language is heard by Whisper.** It is up to 1.6 GB, so it is asked about only when such speech is met. You may also name a model yourself: in a Russian podcast the largest one, `large-v3-turbo`, got 6 % of the words wrong where TinyASR got 8 %, and in return it swallowed 12 of 68 similar phrases.
 - **Everything is heard twice**, and the words the two hearings do not agree about are marked. A Whisper that is already on the machine is the second to hear recordings of up to three minutes together, longer ones would keep you waiting; name TinyASR as the model and it hears alone. That finds a third to a half of the mistakes, and about one word in ten is wrong: read the captions before the final.
 - **Names from the instruction and the brand** are given to TinyASR as a hint.
+- **Names are written as their owners write them**: "эпстор" is App Store in the captions, "чат джи пи ти" is ChatGPT, "Элона Маска" is "Илона Маска". Each change is told and can be taken back. A word with two meanings, the zoom of a lens and Zoom, is only asked about, unless the instruction speaks of it. A whole reel may have its names in Russian letters, and your own words are kept with the brand. The lists are two tables, [`ru.tsv`](reelsmaker/names/ru.tsv) and [`en.tsv`](reelsmaker/names/en.tsv): corrections are welcome. On 1,500 words of live Russian speech, heard by three models, they changed nothing wrongly; no names were said there, so how much they help on live speech is not measured.
 - Tried on Russian speech, live and read aloud, and on English read by a computer voice. Live English speech has not been tried yet.
 
 ## What works today: large files
@@ -120,6 +123,7 @@ All edits and their fields are listed in `OPS` at the end of [`reelsmaker/ops.py
 | `reelsmaker/media.py` | files of the person coming into a project |
 | `reelsmaker/fetch.py`, `inbox.py` | large files: by a link of a cloud disk, from the folder of a reel |
 | `reelsmaker/speech.py`, `tinyasr.py` | words by TinyASR or Whisper, edges of words by the sound |
+| `reelsmaker/spelling.py`, `names/` | names as their owners write them |
 | `reelsmaker/repeats.py`, `cutting.py` | repeated takes, phrases, the offered cut |
 | `reelsmaker/faces.py`, `framing.py` | where the faces are, what part of the film is shown and how the camera moves |
 | `reelsmaker/brand.py`, `fonts.py` | brands and their rules, the letters a font has |

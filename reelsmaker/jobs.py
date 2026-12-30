@@ -15,7 +15,6 @@ import contextlib
 import hashlib
 import json
 import os
-import re
 import secrets
 import subprocess
 import sys
@@ -24,7 +23,7 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
-from . import environment, faces, fetch, tinyasr
+from . import environment, faces, fetch, spelling, tinyasr
 from .brand import Look
 from .ops import edit_now
 from .project import FPS, Project, ProjectError, Reel, _patiently, _try_lock, _unlock, _write
@@ -687,23 +686,8 @@ def _hint(project: Project) -> str:
     """The names that may be said: of the brand, and those in the instruction. Only names, because
     TinyASR takes some thirty words of a hint, and rare ones of a long text would push them out."""
     reel = project.load().data
-    text = reel["brief"]["text"]
-    foreign = re.search("[а-яё]", text, re.IGNORECASE) is not None
-    out = [Look(project, reel.get("brand")).data["name"]]
-    end = -1
-    for found in re.finditer(r"[^\W_]+", text):
-        word = found[0]
-        begins = not text[: found.start()].strip(' \t"«“(') or bool(
-            re.search(r"[.!?\n]\W*$", text[: found.start()])
-        )
-        named = word[0].isupper() and not begins or word[1:] != word[1:].lower()
-        if named or (foreign and word.isascii() and word.isalpha()):
-            if text[end : found.start()].isspace() and end >= 0:  # "Google Play" is one name
-                out[-1] += f" {word}"
-            else:
-                out.append(word)
-            end = found.end()
-    return ", ".join(name for name in out if name)
+    brand = Look(project, reel.get("brand")).data["name"]
+    return ", ".join(filter(None, [brand, *spelling.mentioned(reel["brief"]["text"])]))
 
 
 def _checker(options: dict, seconds: float, home: Path) -> str | None:

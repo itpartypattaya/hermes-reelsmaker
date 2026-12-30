@@ -390,6 +390,8 @@ function describe(t, changes) {
       return t("coverChanged");
     if ("accent" in fields)
       return t(fields.accent === false ? "accentOff" : "accentOn");
+    if ("names" in fields)
+      return t(fields.names === "russian" ? "namesRussian" : fields.names === "heard" ? "namesHeard" : "namesOwn");
     if ("highlight" in fields)
       return t(fields.highlight === false ? "markOff" : "markOn");
     if ("brand" in fields || "layout" in fields)
@@ -2009,8 +2011,8 @@ import { useEffect as useEffect3, useLayoutEffect as useLayoutEffect2, useMemo a
 // studio/tabs.jsx
 import { Fragment as Fragment3, useMemo as useMemo3, useRef as useRef2, useState as useState3 } from "react";
 import { jsx as jsx4, jsxs as jsxs4 } from "react/jsx-runtime";
-function Read({ studio, side, word, setWord, cuts = true, onCut, mark }) {
-  const { t, reel, clock: clock2, lang } = studio;
+function Read({ studio, side, word, setWord, cuts = true, onCut, mark, edit }) {
+  const { t, reel, clock: clock2, lang, editable } = studio;
   const now = useClock(clock2, (at) => {
     for (const clip of reel.clips)
       for (const each of clip.words)
@@ -2103,6 +2105,10 @@ function Read({ studio, side, word, setWord, cuts = true, onCut, mark }) {
                     "»"
                   ]
                 }),
+                picked.heard && /* @__PURE__ */ jsx4("span", {
+                  className: "dim",
+                  children: t("heardAs", picked.heard)
+                }),
                 picked.doubt && /* @__PURE__ */ jsx4("span", {
                   className: "dim",
                   children: t("unsure")
@@ -2127,6 +2133,13 @@ function Read({ studio, side, word, setWord, cuts = true, onCut, mark }) {
                       className: "btn sm",
                       onClick: () => mark(picked.start, t("fixWord", picked.text), true),
                       children: t("fixInChat")
+                    }),
+                    picked.heard && edit && /* @__PURE__ */ jsx4("button", {
+                      className: "btn sm",
+                      "data-act": "asHeard",
+                      disabled: !editable,
+                      onClick: () => edit({ op: "caption", clip: clip.clip, words: picked.words, text: null }),
+                      children: t("asHeard")
                     })
                   ]
                 })
@@ -3722,7 +3735,7 @@ function Studio({ ctx, net, news }) {
     content = /* @__PURE__ */ jsx6(Trouble, {
       t,
       head: errorOf(t, trouble),
-      text: t("brokenText"),
+      text: t(trouble === "unknown_schema" ? "newerText" : "brokenText"),
       act: { label: t("again"), run: () => look.current() }
     });
   else if (!id && !list)
@@ -3759,6 +3772,7 @@ function Studio({ ctx, net, news }) {
   else if (tab === "text")
     content = /* @__PURE__ */ jsx6(TextTab, {
       studio,
+      edit,
       word,
       setWord,
       mark,
@@ -4335,15 +4349,16 @@ var STRINGS = {
     enable: "Turn the plugin on for this agent, then open the Studio again.",
     again: "Try again",
     askAgent: "Ask the agent",
-    errors: { no_model: "A speech model is needed", not_yet: "This version cannot draw that yet", bad_file: "The file cannot be read", broken: "The project cannot be read", no_libraries: "The media libraries are not here yet", little_memory: "Too little free memory" },
+    errors: { no_model: "A speech model is needed", not_yet: "This version cannot draw that yet", bad_file: "The file cannot be read", broken: "The project cannot be read", unknown_schema: "Hermes has to be restarted", no_libraries: "The media libraries are not here yet", little_memory: "Too little free memory" },
     setup: "Installing the libraries",
     setupTitle: "Getting ready to work with video",
     setupLibraries: "Media libraries, about 450 MB.",
     setupModel: "The model that turns Russian and English speech into words, 40 MB. Another language needs a larger one: the agent asks about it when it meets one.",
     setupNote: "This happens once. You can close the Studio.",
     install: "Install",
+    newerText: "The plugin was updated, and Hermes still runs the old one. The reel is whole.",
     brokenText: "Its versions are kept. Ask the agent to recover the reel.",
-    phases: { empty: "waits for files", setup: "in work", fetch: "in work", waiting: "waits", transcribe: "in work", work: "in work", render: "in work", draft: "draft", stale: "draft", final: "final", error: "stopped", broken: "damaged" },
+    phases: { empty: "waits for files", setup: "in work", fetch: "in work", waiting: "waits", transcribe: "in work", work: "in work", render: "in work", draft: "draft", stale: "draft", final: "final", error: "stopped", broken: "damaged", newer: "restart Hermes" },
     stepOf: (n, of) => `step ${n} of ${of}`,
     steps: { ...["Files taken", "Speech to text", "Choosing the cut", "Drawing the picture", "Sound", "Draft"] },
     now: { ...["Taking the files", "Listening to the speech", "Choosing what stays", "Drawing the picture", "Levelling the sound", "Finishing the draft"] },
@@ -4469,6 +4484,9 @@ var STRINGS = {
     markOff: "The spoken word is not marked",
     accentOn: "Accent in the hook is on",
     accentOff: "Accent in the hook is off",
+    namesOwn: "Names are written as their owners write them",
+    namesRussian: "Names are written in Russian letters",
+    namesHeard: "Names are written as they were heard",
     brandChanged: "Look of the reel changed",
     musicLevel: (n) => `Music: ${n} dB`,
     notes: {
@@ -4512,6 +4530,8 @@ var STRINGS = {
     noWords: "no words",
     textLater: "The text appears when the speech is read.",
     fixWord: (said) => `fix the caption “${said}”: `,
+    heardAs: (said) => `Heard: “${said}”.`,
+    asHeard: "As it was heard",
     noBrief: "There is no instruction yet. Write in the chat what the reel should be.",
     notUnderstood: "It is not a part of any task. Answer in the chat what is meant.",
     checkYourself: "Code cannot check this, look yourself.",
@@ -4591,14 +4611,15 @@ var STRINGS = {
     enable: "Включи плагин для этого агента и открой Студию снова.",
     again: "Повторить",
     askAgent: "Спросить агента",
-    errors: { no_model: "Нужна модель для расшифровки речи", not_yet: "Такое эта версия рисовать ещё не умеет", bad_file: "Файл не читается", broken: "Проект не читается", no_libraries: "Нет библиотек для видео", little_memory: "Мало свободной памяти" },
+    errors: { no_model: "Нужна модель для расшифровки речи", not_yet: "Такое эта версия рисовать ещё не умеет", bad_file: "Файл не читается", broken: "Проект не читается", unknown_schema: "Нужно перезапустить Hermes", no_libraries: "Нет библиотек для видео", little_memory: "Мало свободной памяти" },
     setup: "Ставлю библиотеки",
     setupTitle: "Готовлюсь работать с видео",
     setupLibraries: "Библиотеки для видео, около 450 МБ.",
     setupModel: "Модель, которая превращает русскую и английскую речь в текст, 40 МБ. Для другого языка нужна модель побольше: агент спросит, когда встретит его.",
     setupNote: "Это делается один раз. Студию можно закрыть.",
     install: "Поставить",
-    phases: { empty: "ждёт файлы", setup: "в работе", fetch: "в работе", waiting: "ждёт", transcribe: "в работе", work: "в работе", render: "в работе", draft: "черновик", stale: "черновик", final: "финал", error: "остановлен", broken: "повреждён" },
+    phases: { empty: "ждёт файлы", setup: "в работе", fetch: "в работе", waiting: "ждёт", transcribe: "в работе", work: "в работе", render: "в работе", draft: "черновик", stale: "черновик", final: "финал", error: "остановлен", broken: "повреждён", newer: "перезапусти Hermes" },
+    newerText: "Плагин обновился, а Hermes ещё работает со старым. С роликом всё в порядке.",
     brokenText: "Его версии сохранены. Попроси агента восстановить ролик.",
     stepOf: (n, of) => `шаг ${n} из ${of}`,
     steps: { ...["Файлы приняты", "Речь в текст", "Выбор кусков", "Картинка", "Звук", "Черновик"] },
@@ -4725,6 +4746,9 @@ var STRINGS = {
     markOff: "Подсветка слова выключена",
     accentOn: "Акцент в хуке включён",
     accentOff: "Акцент в хуке выключен",
+    namesOwn: "Названия пишутся официально",
+    namesRussian: "Названия пишутся по-русски",
+    namesHeard: "Названия пишутся как услышаны",
     brandChanged: "Изменён вид ролика",
     musicLevel: (n) => `Музыка: ${n} дБ`,
     notes: {
@@ -4768,6 +4792,8 @@ var STRINGS = {
     noWords: "без слов",
     textLater: "Текст появится, когда закончу расшифровку.",
     fixWord: (said) => `исправь в субтитрах «${said}»: `,
+    heardAs: (said) => `Услышано: «${said}».`,
+    asHeard: "Как услышано",
     noBrief: "Инструкции пока нет. Напиши в чате, каким должен быть ролик.",
     notUnderstood: "Не попало ни в один пункт. Ответь в чате, что имелось в виду.",
     checkYourself: "Кодом это не проверить, посмотри сам.",

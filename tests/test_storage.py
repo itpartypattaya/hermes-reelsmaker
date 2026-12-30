@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
 import time
@@ -235,6 +236,20 @@ def test_damaged_project_is_reported_kept_aside_and_recovered(talk, content):
     assert talk.content() == good
     assert (talk.project.folder / "reel.broken.json").read_bytes() == content
     assert talk.edit({"op": "set", "brand": "camp"})["rev"] == rev + 1
+
+
+def test_a_reel_of_a_newer_plugin_is_not_called_damaged_and_not_rolled_back(talk):
+    """After an update a Hermes that was not restarted reads new reels with the old code."""
+    talk.edit({"op": "cut", "clip": "c1", "from": "w3", "to": "w4"})
+    path = talk.project.folder / "reel.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["captions"]["dances"] = True
+    path.write_text(json.dumps(data), encoding="utf-8")
+    written = path.read_bytes()
+    for read in (talk.project.load, talk.project.recover):
+        with pytest.raises(UnknownSchema, match="restart Hermes"):
+            read()
+    assert path.read_bytes() == written
 
 
 def test_missing_reel_file_is_recovered(talk):

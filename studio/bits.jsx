@@ -34,6 +34,7 @@ export function describe(t, changes) {
     if ('music' in fields) return t(fields.music ? 'musicAdded' : 'musicGone')
     if ('cover' in fields) return t('coverChanged')
     if ('accent' in fields) return t(fields.accent === false ? 'accentOff' : 'accentOn')
+    if ('names' in fields) return t(fields.names === 'russian' ? 'namesRussian' : fields.names === 'heard' ? 'namesHeard' : 'namesOwn')
     if ('highlight' in fields) return t(fields.highlight === false ? 'markOff' : 'markOn')
     if ('brand' in fields || 'layout' in fields) return t('brandChanged')
     const text = t(`did.${change.op}`, change.op === 'undo' ? change.to : change.said ?? '')

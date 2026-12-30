@@ -202,7 +202,11 @@ def _words(reel: Reel, clip: dict, at: int, doubts: set[str]) -> list[dict]:
         row |= {"start": when(run[0].shown[0]), "end": when(run[-1].shown[1])}
         if fix:
             row["fixed"] = True
-        elif run[0].id in doubts:
+            heard = " ".join(word.text for word in run)
+            if heard != fix["text"]:
+                row |= {"heard": heard, "words": fix["words"]}
+        # The lists change how a name is written and know nothing of how well it was heard.
+        if (not fix or fix.get("auto")) and any(word.id in doubts for word in run):
             row["doubt"] = True
         out.append(row)
     return out
@@ -362,7 +366,7 @@ def _change(args: dict, change: dict) -> dict:
     if args["op"] == "undo":
         return {"op": "undo", "to": change["to"]}
     if args["op"] == "set":
-        names = ("music", "layout", "style", "highlight", "accent", "brand", "cover")
+        names = ("music", "layout", "style", "highlight", "accent", "names", "brand", "cover")
         row["fields"] = {k: v for k, v in args.items() if k in names}
     if "“" in change["text"]:  # the words that were cut, returned or shown instead
         row["said"] = change["text"].split("“", 1)[1].rsplit("”", 1)[0]

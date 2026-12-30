@@ -1,0 +1,192 @@
+# How names are written, see ../spelling.py. Five columns between tabs:
+# the name	in Russian letters	kind	sure: heard so, means nothing else	ask: heard so, also an ordinary word
+Telegram	Телеграм	social	телеграм,телеграмм	
+Instagram	Инстаграм	social	инстаграм,инстаграмм	инста
+Facebook	Фейсбук	social	фейсбук,фэйсбук	
+WhatsApp	Ватсап	social	ватсап,вотсап,вацап,вотсапп,ватсапп	
+YouTube	Ютуб	social	ютуб,ютюб,ютьюб	
+YouTube Shorts	Ютуб Шортс	social	ютуб шортс,ютюб шортс,ютьюб шортс	
+Shorts	Шортс	social	шортс	
+Reels	Рилс	social	рилс,рилз	
+TikTok	Тикток	social	тикток,тик ток	
+ВКонтакте		social	вконтакте	в контакте
+VK	ВК	social	=вк	
+Threads	Тредс	social	тредс,трэдс	
+LinkedIn	Линкедин	social	линкедин,линкдин	
+Pinterest	Пинтерест	social	пинтерест	
+Discord	Дискорд	social	дискорд	
+Viber	Вайбер	social	вайбер	
+Snapchat	Снапчат	social	снапчат,снэпчат	
+Twitch	Твич	social	твич	
+Rutube	Рутуб	social	рутуб,рутьюб	
+Zoom	Зум	service		зум
+Google	Гугл	it	гугл	
+Google Docs	Гугл Докс	service	гугл докс,гугл доки	
+Google Drive	Гугл Драйв	service	гугл драйв	
+Google Диск	Гугл Диск	service	гугл диск	
+Google Play	Гугл Плей	service	гугл плей	
+Google Ads	Гугл Адс	service	гугл адс,гугл эдс	
+Gmail	Джимейл	service	джимейл,джимэйл	
+App Store	Апп Стор	service	эпстор,эпп стор,апстор,апп стор,эп стор	
+Notion	Ноушен	service	ноушен,ноушн,ноушэн	
+Trello	Трелло	service	трелло	
+Slack	Слак	service	слак,слэк	
+Tilda	Тильда	service		тильда
+Canva	Канва	service		канва
+Canva Pro	Канва Про	service		канва про
+Figma	Фигма	service	фигма	
+Photoshop	Фотошоп	service	фотошоп	
+Blender	Блендер	service		блендер
+CapCut	Капкат	service	капкат,кэпкат,кап кат,кэп кат	
+Premiere Pro	Премьер Про	service		премьер про
+DaVinci Resolve	Давинчи Резолв	service	давинчи резолв,да винчи резолв	
+WordPress	Вордпресс	service	вордпресс,вордпрес	
+Битрикс24		service	битрикс двадцать четыре,битрикс 24	
+amoCRM	амоСРМ	service	амо срм,амо си эр эм,амоцрм,амосрм	
+GitHub	Гитхаб	service	гитхаб,гит хаб	
+Docker	Докер	service		докер
+Word	Ворд	service	ворд	
+Excel	Эксель	service	эксель	
+PowerPoint	Пауэрпоинт	service	пауэрпоинт,павер поинт,пауэр поинт,паверпоинт	
+Miro	Миро	service		миро
+Steam	Стим	service		стим
+Netflix	Нетфликс	brand	нетфликс	
+Spotify	Спотифай	brand	спотифай	
+Uber	Убер	brand	=убер,=убера,=убером,=убере	
+Airbnb	Эйрбиэнби	brand	эйрбиэнби,эйр би эн би	
+Booking.com	Букинг	brand	букинг ком,букинг точка ком	букинг
+AliExpress	Алиэкспресс	brand	алиэкспресс,али экспресс	
+Amazon	Амазон	brand		амазон
+Wildberries	Вайлдберриз	brand	вайлдберриз,вайлдберрис,валдберис,вайлдберис,валдберриз	=вб
+Ozon	Озон	brand		озон
+Авито		brand	авито	
+Яндекс		brand	яндекс	
+Сбер		brand	сбер	
+Nike	Найк	brand	найк,=найки	
+Adidas	Адидас	brand	адидас	
+IKEA	Икея	brand	икея	
+LEGO	Лего	brand	лего	
+Starbucks	Старбакс	brand	старбакс	
+McDonald's	Макдоналдс	brand	макдональдс,макдоналдс	
+Coca-Cola	Кока-Кола	brand	кока кола	
+BMW	БМВ	brand	=бмв,бэ эм вэ	
+Apple	Эпл	it	эпл,эппл	
+Microsoft	Майкрософт	it	майкрософт	
+Meta	Мета	it		мета
+NVIDIA	Нвидиа	it	нвидиа,энвидиа,нвидия,энвидия	
+Intel	Интел	it	интел	
+Samsung	Самсунг	it	самсунг	
+Xiaomi	Сяоми	it	сяоми,ксиаоми,ксяоми	
+Huawei	Хуавей	it	хуавей	
+Sony	Сони	it		сони
+Canon	Кэнон	it	кэнон	
+GoPro	ГоуПро	device	гопро,гоу про	
+DJI	ДиДжиАй	it	диджиай,ди джи ай	
+Dyson	Дайсон	brand	дайсон	
+Tesla	Тесла	it		тесла
+SpaceX	СпейсИкс	it	спейс икс,спейсикс,спэйс икс	
+Adobe	Адоби	it	адоби	
+Oracle	Оракл	it	оракл	
+iPhone	айфон	device	айфон	
+iPad	айпад	device	айпад	
+MacBook	макбук	device	макбук,мак бук	
+AirPods	эйрподс	device	эйрподс,аирподс,эйр подс	
+Android	Андроид	device	андроид	
+Windows	Виндовс	device	виндовс,виндоус	
+iOS	айос	device	айос,ай о эс	
+OpenAI	ОпенЭйАй	ai	опенэйай,опен эй ай,опен ай,опенаи,опен аи	
+ChatGPT	ЧатГПТ	ai	чат гпт,чат gpt,чатгпт,чат джи пи ти,чат джипити,чатджипити,чат жпт	
+GPT	ГПТ	ai	джипити,джи пи ти	
+Anthropic	Антропик	ai	антропик,энтропик	
+Claude	Клод	ai		клод
+Claude Code	Клод Код	ai	клод код	
+Claude Opus	Клод Опус	ai	клод опус	
+Claude Sonnet	Клод Соннет	ai	клод соннет,клод сонет	
+Gemini	Джемини	ai	джемини,джеминай	
+DeepSeek	Дипсик	ai	дипсик,дип сик	
+Midjourney	Миджорни	ai	миджорни,мид джорни	
+Stable Diffusion	Стейбл Диффьюжн	ai	стейбл дифьюжн,стейбл диффьюжн,стейбл диффужн,стейбл дифужн	
+Perplexity	Перплексити	ai	перплексити	
+Copilot	Копайлот	ai	копайлот,ко пайлот	
+Cursor	Курсор	ai		курсор
+Grok	Грок	ai	грок	
+Qwen	Квен	ai	квен	
+Llama	Лама	ai		лама
+Mistral	Мистраль	ai		мистраль
+Mistral AI	Мистраль ЭйАй	ai	мистраль эй ай	
+Hugging Face	Хаггинг Фейс	ai	хаггинг фейс,хагинг фейс	
+Suno	Суно	ai	суно	
+ElevenLabs	Элевенлабс	ai	элевен лабс,илевен лабс,элевенлабс	
+HeyGen	ХейГен	ai	хейген,хэйген,хей ген	
+Runway	Ранвей	ai	ранвей,ранвэй	
+Kling	Клинг	ai		клинг
+Kling AI	Клинг ЭйАй	ai	клинг эй ай	
+Sora	Сора	ai		сора
+Veo	Вео	ai	вео	
+Flux	Флакс	ai	флакс	флюкс
+Nano Banana	Нано Банана	ai	нано банана,нанобанана	
+NotebookLM	Ноутбук ЭлЭм	ai	ноутбук эл эм,ноутбук лм	
+Lovable	Ловабл	ai	ловабл	
+YandexGPT	ЯндексГПТ	ai	яндекс гпт,яндекс джипити,яндекс gpt	
+GigaChat	Гигачат	ai	гигачат,гига чат	
+Whisper	Виспер	ai	виспер	
+n8n		ai	эн восемь эн,эн эйт эн,=н8н	
+AI	ИИ	term	эй ай	
+LLM		term	эл эл эм	
+CRM	СРМ	term	си эр эм,=црм,=срм	
+SEO	СЕО	term	эс и о,эс е о	=сео
+SMM	СММ	term	эсэмэм,=смм,эс эм эм	
+HR	эйчар	term	эйчар,эйч ар	
+IT	айти	term	айти,ай ти	
+B2B		term	би ту би,=б2б	
+B2C		term	би ту си,=б2с	
+CPC		term	си пи си	
+CTR		term	си ти ар	
+ROI		term	ар о ай	
+KPI		term	кей пи ай,кипиай,=кпиай	
+A/B-тест		term	эй би тест,а б тест,ab тест,аб тест,a b тест	
+UGC		term	ю джи си	
+API		term	эй пи ай,апиай	
+MVP		term	эм ви пи	
+UX		term	ю икс	
+UI		term	ю ай	
+VPN	ВПН	term	=впн,ви пи эн	
+PDF	ПДФ	term	=пдф,пи ди эф	
+QR-код		term	кьюар код,куар код,кью ар код,qr код	
+email	имейл	term	имейл,емейл	
+Python	Питон	term		питон
+Java	Джава	term	джава	
+JavaScript	Джаваскрипт	term	джаваскрипт,джава скрипт	
+TypeScript	Тайпскрипт	term	тайпскрипт,тайп скрипт	
+Wi-Fi	вайфай	term	вайфай,вай фай	
+Bluetooth	блютус	term	блютуз,блютус	
+USB		term	ю эс би,юэсби	
+оффер		term	офер	
+лендинг		term	линдинг,лэндинг	
+дедлайн		term	дэдлайн	
+сторис		term	сториз	
+Илон Маск		person	илон маск,элон маск,илон макс	
+Стив Джобс		person	стив джобс	
+Билл Гейтс		person	билл гейтс,бил гейтс	
+Марк Цукерберг		person	марк цукерберг,марк цукенберг,марк цукерберк	
+Цукерберг		person	цукерберг	
+Джефф Безос		person	джефф безос,джеф безос	
+Павел Дуров		person	павел дуров	
+Дуров		person	дуров	
+Сэм Альтман		person	сэм альтман,сем альтман,сэм олтман	
+Дарио Амодеи		person	дарио амодеи,дарио амодей	
+Дженсен Хуанг		person	дженсен хуанг,джонсон хуанг,дженсон хуанг	
+Тим Кук		person	тим кук	
+Сатья Наделла		person	сатья наделла,сатья надела	
+Сундар Пичаи		person	сундар пичаи,сундар пичай	
+Ларри Пейдж		person	ларри пейдж,лари пейдж	
+Сергей Брин		person	сергей брин	
+Илья Суцкевер		person	илья суцкевер,илья суцкевар	
+Андрей Карпаты		person	андрей карпаты	
+Демис Хассабис		person	демис хассабис,демис хасабис	
+Уоррен Баффетт		person	уоррен баффет,уорен баффет,уоррен баффетт,уорен баффетт	
+Роберт Кийосаки		person	роберт кийосаки,роберт киосаки	
+Тони Роббинс		person	тони роббинс,тони робинс	
+Стивен Кови		person	стивен кови	
+Герман Греф		person	герман греф	
+Гэри Вайнерчук		person	гэри вайнерчук,гари вайнерчук,гери вайнерчук	

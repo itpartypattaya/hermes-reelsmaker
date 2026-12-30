@@ -23,6 +23,10 @@ class Invalid(ValueError):
     """Data that does not describe a reel. Callers turn it into a ProjectError."""
 
 
+class Unknown(Invalid):
+    """A field that is not known here: a typo in an edit, a newer plugin in a stored reel."""
+
+
 def is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
@@ -101,7 +105,7 @@ def shape(required: dict, optional: dict | None = None) -> Callable[[Any, str], 
         obj(value, where)
         for name in value:
             if name not in required and name not in optional:
-                raise Invalid(f"{where}: unknown field {name!r}")
+                raise Unknown(f"{where}: unknown field {name!r}")
         for name, check_field in required.items():
             if name not in value:
                 raise Invalid(f"{where}: field {name!r} is missing")
@@ -220,10 +224,16 @@ REEL = shape(
         "clips": list_of(shape(CLIP, CLIP_OPTIONAL)),
         "dropped": list_of(shape({**CLIP, "after": name}, {**CLIP_OPTIONAL, "why": text})),
         "captions": shape(
-            {"edits": list_of(shape({"clip": ident, "words": list_of(ident), "text": text}))},
+            {
+                "edits": list_of(
+                    # `auto`: made by the lists of names and not by a hand, see spelling.py.
+                    shape({"clip": ident, "words": list_of(ident), "text": text}, {"auto": flag})
+                )
+            },
             # `highlight`: the word that is said now is marked. A reel without the field was made
             # before there was one, and its words come one by one in one colour.
-            {"style": name, "highlight": flag},
+            # `names`: how they are written; without it, as in older reels, as they are heard.
+            {"style": name, "highlight": flag, "names": one_of("official", "russian", "heard")},
         ),
         "scenes": list_of(shape({"id": ident, "type": name, "at": address, "props": obj})),
         "inserts": list_of(

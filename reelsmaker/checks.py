@@ -75,6 +75,8 @@ def _on_screen(reel: Reel) -> list[tuple[str, str, int | None, str]]:
     if cover.get("text"):
         out.append(("cover", "cover", None, f"{cover.get('small', '')} {cover['text']}".strip()))
     for fix in reel.data["captions"]["edits"]:
+        if fix.get("auto"):  # another spelling of what was said: the 2 of B2B is no number
+            continue
         words = {"clip": fix["clip"], "from": fix["words"][0], "to": fix["words"][-1]}
         if place := reel.frames(words):
             out.append((fix["clip"], "captions", place[0], fix["text"]))

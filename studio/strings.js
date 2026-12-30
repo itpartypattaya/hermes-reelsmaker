@@ -17,10 +17,11 @@ export const STRINGS = {
     staleNote: 'Captions, titles and the order of clips are already new. Inserts, camera and sound change after an update.', update: 'Update the draft',
     offlineNote: 'Showing the last thing that came. If something was being made, it goes on at the agent. Connecting again…', reconnect: 'Connect now',
     enable: 'Turn the plugin on for this agent, then open the Studio again.', again: 'Try again', askAgent: 'Ask the agent',
-    errors: { no_model: 'A speech model is needed', not_yet: 'This version cannot draw that yet', bad_file: 'The file cannot be read', broken: 'The project cannot be read', no_libraries: 'The media libraries are not here yet', little_memory: 'Too little free memory' },
+    errors: { no_model: 'A speech model is needed', not_yet: 'This version cannot draw that yet', bad_file: 'The file cannot be read', broken: 'The project cannot be read', unknown_schema: 'Hermes has to be restarted', no_libraries: 'The media libraries are not here yet', little_memory: 'Too little free memory' },
     setup: 'Installing the libraries', setupTitle: 'Getting ready to work with video', setupLibraries: 'Media libraries, about 450 MB.', setupModel: 'The model that turns Russian and English speech into words, 40 MB. Another language needs a larger one: the agent asks about it when it meets one.', setupNote: 'This happens once. You can close the Studio.', install: 'Install',
+    newerText: 'The plugin was updated, and Hermes still runs the old one. The reel is whole.',
     brokenText: 'Its versions are kept. Ask the agent to recover the reel.',
-    phases: { empty: 'waits for files', setup: 'in work', fetch: 'in work', waiting: 'waits', transcribe: 'in work', work: 'in work', render: 'in work', draft: 'draft', stale: 'draft', final: 'final', error: 'stopped', broken: 'damaged' },
+    phases: { empty: 'waits for files', setup: 'in work', fetch: 'in work', waiting: 'waits', transcribe: 'in work', work: 'in work', render: 'in work', draft: 'draft', stale: 'draft', final: 'final', error: 'stopped', broken: 'damaged', newer: 'restart Hermes' },
     // steps
     stepOf: (n, of) => `step ${n} of ${of}`, steps: { ...['Files taken', 'Speech to text', 'Choosing the cut', 'Drawing the picture', 'Sound', 'Draft'] },
     now: { ...['Taking the files', 'Listening to the speech', 'Choosing what stays', 'Drawing the picture', 'Levelling the sound', 'Finishing the draft'] },
@@ -56,7 +57,7 @@ export const STRINGS = {
       move: () => 'A clip moved', trim: () => 'An edge trimmed', look: () => 'Camera or look of a clip changed', add_clip: () => 'A clip added', caption: said => `Captions: “${said}”`, add_scene: said => `Title added: “${said}”`, change_scene: said => `Title changed: “${said}”`,
       remove_scene: () => 'Title removed', add_insert: () => 'Insert added', change_insert: () => 'Insert changed', remove_insert: () => 'Insert removed', set: () => 'Settings of the reel changed', undo: said => `Undone, as in version ${said}`
     },
-    musicFrom: time => `Music from ${time}`, musicAdded: 'Music added', musicGone: 'Music taken out', coverChanged: 'Cover changed', markOn: 'The spoken word is marked', markOff: 'The spoken word is not marked', accentOn: 'Accent in the hook is on', accentOff: 'Accent in the hook is off', brandChanged: 'Look of the reel changed',
+    musicFrom: time => `Music from ${time}`, musicAdded: 'Music added', musicGone: 'Music taken out', coverChanged: 'Cover changed', markOn: 'The spoken word is marked', markOff: 'The spoken word is not marked', accentOn: 'Accent in the hook is on', accentOff: 'Accent in the hook is off', namesOwn: 'Names are written as their owners write them', namesRussian: 'Names are written in Russian letters', namesHeard: 'Names are written as they were heard', brandChanged: 'Look of the reel changed',
     musicLevel: n => `Music: ${n} dB`,
     notes: {
       left: () => 'What stood on this place left the reel with it and returns with it.', returned: () => 'What stood on this place is in the reel again.', shorter: () => 'What stands on this phrase got shorter.', longer: () => 'What stands on this phrase got longer.',
@@ -70,7 +71,7 @@ export const STRINGS = {
     noChat: 'Open a chat next to the Studio and press once more.', busyAgent: 'The agent is answering in the chat, the tracks are closed meanwhile.',
     // captions
     readFirst: 'Read it before the final.', doubts: n => `Underlined are the words to check first: ${n}. There may be mistakes in others too.`, noDoubts: 'No word is marked, and there may still be mistakes: check names and numbers.', nextDoubt: 'Show the next one', hideCuts: 'Hide what was cut', showCuts: 'Show what was cut',
-    unsure: 'This may be another word. Listen to it.', listen: 'Listen', fixInChat: 'Fix it in the chat', noWords: 'no words', textLater: 'The text appears when the speech is read.', fixWord: said => `fix the caption “${said}”: `,
+    unsure: 'This may be another word. Listen to it.', listen: 'Listen', fixInChat: 'Fix it in the chat', noWords: 'no words', textLater: 'The text appears when the speech is read.', fixWord: said => `fix the caption “${said}”: `, heardAs: said => `Heard: “${said}”.`, asHeard: 'As it was heard',
     // instruction
     noBrief: 'There is no instruction yet. Write in the chat what the reel should be.', notUnderstood: 'It is not a part of any task. Answer in the chat what is meant.', checkYourself: 'Code cannot check this, look yourself.', recheck: 'Changed after an edit, being checked again.', todo: 'Not done yet.', failed: 'It did not work out.',
     // files
@@ -94,9 +95,10 @@ export const STRINGS = {
     staleNote: 'Субтитры, титры и порядок кусков уже новые. Вставки, камера и звук обновятся после пересборки.', update: 'Обновить черновик',
     offlineNote: 'Показываю последнее, что успел загрузить. Если шла сборка, она продолжается у агента. Подключаюсь снова…', reconnect: 'Подключиться сейчас',
     enable: 'Включи плагин для этого агента и открой Студию снова.', again: 'Повторить', askAgent: 'Спросить агента',
-    errors: { no_model: 'Нужна модель для расшифровки речи', not_yet: 'Такое эта версия рисовать ещё не умеет', bad_file: 'Файл не читается', broken: 'Проект не читается', no_libraries: 'Нет библиотек для видео', little_memory: 'Мало свободной памяти' },
+    errors: { no_model: 'Нужна модель для расшифровки речи', not_yet: 'Такое эта версия рисовать ещё не умеет', bad_file: 'Файл не читается', broken: 'Проект не читается', unknown_schema: 'Нужно перезапустить Hermes', no_libraries: 'Нет библиотек для видео', little_memory: 'Мало свободной памяти' },
     setup: 'Ставлю библиотеки', setupTitle: 'Готовлюсь работать с видео', setupLibraries: 'Библиотеки для видео, около 450 МБ.', setupModel: 'Модель, которая превращает русскую и английскую речь в текст, 40 МБ. Для другого языка нужна модель побольше: агент спросит, когда встретит его.', setupNote: 'Это делается один раз. Студию можно закрыть.', install: 'Поставить',
-    phases: { empty: 'ждёт файлы', setup: 'в работе', fetch: 'в работе', waiting: 'ждёт', transcribe: 'в работе', work: 'в работе', render: 'в работе', draft: 'черновик', stale: 'черновик', final: 'финал', error: 'остановлен', broken: 'повреждён' },
+    phases: { empty: 'ждёт файлы', setup: 'в работе', fetch: 'в работе', waiting: 'ждёт', transcribe: 'в работе', work: 'в работе', render: 'в работе', draft: 'черновик', stale: 'черновик', final: 'финал', error: 'остановлен', broken: 'повреждён', newer: 'перезапусти Hermes' },
+    newerText: 'Плагин обновился, а Hermes ещё работает со старым. С роликом всё в порядке.',
     brokenText: 'Его версии сохранены. Попроси агента восстановить ролик.',
     stepOf: (n, of) => `шаг ${n} из ${of}`, steps: { ...['Файлы приняты', 'Речь в текст', 'Выбор кусков', 'Картинка', 'Звук', 'Черновик'] },
     now: { ...['Принимаю файлы', 'Расшифровываю речь', 'Выбираю, что оставить', 'Рисую картинку', 'Выравниваю звук', 'Заканчиваю черновик'] },
@@ -128,7 +130,7 @@ export const STRINGS = {
       move: () => 'Кусок переставлен', trim: () => 'Край подрезан', look: () => 'Изменена камера или вид куска', add_clip: () => 'Добавлен кусок', caption: said => `Субтитры: «${said}»`, add_scene: said => `Добавлен титр «${said}»`, change_scene: said => `Изменён титр «${said}»`,
       remove_scene: () => 'Титр убран', add_insert: () => 'Добавлена вставка', change_insert: () => 'Вставка изменена', remove_insert: () => 'Вставка убрана', set: () => 'Изменены настройки ролика', undo: said => `Отменено, снова как в версии ${said}`
     },
-    musicFrom: time => `Музыка с ${time}`, musicAdded: 'Добавлена музыка', musicGone: 'Музыка убрана', coverChanged: 'Изменена обложка', markOn: 'Подсветка слова включена', markOff: 'Подсветка слова выключена', accentOn: 'Акцент в хуке включён', accentOff: 'Акцент в хуке выключен', brandChanged: 'Изменён вид ролика',
+    musicFrom: time => `Музыка с ${time}`, musicAdded: 'Добавлена музыка', musicGone: 'Музыка убрана', coverChanged: 'Изменена обложка', markOn: 'Подсветка слова включена', markOff: 'Подсветка слова выключена', accentOn: 'Акцент в хуке включён', accentOff: 'Акцент в хуке выключен', namesOwn: 'Названия пишутся официально', namesRussian: 'Названия пишутся по-русски', namesHeard: 'Названия пишутся как услышаны', brandChanged: 'Изменён вид ролика',
     musicLevel: n => `Музыка: ${n} дБ`,
     notes: {
       left: () => 'То, что стояло на этом месте, ушло вместе с ним и вернётся вместе с ним.', returned: () => 'То, что стояло на этом месте, снова в ролике.', shorter: () => 'То, что держится за эту фразу, стало короче.', longer: () => 'То, что держится за эту фразу, стало длиннее.',
@@ -141,7 +143,7 @@ export const STRINGS = {
     lostAnswer: 'Связь прервалась во время правки. Проверь на экране, сделана ли она.', otherReel: name => `Агент работает над другим роликом: ${name}`, show: 'Показать', close: 'Закрыть',
     noChat: 'Открой чат рядом со Студией и нажми ещё раз.', busyAgent: 'Агент отвечает в чате, дорожки пока закрыты.',
     readFirst: 'Прочитай до финала.', doubts: n => `Подчёркнуты слова, которые стоит проверить первыми: ${n}. Ошибки могут быть и в других.`, noDoubts: 'Ни одно слово не отмечено, но ошибки всё равно могут быть: проверь имена и числа.', nextDoubt: 'Показать следующее', hideCuts: 'Скрыть вырезанное', showCuts: 'Показать вырезанное',
-    unsure: 'Возможно, здесь другое слово. Послушай.', listen: 'Послушать', fixInChat: 'Исправить в чате', noWords: 'без слов', textLater: 'Текст появится, когда закончу расшифровку.', fixWord: said => `исправь в субтитрах «${said}»: `,
+    unsure: 'Возможно, здесь другое слово. Послушай.', listen: 'Послушать', fixInChat: 'Исправить в чате', noWords: 'без слов', textLater: 'Текст появится, когда закончу расшифровку.', fixWord: said => `исправь в субтитрах «${said}»: `, heardAs: said => `Услышано: «${said}».`, asHeard: 'Как услышано',
     noBrief: 'Инструкции пока нет. Напиши в чате, каким должен быть ролик.', notUnderstood: 'Не попало ни в один пункт. Ответь в чате, что имелось в виду.', checkYourself: 'Кодом это не проверить, посмотри сам.', recheck: 'После правки проверяю заново.', todo: 'Ещё не сделано.', failed: 'Не вышло.',
     drop: 'Перетащи сюда видео, фото и музыку', choose: 'Выбрать файлы', bigFiles: 'Большие файлы тоже можно. Или пришли в чат ссылку на облако.', numbers: 'Номера не меняются: в чате можно писать «третье в начало».', heard: { silence: 'Без речи.', unclear: 'Кто-то говорит, но ни слова не разобрать. Напиши в чате, что там сказано или на каком языке.' }, video: 'Видео', photo: 'Фото', dropFirst: 'Перетащи файлы сюда или прикрепи в чате',
     uploading: (have, size, left) => `${have} из ${size} МБ${left ? `, осталось ${left}` : ''}`, minutes: n => (n < 1 ? 'меньше минуты' : `около ${Math.round(n)} мин`), broken: 'Связь прервалась. Продолжу с этого места сам.', paused: 'Остановлено. Продолжу с этого места.', reading: 'Читаю файл', libraries: 'Ждёт установки библиотек, потом пойдёт сам.', checking: 'Проверяю, что файл дошёл целиком',

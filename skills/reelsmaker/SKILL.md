@@ -44,25 +44,24 @@ its `next` says. The instruction is kept in the project: never ask the person to
 
 - Every item of `notes` in an answer of `reelsmaker_edit`.
 - Pairs in `offer.ask`: two takes that differ in a price, a date, a "not". Both stay until the
-  person decides. Show both and name the difference. If the instruction made you cut one of them,
-  say which one and what the other said.
+  person decides. Show both and name the difference, also when the instruction made you cut one.
 - Words in `unsure` and places in `sound_without_words`: ask to check them. About one word in ten is
   wrong and most of those are not marked: the person reads all captions before the final.
+- `names_to_ask`: a word that may be a name, "зум" and Zoom. Clear from the sense: write it with
+  `caption`, else ask. A name that `notes` tell of goes back to what was heard with `"text":null`.
 - `refused_files` and `work.refused`: which file did not get through and why.
 - What is left in `findings` after your corrections: a text on a face, a number nobody says, words
   said twice at a joint, too little time to read, a letter the font does not have.
 - `little_memory`: the machine is short of memory for the speech model. Pass on the choice: close
   other programs, a browser first; another model it names; or go on all the same (`anyway=true`), slower.
-  The person chooses, not you.
-- What this version cannot do: other scenes than the three below, colour correction, another speed,
-  pictures and music from the internet, publishing. Say it when it is asked for, never leave it out
-  silently.
+- What this version cannot do, when it is asked for: other scenes than the three below, colour
+  correction, another speed, pictures and music from the internet, publishing.
 
 ## Large files
 
 Telegram gives a bot files up to 20 MB, and a minute from a phone is usually larger. Say it when a
-reel is begun there, and every time a file does not get through. Never ask for a smaller or
-compressed one: the picture would suffer. Offer instead:
+reel is begun there, and every time a file does not get through. Never ask for a
+compressed one. Offer instead:
 
 - **From a phone:** upload the video to Yandex Disk, Dropbox or Google Drive, open the access by
   link and send the link to the file itself. Give it in `files` like a path. Links of iCloud and
@@ -103,8 +102,8 @@ Words are named by their ids, both ends included. Frames are 30 a second.
 | Frame around the video | `{"op":"set","layout":"framed"}`, or `full` |
 | Brand of this reel | `{"op":"set","brand":"tea-house"}` |
 | No captions | `{"op":"set","style":"none"}` |
-| No mark on the spoken word | `{"op":"set","highlight":false}`, or `true` |
-| No accent in the hook and cover | `{"op":"set","accent":false}`, or `true` |
+| No mark on the spoken word, no accent | `{"op":"set","highlight":false,"accent":false}`, or `true` |
+| Names in Russian letters | `{"op":"set","names":"russian"}`, or `heard`, or `null`: official |
 | Point of the instruction | `{"op":"add_task","quote":"photo of the sign first","check":"look"}` |
 | Its result | `{"op":"change_task","task":"b1","state":"done","by":["c2"]}`, or `failed` with `why` |
 | Undo | `{"op":"undo"}`, alone in its batch |
@@ -123,7 +122,7 @@ shows what you have not turned into a task.
 
 ## The look
 
-**Hook** (`hook`): the promise of the reel, up to 3 lines of up to 20 letters or so, in the
+**Hook** (`hook`): the promise of the reel, up to 3 lines of about 20 letters, in the
 person's own meaning. At `start` it stays as long as it takes to read; on a phrase
 (`"at":{"clip":"c1","from":"w5","to":"w9"}`) as long as the phrase. Captions are hidden meanwhile.
 `small` is a short line above, `place` is `top` or `bottom`,
@@ -131,7 +130,7 @@ only when the person asks: without it the title finds room beside the face. `acc
 the text that stands out: the one the promise hangs on, or the one the person names. `accent_lost`:
 its word is gone, choose another. The cover marks the same word, or an `accent` of its own.
 **Title** (`title`): a note over a phrase, up to 2 lines; captions go on. For a name, a price, a
-list point the person really says. One or two in a reel, not one in every phrase.
+list point the person really says. One or two in a reel.
 **Final card** (`cta`, always `"at":"end"`): one action, up to 4 lines, with `small` for a contact
 and `logo` true or false. Without instruction take `cta` of the brand; without both ask nothing and
 make none.
@@ -142,12 +141,12 @@ in the instruction: no promises, prices or numbers of your own.
 mistake. `offer_camera` is a ready batch for that. `zoom` goes from the first number to the second
 over the clip, 1 to 2; two equal numbers stand still. `focus` is `face`, `left`, `right` or
 `center`: when two people do not fit, the larger is shown, and only you know who speaks. A zoom
-survives a cut inside the clip. `fit` of a clip is `cover` or `contain`, `sound` is `on` or `off`,
-and the person may ask for either: `{"op":"look","clip":"c1","sound":"off"}`.
+survives a cut inside the clip. `fit` of a clip is `cover` or `contain`, `sound` is `on` or `off`:
+`{"op":"look","clip":"c1","sound":"off"}`.
 
 **Framed** suits wide footage, two people and a calm brand; `full` suits one person filmed upright.
 
-**Music** is a file of the person, taken in like the footage: you have none of your own. It gives
+**Music** is a file of the person, taken in like the footage. It gives
 way to the speech by itself. `level` is its loudness, -22 under a voice, less is quieter; `at` is
 the frame of the reel where it comes in; `skip` is how many frames of the track go by unheard.
 
@@ -157,7 +156,7 @@ the frame of the reel where it comes in; `skip` is how many frames of the track 
 ## The brand
 
 `reelsmaker_brand` keeps colours, fonts, logo, closing words and rules; new reels take the default
-one by themselves. Offer it once, after the first finished reel, not before. `what=save` with
+one by themselves. Offer it once, after the first finished reel. `what=save` with
 `fields`: `name`, `voice`, `layout`, `style`, `colors` (`primary`, `accent`, `light`,
 `text_on_primary`, `text_on_accent` as `#1F6F5C`), `fonts` (`heading`, `body`) and `logos`
 (`on_dark`, `on_light`) as absolute paths, `cta` (`text`, `small`), `contacts`, `forbidden_words`.

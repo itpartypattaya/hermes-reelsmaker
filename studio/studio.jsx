@@ -225,11 +225,11 @@ export function Studio({ ctx, net, news }) {
   const manual = mode === 'manual' && tab === 'edit'
   let content
   if (trouble === 'enable' || (!reel && offline)) content = <Trouble t={t} text={t(trouble === 'enable' ? 'enable' : 'offlineNote')} head={t('offline')} act={{ label: t('again'), run: () => look.current() }} />
-  else if (trouble && !reel) content = <Trouble t={t} head={errorOf(t, trouble)} text={t('brokenText')} act={{ label: t('again'), run: () => look.current() }} />
+  else if (trouble && !reel) content = <Trouble t={t} head={errorOf(t, trouble)} text={t(trouble === 'unknown_schema' ? 'newerText' : 'brokenText')} act={{ label: t('again'), run: () => look.current() }} />
   else if (!id && !list) content = <p className="hint">{t('loading')}</p>
   else if (!id || (reel && phase === 'empty' && tab !== 'files')) content = <div className="empty"><h2>{t('emptyTitle')}</h2><p>{t('emptyText')}</p><Drop t={t} onFiles={onFiles} first /><p className="small">{t('emptyPrivacy')}</p></div>
   else if (!reel) content = <p className="hint">{t('loading')}</p>
-  else if (tab === 'text') content = <TextTab studio={studio} word={word} setWord={setWord} mark={mark} onCut={cut => { turn('manual'); select(cut); clock.seek(find(reel, cut).start) }} />
+  else if (tab === 'text') content = <TextTab studio={studio} edit={edit} word={word} setWord={setWord} mark={mark} onCut={cut => { turn('manual'); select(cut); clock.seek(find(reel, cut).start) }} />
   else if (tab === 'brief') content = <BriefTab studio={studio} />
   else if (tab === 'files') content = <FilesTab studio={studio} uploads={uploads.filter(each => each.reel === reel.id)} control={control} onFiles={onFiles} install={install} />
   else if (mode === 'manual') content = <Manual studio={studio} note={note} selected={selected} select={select} zoom={zoom} setZoom={setZoom} edit={edit} mark={mark} dirty={saved === reel.rev || phase === 'stale'} goText={clip => { setTab('text'); setWord(`${clip.clip}/${clip.words[0].id}`); clock.seek(clip.words[0].start); requestAnimationFrame(() => box.current?.querySelector(`[data-word="${clip.clip}/${clip.words[0].id}"]`)?.scrollIntoView({ block: 'center' })) }} />
