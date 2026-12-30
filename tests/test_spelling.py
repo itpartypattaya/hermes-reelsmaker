@@ -42,7 +42,7 @@ def asked(text: str, lang: str = "ru", **more) -> list[str]:
         ("битрикс двадцать четыре", "Битрикс24"),
         ("эй би тест", "A/B-тест"),
         ("пишу в клод коде и в Claude Code", "пишу в Claude Code и в Claude Code"),
-        ("You tube уже открыт", "YouTube уже открыт"),
+        ("Chat gpt уже открыт", "ChatGPT уже открыт"),
     ],
 )
 def test_a_name_is_written_as_its_owner_writes_it(said, shown):
@@ -133,6 +133,27 @@ def test_all_names_in_russian_or_as_they_are_heard():
 )
 def test_english(said, shown):
     assert written(said, "en") == shown
+
+
+@pytest.mark.parametrize(
+    ("said", "lang"),
+    [
+        ("As a I think so.", "en"),
+        ("It was a I guess.", "en"),
+        ("We open a I mean we close", "en"),
+        ("What's app doing here?", "en"),
+        ("See you tube is broken", "en"),
+        ("The cap cut my finger", "en"),
+        ("We stopped mid journey", "en"),
+        ("Hey Gen how are you", "en"),
+        ("Put your face book down", "en"),
+        ("И письмо, и мейл пришли вчера", "ru"),
+        ("Ну а и потом а б сделал", "ru"),
+    ],
+)
+def test_a_stumble_or_short_common_words_do_not_add_up_to_a_name(said, lang):
+    """Nobody stumbles in documents, and in live speech everybody does."""
+    assert written(said, lang) == said
 
 
 def test_a_language_without_a_list_is_left_alone():

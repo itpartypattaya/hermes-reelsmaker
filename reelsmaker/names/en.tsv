@@ -2,14 +2,14 @@
 # the name	in Russian letters	kind	sure: heard so, means nothing else	ask: heard so, also an ordinary word
 Telegram		social	telegram,tele gram	
 Instagram		social	instagram,insta gram	
-Facebook		social	facebook,face book	
-WhatsApp		social	whatsapp,whats app,what's app	
-YouTube		social	youtube,you tube	
+Facebook		social	facebook	face book
+WhatsApp		social	whatsapp,whats app	what's app
+YouTube		social	youtube	you tube
 TikTok		social	tiktok,tik tok	tick tock
 LinkedIn		social	linkedin	linked in
 Pinterest		social	pinterest	
 Snapchat		social	snapchat,snap chat	
-CapCut		service	capcut,cap cut	
+CapCut		service	capcut	cap cut
 App Store		service	app store,appstore	
 Google Docs		service	google docs	
 Google Drive		service	google drive	
@@ -37,26 +37,25 @@ iPad		device	ipad	i pad
 MacBook		device	macbook,mac book	
 AirPods		device	airpods,air pods	
 iOS		device	ios,i o s	
-OpenAI		ai	openai,open ai,open a i	
+OpenAI		ai	openai,open ai	
 ChatGPT		ai	chatgpt,chat gpt,chat g p t	
 GPT		ai	gpt,g p t	
 Anthropic		ai	anthropic	
 Claude		ai	claude,claud	clawed
 Claude Code		ai	claude code,claud code	cloud code
 Gemini		ai		gemini
-Midjourney		ai	midjourney,mid journey	
+Midjourney		ai	midjourney	mid journey
 Stable Diffusion		ai	stable diffusion	
 DeepSeek		ai	deepseek,deep seek	deep seat
 Perplexity		ai		perplexity
 Copilot		ai		copilot
 Hugging Face		ai	hugging face,huggingface	
 ElevenLabs		ai	elevenlabs	eleven labs
-HeyGen		ai	heygen,hey gen	
+HeyGen		ai	heygen	hey gen
 NotebookLM		ai	notebooklm,notebook lm,notebook l m	
 Nano Banana		ai	nano banana	
 Qwen		ai	qwen,quen	
 n8n		ai	n8n,n eight n,n 8 n	
-AI		term	a i	
 SEO		term	seo,s e o	
 CRM		term	crm,c r m	
 KPI		term	kpi,k p i	
