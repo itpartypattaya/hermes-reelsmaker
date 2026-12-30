@@ -172,7 +172,7 @@ def test_a_file_that_came_and_cannot_be_opened_is_named_as_the_person_knows_it(h
 
 def test_a_reel_of_another_project_is_not_held_up_by_a_download(host, disk, ours):
     jobs, _ = ours
-    disk.slow = 0.2
+    disk.slow = 0.4  # twelve seconds for the file, and the call returns after six
     answer = ask(host, new=True, files=[LINK])
     until(host, "run")
     assert not jobs.held(folder_of(host, answer).parent / "heavy.lock")
