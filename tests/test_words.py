@@ -35,8 +35,10 @@ def times(bench, first: int, last: int, text: str) -> list[tuple[str, float, flo
         ("сегодня три-ошибки при", [0.4, 0.8, 1.6]),
         ("сегодня три ошиб ки при", [0.4, 0.8, 1.2, 1.4, 1.6]),
         ("вот сегодня три ошибки при", [0.4, 0.49, 0.8, 1.2, 1.6]),
+        ("сегодня три главные ошибки при", [0.4, 0.8, 0.89, 1.2, 1.6]),
+        ("сегодня три ошибки при том", [0.4, 0.8, 1.2, 1.6, 1.75]),
     ],
-    ids=["another word", "marks", "one taken out", "two joined", "one divided", "one put in"],
+    ids=["another", "marks", "taken out", "joined", "divided", "before", "between", "after"],
 )
 def test_a_word_the_person_did_not_touch_keeps_its_time(talk, text, want):
     assert [start for _, start, _ in times(talk, 2, 5, text)] == want
@@ -102,9 +104,10 @@ def test_a_reel_made_before_looks_as_it_did_until_it_is_asked_for(talk):
     assert highlighted(talk)
 
 
-def test_a_task_that_somebody_looked_at_is_looked_at_again(talk):
+@pytest.mark.parametrize("what", ["captions", "c1"])
+def test_a_task_that_somebody_looked_at_is_looked_at_again(talk, what):
     talk.edit({"op": "add_brief", "text": "подсвети слова"})
-    task = {"op": "add_task", "quote": "подсвети слова", "check": "look", "by": ["captions"]}
+    task = {"op": "add_task", "quote": "подсвети слова", "check": "look", "by": [what]}
     talk.edit(task)
     talk.edit({"op": "change_task", "task": "b1", "state": "done"})
     assert talk.edit({"op": "set", "highlight": False})["recheck"] == ["b1"]
@@ -214,6 +217,18 @@ def test_a_text_that_is_no_text_is_refused_in_words(talk):
     with pytest.raises(EditRefused, match="expected text"):
         talk.edit({"op": "change_scene", "scene": "g1", "props": {"text": 5}})
     assert accents(talk) == [1]
+
+
+def test_an_accent_of_a_file_that_makes_no_sense_does_not_stop_the_work(talk):
+    """Scenes of a file are not checked, a project of another version has to open."""
+    talk.edit(hook("Три ошибки", accent="ошибки"), {"op": "set", "cover": {"text": "Чай 5"}})
+    path = talk.project.folder / "reel.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["scenes"][0]["props"]["accent"] = 5
+    path.write_text(json.dumps(data), encoding="utf-8")
+    talk.edit({"op": "set", "layout": "framed"})
+    talk.edit({"op": "change_scene", "scene": "g1", "props": {"accent": "три"}})
+    assert accents(talk) == [0]
 
 
 def cover_accent(bench) -> int | None:
