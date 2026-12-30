@@ -732,16 +732,29 @@ def _explain_trim(draft: _Draft, clip: dict, before: tuple, after: tuple) -> Non
 
 def names_in(project: Project, data: dict, words: list[Word]) -> list[tuple[Found, list[Word]]]:
     """The names of the lists and of the person among these words, as this reel writes them."""
+    found = _names(project, data, [word.text for word in words])
+    return [(name, words[name.lo : name.hi]) for name in found]
+
+
+def with_names(project: Project, data: dict, text: str) -> str:
+    """The text with its names as this reel writes them."""
+    words = text.split()
+    for name in reversed(_names(project, data, words)):
+        if name.sure:
+            words[name.lo : name.hi] = [name.text]
+    return " ".join(words)
+
+
+def _names(project: Project, data: dict, words: list[str]) -> list[Found]:
     look = brand.Look(project, data.get("brand"))
-    found = spelling.found(
-        [word.text for word in words],
+    return spelling.found(
+        words,
         data.get("lang"),
         data["captions"].get("names", "heard"),
         look.data.get("words"),
         look.data["name"],
         data["brief"]["text"],
     )
-    return [(name, words[name.lo : name.hi]) for name in found]
 
 
 def _write_names(draft: _Draft, clips: list[dict], before: Iterable[dict] = ()) -> None:

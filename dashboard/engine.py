@@ -70,6 +70,10 @@ class Engine:
         known = jobs.analysis(project, source_id) or {}
         return {word for word, _ in known.get("unsure", [])}
 
+    def otherwise(self, project: Project, reel: Reel, source_id: str) -> list[dict]:
+        """Where a second model has heard other words: {words, heard, other}."""
+        return jobs.heard_otherwise(project, reel, source_id)
+
     def heard(self, project: Project, source_id: str) -> str:
         """Of a video without words: "silence", "unclear" when somebody speaks and not a word was
         made out, "" while nobody has listened to it."""

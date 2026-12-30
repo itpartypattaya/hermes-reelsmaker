@@ -163,3 +163,66 @@ def test_a_figure_in_the_name_of_a_thing_is_no_strange_number(root):
     )
     assert shown(bench) == "Мы B2B компания"
     assert [f for f in checks.written(bench.project, bench.reel) if f["code"] == "number"] == []
+
+
+# --- what a second model has heard ------------------------------------------------------------
+
+
+@pytest.fixture
+def twice(root) -> Bench:
+    """Heard by TinyASR and by Whisper: the second one has another word in three places."""
+    bench = Bench(Project.create(root, by="agent", lang="ru"))
+    said = "Заходи в эпстор и бери ютьюбинг, это недорого чай там".split()
+    words = [(text, i * 0.4, i * 0.4 + 0.3) for i, text in enumerate(said)]
+    file = {"file": "sources/s1.mp4", "sha256": "a" * 64, "kind": "video", "frames": 200}
+    transcript = bench.project.write_transcript(words)
+    bench.edit({"op": "add_source", **file, "transcript": transcript})
+    bench.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w9", "after": "end"})
+    other = [["w3", 1, "Webster"], ["w6", 1, "ютуб,"], ["w9", 2, "чайник нам"]]
+    note = {"sha256": "a" * 64, "words": 10, "unsure": [["w6", 0.3]], "other": other}
+    jobs._write(jobs._analysis_path(bench.project, "s1"), note)
+    return bench
+
+
+NAMED = {"words": ["w6"], "heard": "ютьюбинг,", "other": "YouTube,"}
+KETTLE = {"words": ["w9", "w10"], "heard": "чай там", "other": "чайник нам"}
+
+
+def told(bench: Bench) -> list[dict]:
+    return jobs.heard_otherwise(bench.project, bench.reel, "s1")
+
+
+def test_the_lists_go_before_a_second_model_and_write_its_names_too(twice):
+    assert told(twice) == [NAMED, KETTLE], "эпстор is App Store, whatever another model hears"
+
+
+def test_what_a_hand_has_written_is_no_longer_asked_about_and_an_undo_asks_again(twice):
+    twice.edit({"op": "caption", "clip": "c1", "words": ["w6"], "text": "ютубинг,"})
+    assert told(twice) == [KETTLE]
+    twice.undo()
+    assert told(twice) == [NAMED, KETTLE]
+
+
+def test_the_lists_go_first_also_before_anything_is_in_the_reel(twice):
+    """The agent reads the speech before it cuts: there are no caption fixes yet."""
+    twice.undo()
+    assert not twice.reel.data["clips"]
+    assert told(twice) == [NAMED, KETTLE]
+
+
+def test_a_word_that_may_be_a_name_stays_a_question(twice):
+    note = {"sha256": "a" * 64, "words": 10, "other": [["w6", 1, "зум"]]}
+    jobs._write(jobs._analysis_path(twice.project, "s1"), note)
+    assert [row["other"] for row in told(twice)] == ["зум"], "and is not made Zoom unasked"
+
+
+def test_a_second_model_changes_nothing_by_itself(twice):
+    assert "ютьюбинг," in shown(twice)
+    assert twice.project.transcript("t1").text(5, 6) == "ютьюбинг,"
+    assert "other" not in str(twice.reel.data)
+
+
+def test_a_reading_that_differs_only_in_the_name_the_lists_know_is_no_question(twice):
+    note = {"sha256": "a" * 64, "words": 10, "other": [["w6", 1, "ютьюбинг,"]]}
+    jobs._write(jobs._analysis_path(twice.project, "s1"), note)
+    assert told(twice) == []

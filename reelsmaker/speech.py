@@ -13,11 +13,16 @@ that it has heard is heard once more, by a Whisper that is here already or by Ti
 another way. Where the second hearing has several words more, its version is taken; what the two do
 not agree about are the doubtful words. That finds a third of the mistakes, with Whisper about a
 half: nobody may be told that the rest is right.
+
+What the largest Whisper has heard in such a place is told too, and never taken by itself: of 39
+such places it was nearer to the truth in 24 and TinyASR in 13. Who knows what is meant can mostly
+tell. The small one was nearer in 21 of 91: its words are only a reason to doubt.
 """
 
 from __future__ import annotations
 
 import subprocess
+from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from statistics import median
@@ -41,7 +46,9 @@ CHECKED = (
 TEMPO = 1.07  # of the second hearing of TinyASR: the same way at the same speed errs the same
 BEFORE = (1.5, 3.0, 6.0)  # s of speech before an empty place, to hear it with
 APART = 2.0  # s between the times two hearings give to one word; those of Whisper are rough
+OFFERS = "large-v3-turbo"  # whose words are shown beside those of TinyASR
 LOST = 3  # so many words more in one place of the second hearing were lost by the first one
+MARKS = ' .,!?…:;«»„“”"()—–'  # around words; a minus is not one of them
 
 
 class LittleMemory(ProjectError):
@@ -65,6 +72,8 @@ class Heard(NamedTuple):
     start: float
     end: float
     sure: float
+    other: str = ""  # what the second hearing has instead of this word
+    run: int = 1  # and of the words after it: so many in all
 
 
 def installed(home: Path) -> list[str]:
@@ -163,6 +172,8 @@ def hear(
         words, _ = listen(sound, language, lambda share: progress(0.5 * share))
         others, _ = second(sound, language, lambda share: progress(0.5 + 0.4 * share))
         words = _compared(words, others)
+        if checker != OFFERS:
+            words = [word._replace(other="", run=1) for word in words]
         # A place may stay without a word in both hearings and in any way of hearing it alone, and
         # give them together with what was said before it, sometimes less of that, sometimes more.
         listen = _tiny(home, tinyasr.QUICK)
@@ -194,6 +205,11 @@ def _whisper(name: str) -> Listen:
         for segment in segments:
             for word in segment.words or []:
                 if text := word.word.strip():
+                    if words and word.word[0] == "-" and text != "-":  # "где" and "-то"
+                        last = words[-1]
+                        sure = min(last.sure, word.probability)
+                        words[-1] = Heard(last.text + text, last.start, word.end, sure)
+                        continue
                     start = max(0.0, word.start)
                     words.append(Heard(text, start, max(start, word.end), word.probability))
             progress(min(1.0, segment.end * RATE / len(sound)))
@@ -215,38 +231,70 @@ def _tiny(home: Path, weighed: int, hint: str = "", tempo: float = 1.0) -> Liste
 
 def _compared(words: list[Heard], others: list[Heard]) -> list[Heard]:
     """The words of the first hearing, corrected and doubted by the second one."""
-
-    def flat(heard: list[Heard]) -> list[tuple[str, int, float]]:
-        return [
-            (token, i, (word.start + word.end) / 2)
-            for i, word in enumerate(heard)
-            for token in _tokens(word.text)
-        ]
-
-    def whole(heard: list[Heard], rows: list[tuple[str, int, float]]) -> str:
-        return "".join(_tokens(" ".join(heard[i].text for i in sorted({i for _, i, _ in rows}))))
-
-    mine, theirs = flat(words), flat(others)
+    mine, theirs = _rows(words), _rows(others)
+    met: dict[tuple[int, int], int] = {}  # how many tokens two words have in common
+    for i, j in _same(mine, theirs):
+        both = mine[i][1], theirs[j][1]
+        met[both] = met.get(both, 0) + 1
+    size, other_size = Counter(i for _, i, _ in mine), Counter(j for _, j, _ in theirs)
+    whole = [(i, j) for (i, j), n in met.items() if n == size[i] == other_size[j]]
     doubtful: set[int] = set()
     lost: set[int] = set()
     found: list[Heard] = []
+    instead: dict[int, tuple[str, int]] = {}
     first = other_first = 0
-    for last, other_last in [*_same(mine, theirs), (len(mine), len(theirs))]:
-        here, there = mine[first:last], theirs[other_first:other_last]
+    for last, other_last in [*whole, (len(words), len(others))]:
+        here = [i for i in range(first, last) if i in size]
+        there = [j for j in range(other_first, other_last) if j in other_size]
+        text = " ".join(others[j].text for j in there)
+        said = _tokens(" ".join(words[i].text for i in here)), _tokens(text)
         if not here and not there:
             pass
-        elif whole(words, here) == whole(others, there) and abs(here[0][2] - there[0][2]) <= APART:
+        elif (
+            "".join(said[0]) == "".join(said[1])
+            and abs(words[here[0]].start - others[there[0]].start) <= APART
+        ):
             pass  # "что-то" and "что то", "1500" and "тысяча пятьсот" are the same words
-        elif len(there) - len(here) >= LOST:
-            lost |= {i for _, i, _ in here}
-            found += [_unsure(others[i]) for i in sorted({i for _, i, _ in there})]
+        elif len(said[1]) - len(said[0]) >= LOST:
+            lost |= set(here)
+            found += [_unsure(others[j]) for j in there]
+        elif here:
+            doubtful |= set(here)
+            # Whisper swallows what is said twice: its silence tells nothing.
+            if there and said[0] != said[1]:
+                head, tail = _ends(words[here[0]].text)[0], _ends(words[here[-1]].text)[1]
+                bare = text[len(_ends(text)[0]) : len(text) - len(_ends(text)[1])]
+                instead[here[0]] = f"{head}{bare}{tail}", here[-1] - here[0] + 1
         else:  # nothing here: the doubt is about the words it would stand between
-            doubtful |= {i for _, i, _ in here or mine[max(0, first - 1) : first + 1]}
+            around = [i for i in (first - 1, last) if i in size]
+            doubtful |= set(around)
+            if around:
+                near = words[around[0]].text
+                after = around[0] < first
+                instead[around[0]] = f"{near} {text}" if after else f"{text} {near}", 1
         first, other_first = last + 1, other_last + 1
-    kept = [
-        _unsure(word) if i in doubtful else word for i, word in enumerate(words) if i not in lost
-    ]
+    kept = []
+    for i, word in enumerate(words):
+        if i in instead:
+            word = word._replace(other=instead[i][0], run=instead[i][1])
+        if i not in lost:
+            kept.append(_unsure(word) if i in doubtful else word)
     return sorted([*kept, *found], key=lambda word: word.start + word.end)
+
+
+def _rows(heard: list[Heard]) -> list[tuple[str, int, float]]:
+    """(token, its word, the middle of that word) of everything heard."""
+    return [
+        (token, i, (word.start + word.end) / 2)
+        for i, word in enumerate(heard)
+        for token in _tokens(word.text)
+    ]
+
+
+def _ends(text: str) -> tuple[str, str]:
+    """The marks before and after the words: "«дом»," gives "«" and "»,"."""
+    start, end = len(text) - len(text.lstrip(MARKS)), len(text.rstrip(MARKS))
+    return text[:start], text[end:]
 
 
 def _same(mine: list, theirs: list) -> list[tuple[int, int]]:
@@ -289,6 +337,8 @@ def _letters(words: list[Heard]) -> int:
 
 
 def _tokens(text: str) -> list[str]:
+    """Whisper mostly writes "е" for "ё", TinyASR does not: "всё" and "все" are one word here."""
+    text = text.lower().replace("ё", "е")
     return [token for token in repeats.tokens(text) if any(char.isalnum() for char in token)]
 
 
