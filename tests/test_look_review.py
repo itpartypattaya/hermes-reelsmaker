@@ -2,6 +2,7 @@
 
 import json
 import os
+import struct
 import subprocess
 import sys
 from types import SimpleNamespace
@@ -10,7 +11,7 @@ import pytest
 from test_brand import branded, folder, home, tiny_font  # noqa: F401
 from test_faces import box, saw, shot
 
-from reelsmaker import brand, checks, faces, framing, jobs, render
+from reelsmaker import brand, checks, faces, fonts, framing, jobs, render
 from reelsmaker.ops import EditRefused
 from reelsmaker.project import _write
 
@@ -393,3 +394,27 @@ def test_one_jerked_look_does_not_put_a_text_on_a_face(talk):
     looks[7] = looks[6]
     saw(talk, "s1", looks)
     assert "on_face" in drawn()
+
+
+@pytest.mark.parametrize("group", [(97, 0xFFFFFFFF, 1), (99, 97, 1)])
+def test_a_font_with_an_impossible_range_of_letters_is_refused(tmp_path, group):
+    """Four thousand million letters would have filled the memory."""
+    table = struct.pack(">HHLLL", 12, 0, 28, 0, 1) + struct.pack(">LLL", *group)
+    cmap = struct.pack(">HHHHL", 0, 1, 3, 10, 12) + table
+    tables = [b"cmap", b"glyf", b"head", b"hhea", b"hmtx", b"maxp"]
+    start = 12 + 16 * len(tables)
+    rows = b"".join(struct.pack(">4sLLL", tag, 0, start, len(cmap)) for tag in tables)
+    file = tmp_path / "a.ttf"
+    file.write_bytes(b"\x00\x01\x00\x00" + struct.pack(">4H", len(tables), 0, 0, 0) + rows + cmap)
+    with pytest.raises(fonts.BadFont, match="damaged"):
+        fonts.letters(file)
+
+
+@pytest.mark.parametrize(("word", "told"), [("и", False), ("цена", True)])
+def test_a_little_word_on_both_sides_of_a_joint_is_no_second_take(empty, word, told):
+    said = [(text, i * 0.5, i * 0.5 + 0.4) for i, text in enumerate(["чай", word, "м", word, "да"])]
+    film = {"op": "add_source", "file": "sources/a.mp4", "sha256": "a" * 64, "kind": "video"}
+    empty.edit({**film, "frames": 150, "transcript": empty.project.write_transcript(said)})
+    empty.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w2", "after": "end"})
+    empty.edit({"op": "add_clip", "src": "s1", "from": "w4", "to": "w5", "after": "end"})
+    assert ("twice" in codes(empty)) is told
