@@ -18,7 +18,7 @@ export const STRINGS = {
     offlineNote: 'Showing the last thing that came. If something was being made, it goes on at the agent. Connecting again…', reconnect: 'Connect now',
     enable: 'Turn the plugin on for this agent, then open the Studio again.', again: 'Try again', askAgent: 'Ask the agent',
     errors: { no_model: 'A speech model is needed', not_yet: 'This version cannot draw that yet', bad_file: 'The file cannot be read', broken: 'The project cannot be read', no_libraries: 'The media libraries are not here yet', little_memory: 'Too little free memory' },
-    setup: 'Installing the libraries', setupTitle: 'Getting ready to work with video', setupLibraries: 'Media libraries, about 450 MB.', setupModel: 'The model that turns speech into words, up to 1.6 GB. It takes the longest, and the figure stands still meanwhile.', setupNote: 'This happens once. You can close the Studio.', install: 'Install',
+    setup: 'Installing the libraries', setupTitle: 'Getting ready to work with video', setupLibraries: 'Media libraries, about 450 MB.', setupModel: 'The model that turns Russian and English speech into words, 40 MB. Another language needs a larger one: the agent asks about it when it meets one.', setupNote: 'This happens once. You can close the Studio.', install: 'Install',
     brokenText: 'Its versions are kept. Ask the agent to recover the reel.',
     phases: { empty: 'waits for files', setup: 'in work', fetch: 'in work', waiting: 'waits', transcribe: 'in work', work: 'in work', render: 'in work', draft: 'draft', stale: 'draft', final: 'final', error: 'stopped', broken: 'damaged' },
     // steps
@@ -29,7 +29,7 @@ export const STRINGS = {
     before: 'before', after: 'after', frames: 'Frames', totals: (length, cut) => `${length} s, cut out ${cut} s`, yourInstruction: 'Your instruction', doneOf: (a, b) => `${a} of ${b}`,
     moreDone: n => `Done: ${n} more`, hideDone: 'Hide what is done', history: 'Versions', byAgent: 'agent', byPerson: 'you', play: 'Play', pause: 'Pause', position: 'Place in the reel', goTo: time => `Go to ${time}`, videoLoading: n => `Video ${n} %`,
     findings: 'Look before you show it', cover: 'Cover', coverNote: 'A separate picture for the feed.', downloadCover: 'Download the cover',
-    littleMemory: 'There is too little free memory for the speech model. Close other programs, a browser first, or ask the agent for a smaller model: it hears worse.',
+    littleMemory: 'There is too little free memory for the speech model. Close other programs, a browser first, or ask the agent what else can be done.',
     found: {
       number: what => `The number ${what} is on the screen, and neither the speech nor the instruction says it.`, twice: what => `“${what}” is said twice in a row where two clips meet.`, too_short: () => 'The text leaves before it can be read.',
       on_face: () => 'A text lies on a face.', under_buttons: () => 'A text goes under the buttons of the app.', pale: () => 'The text is hard to read: its colour is too close to the plate.', no_letter: what => `The font has no ${what}: these letters look different.`,
@@ -64,13 +64,13 @@ export const STRINGS = {
     },
     refused: {
       conflict: rev => `The reel has changed meanwhile, here is version ${rev}. Your edit was not made: repeat it if it still makes sense.`, working: () => 'Work on the reel is going on, the edit was not made.', busy: () => 'The reel is being saved by someone else, try once more.',
-      no_libraries: () => 'Video needs its libraries first: up to 2 GB from pypi.org and huggingface.co, once.', no_space: () => 'There is not enough free space where the agent works.', unreadable: () => 'The file cannot be read from the disk any more. Choose it again.', bad_file: () => 'This file does not fit: a video, a photo or music is needed.', gone: () => 'The file is no longer there, opening the new one.', refused: () => 'The edit cannot be made there. The reel is as it was.', other: () => 'It did not work. The reel is as it was.'
+      no_libraries: () => 'Video needs its libraries first: about 500 MB from pypi.org and github.com, once.', no_space: () => 'There is not enough free space where the agent works.', unreadable: () => 'The file cannot be read from the disk any more. Choose it again.', bad_file: () => 'This file does not fit: a video, a photo or music is needed.', gone: () => 'The file is no longer there, opening the new one.', refused: () => 'The edit cannot be made there. The reel is as it was.', other: () => 'It did not work. The reel is as it was.'
     },
     lostAnswer: 'The connection broke during the edit. Check on the screen whether it was made.', otherReel: name => `The agent is working on another reel: ${name}`, show: 'Show', close: 'Close',
     noChat: 'Open a chat next to the Studio and press once more.', busyAgent: 'The agent is answering in the chat, the tracks are closed meanwhile.',
     // captions
-    readFirst: 'Read it before the final.', doubts: n => `Heard with doubt and underlined: ${n}.`, noDoubts: 'All the words were heard with confidence, but names and numbers are worth a look.', nextDoubt: 'Show the next one', hideCuts: 'Hide what was cut', showCuts: 'Show what was cut',
-    unsure: 'The recogniser is not sure. Listen whether this is the word.', listen: 'Listen', fixInChat: 'Fix it in the chat', noWords: 'no words', textLater: 'The text appears when the speech is read.', fixWord: said => `fix the caption “${said}”: `,
+    readFirst: 'Read it before the final.', doubts: n => `Underlined are the words to check first: ${n}. There may be mistakes in others too.`, noDoubts: 'No word is marked, and there may still be mistakes: check names and numbers.', nextDoubt: 'Show the next one', hideCuts: 'Hide what was cut', showCuts: 'Show what was cut',
+    unsure: 'This may be another word. Listen to it.', listen: 'Listen', fixInChat: 'Fix it in the chat', noWords: 'no words', textLater: 'The text appears when the speech is read.', fixWord: said => `fix the caption “${said}”: `,
     // instruction
     noBrief: 'There is no instruction yet. Write in the chat what the reel should be.', notUnderstood: 'It is not a part of any task. Answer in the chat what is meant.', checkYourself: 'Code cannot check this, look yourself.', recheck: 'Changed after an edit, being checked again.', todo: 'Not done yet.', failed: 'It did not work out.',
     // files
@@ -95,7 +95,7 @@ export const STRINGS = {
     offlineNote: 'Показываю последнее, что успел загрузить. Если шла сборка, она продолжается у агента. Подключаюсь снова…', reconnect: 'Подключиться сейчас',
     enable: 'Включи плагин для этого агента и открой Студию снова.', again: 'Повторить', askAgent: 'Спросить агента',
     errors: { no_model: 'Нужна модель для расшифровки речи', not_yet: 'Такое эта версия рисовать ещё не умеет', bad_file: 'Файл не читается', broken: 'Проект не читается', no_libraries: 'Нет библиотек для видео', little_memory: 'Мало свободной памяти' },
-    setup: 'Ставлю библиотеки', setupTitle: 'Готовлюсь работать с видео', setupLibraries: 'Библиотеки для видео, около 450 МБ.', setupModel: 'Модель, которая превращает речь в текст, до 1,6 ГБ. Это самое долгое, цифра в это время стоит на месте.', setupNote: 'Это делается один раз. Студию можно закрыть.', install: 'Поставить',
+    setup: 'Ставлю библиотеки', setupTitle: 'Готовлюсь работать с видео', setupLibraries: 'Библиотеки для видео, около 450 МБ.', setupModel: 'Модель, которая превращает русскую и английскую речь в текст, 40 МБ. Для другого языка нужна модель побольше: агент спросит, когда встретит его.', setupNote: 'Это делается один раз. Студию можно закрыть.', install: 'Поставить',
     phases: { empty: 'ждёт файлы', setup: 'в работе', fetch: 'в работе', waiting: 'ждёт', transcribe: 'в работе', work: 'в работе', render: 'в работе', draft: 'черновик', stale: 'черновик', final: 'финал', error: 'остановлен', broken: 'повреждён' },
     brokenText: 'Его версии сохранены. Попроси агента восстановить ролик.',
     stepOf: (n, of) => `шаг ${n} из ${of}`, steps: { ...['Файлы приняты', 'Речь в текст', 'Выбор кусков', 'Картинка', 'Звук', 'Черновик'] },
@@ -104,7 +104,7 @@ export const STRINGS = {
     before: 'было', after: 'стало', frames: 'Кадры', totals: (length, cut) => `${length} с, вырезано ${cut} с`, yourInstruction: 'Твоя инструкция', doneOf: (a, b) => `${a} из ${b}`,
     moreDone: n => `Сделано ещё ${n}`, hideDone: 'Свернуть сделанное', history: 'Версии', byAgent: 'агент', byPerson: 'ты', play: 'Играть', pause: 'Пауза', position: 'Место в ролике', goTo: time => `Перейти к ${time}`, videoLoading: n => `Видео ${n} %`,
     findings: 'Проверь до показа', cover: 'Обложка', coverNote: 'Отдельная картинка для ленты.', downloadCover: 'Скачать обложку',
-    littleMemory: 'Для модели речи мало свободной памяти. Закрой другие программы, браузер первым, или попроси агента взять модель поменьше: она слышит хуже.',
+    littleMemory: 'Для модели речи мало свободной памяти. Закрой другие программы, браузер первым, или спроси агента, что ещё можно сделать.',
     found: {
       number: what => `На экране число ${what}, а в речи и в инструкции его нет.`, twice: what => `На стыке кусков дважды подряд звучит «${what}».`, too_short: () => 'Текст уходит раньше, чем его успеют прочитать.',
       on_face: () => 'Текст лежит на лице.', under_buttons: () => 'Текст уходит под кнопки приложения.', pale: () => 'Текст плохо видно: его цвет слишком близок к плашке.', no_letter: what => `В шрифте нет ${what}: эти знаки выглядят иначе.`,
@@ -136,12 +136,12 @@ export const STRINGS = {
     },
     refused: {
       conflict: rev => `Ролик успел измениться, показываю версию ${rev}. Твоя правка не сделана: повтори её, если она ещё нужна.`, working: () => 'Идёт работа над роликом, правка не сделана.', busy: () => 'Ролик сейчас сохраняет кто-то ещё, попробуй ещё раз.',
-      no_libraries: () => 'Сначала нужны библиотеки для видео и речи: до 2 ГБ с pypi.org и huggingface.co, один раз.', no_space: () => 'Там, где работает агент, не хватает места на диске.', unreadable: () => 'Файл больше не читается с диска. Выбери его ещё раз.', bad_file: () => 'Такой файл не подходит: нужно видео, фото или музыка.', gone: () => 'Этого файла уже нет, открываю новый.', refused: () => 'Сюда так не поставить. Ролик остался как был.', other: () => 'Не получилось. Ролик остался как был.'
+      no_libraries: () => 'Сначала нужны библиотеки для видео и речи: около 500 МБ с pypi.org и github.com, один раз.', no_space: () => 'Там, где работает агент, не хватает места на диске.', unreadable: () => 'Файл больше не читается с диска. Выбери его ещё раз.', bad_file: () => 'Такой файл не подходит: нужно видео, фото или музыка.', gone: () => 'Этого файла уже нет, открываю новый.', refused: () => 'Сюда так не поставить. Ролик остался как был.', other: () => 'Не получилось. Ролик остался как был.'
     },
     lostAnswer: 'Связь прервалась во время правки. Проверь на экране, сделана ли она.', otherReel: name => `Агент работает над другим роликом: ${name}`, show: 'Показать', close: 'Закрыть',
     noChat: 'Открой чат рядом со Студией и нажми ещё раз.', busyAgent: 'Агент отвечает в чате, дорожки пока закрыты.',
-    readFirst: 'Прочитай до финала.', doubts: n => `Подчёркнуты слова, которые распознавание услышало неуверенно: ${n}.`, noDoubts: 'Распознавание уверено во всех словах, но имена и числа лучше проверить.', nextDoubt: 'Показать следующее', hideCuts: 'Скрыть вырезанное', showCuts: 'Показать вырезанное',
-    unsure: 'Распознавание не уверено. Послушай, то ли это слово.', listen: 'Послушать', fixInChat: 'Исправить в чате', noWords: 'без слов', textLater: 'Текст появится, когда закончу расшифровку.', fixWord: said => `исправь в субтитрах «${said}»: `,
+    readFirst: 'Прочитай до финала.', doubts: n => `Подчёркнуты слова, которые стоит проверить первыми: ${n}. Ошибки могут быть и в других.`, noDoubts: 'Ни одно слово не отмечено, но ошибки всё равно могут быть: проверь имена и числа.', nextDoubt: 'Показать следующее', hideCuts: 'Скрыть вырезанное', showCuts: 'Показать вырезанное',
+    unsure: 'Возможно, здесь другое слово. Послушай.', listen: 'Послушать', fixInChat: 'Исправить в чате', noWords: 'без слов', textLater: 'Текст появится, когда закончу расшифровку.', fixWord: said => `исправь в субтитрах «${said}»: `,
     noBrief: 'Инструкции пока нет. Напиши в чате, каким должен быть ролик.', notUnderstood: 'Не попало ни в один пункт. Ответь в чате, что имелось в виду.', checkYourself: 'Кодом это не проверить, посмотри сам.', recheck: 'После правки проверяю заново.', todo: 'Ещё не сделано.', failed: 'Не вышло.',
     drop: 'Перетащи сюда видео, фото и музыку', choose: 'Выбрать файлы', bigFiles: 'Большие файлы тоже можно. Или пришли в чат ссылку на облако.', numbers: 'Номера не меняются: в чате можно писать «третье в начало».', heard: { silence: 'Без речи.', unclear: 'Кто-то говорит, но ни слова не разобрать. Напиши в чате, что там сказано или на каком языке.' }, video: 'Видео', photo: 'Фото', dropFirst: 'Перетащи файлы сюда или прикрепи в чате',
     uploading: (have, size, left) => `${have} из ${size} МБ${left ? `, осталось ${left}` : ''}`, minutes: n => (n < 1 ? 'меньше минуты' : `около ${Math.round(n)} мин`), broken: 'Связь прервалась. Продолжу с этого места сам.', paused: 'Остановлено. Продолжу с этого места.', reading: 'Читаю файл', libraries: 'Ждёт установки библиотек, потом пойдёт сам.', checking: 'Проверяю, что файл дошёл целиком',

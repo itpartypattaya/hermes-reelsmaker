@@ -15,6 +15,7 @@ import contextlib
 import hashlib
 import json
 import os
+import re
 import secrets
 import subprocess
 import sys
@@ -23,10 +24,10 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
-from . import environment, faces, fetch
+from . import environment, faces, fetch, tinyasr
 from .brand import Look
 from .ops import edit_now
-from .project import Project, ProjectError, Reel, _patiently, _try_lock, _unlock, _write
+from .project import FPS, Project, ProjectError, Reel, _patiently, _try_lock, _unlock, _write
 from .schema import montage
 
 KINDS = ("setup", "fetch", "prepare", "draft", "final")
@@ -509,9 +510,10 @@ def _prepare(project: Project, state: dict, say: _Reporter) -> dict:
     from .media import probe
 
     options = state["options"]
+    home = project.folder.parent.parent
     waiting = unheard(project, again=bool(options.get("lang") or options.get("model")))
+    seconds = sum(source["frames"] for source in waiting) / FPS
     heard = []
-    model = None
     for number, source in enumerate(waiting):
 
         def part(share: float, step: str = "listening", number: int = number) -> None:
@@ -525,11 +527,13 @@ def _prepare(project: Project, state: dict, say: _Reporter) -> dict:
         sound = speech.sound_of(path) if probe(path).sound else []
         talk = speech.stretches(sound) if len(sound) else []
         if talk:
-            model = model or _model(options, say)
             lang = options.get("lang") or project.load().data.get("lang")
-            words, lang = speech.hear(sound, talk, model, lang, part)
+            model, lang = _model(options, lang, sound, home, say)
+            checker = _checker(options, seconds, home) if model == tinyasr.NAME else None
+            words, lang = speech.hear(sound, talk, model, lang, home, _hint(project), checker, part)
             note |= {
                 "model": model,
+                "checked_by": checker,
                 "lang": lang,
                 "words": len(words),
                 "speech": talk,
@@ -582,7 +586,7 @@ def _free_memory() -> int:
     return psutil.virtual_memory().available >> 20
 
 
-def _enough_memory(name: str, have: list[str], options: dict) -> None:
+def _enough_memory(name: str, lang: str | None, have: list[str], options: dict) -> None:
     """A model that does not fit makes the machine swap: a browser tab died of it here. A smaller
     model hears worse, so it is offered and never taken unasked."""
     from . import speech
@@ -590,10 +594,11 @@ def _enough_memory(name: str, have: list[str], options: dict) -> None:
     free, takes = _free_memory(), speech.TAKES[name]
     if options.get("anyway") or free >= takes:
         return
-    smaller = [other for other in speech.TAKES if speech.TAKES[other] < takes]
     ways = ["close other programs, a browser first, and call again"]
-    for other in smaller:
-        if other in have or not have:
+    if name != tinyasr.NAME and lang in tinyasr.LANGUAGES:
+        ways.append(f"model={tinyasr.NAME}: takes {speech.TAKES[tinyasr.NAME]} MB")
+    for other in speech.WHISPER:
+        if speech.TAKES[other] < takes and (other in have or not have):
             here = "it is here" if other in have else "it has to be downloaded"
             ways.append(f"model={other}: {here}, takes {speech.TAKES[other]} MB, hears worse")
     ways.append("anyway=true: slower, other programs may close")
@@ -603,36 +608,117 @@ def _enough_memory(name: str, have: list[str], options: dict) -> None:
     )
 
 
-def _model(options: dict, say: _Reporter) -> str:
+def _model(
+    options: dict, lang: str | None, sound: Any, home: Path, say: _Reporter
+) -> tuple[str, str | None]:
+    """The model for this speech and its language: TinyASR for the two it knows, Whisper for the
+    rest, or the one the person has named. Whisper finds out the language by itself (None), for
+    TinyASR it is found out here, and "" means that it could not be."""
     from . import speech
 
-    name = _chosen_model(options, say)
-    _enough_memory(name, speech.installed(), options)
-    return name
+    have = speech.installed(home)
+    named = options.get("model")
+    if named is not None and named not in speech.MODELS:
+        raise speech.NoModel(f"There is no speech model {named}: use {', '.join(speech.MODELS)}.")
+    lang = lang and lang.lower()
+    if lang and lang.partition("-")[0] in tinyasr.LANGUAGES:  # "ru-RU"
+        lang = lang.partition("-")[0]
+
+    name, sounds = named or tinyasr.NAME, None
+    if name == tinyasr.NAME and not lang:
+        _bring(name, have, options, home, say)
+        lang = sounds = speech.language_of(sound, home)
+    if name == tinyasr.NAME and lang and lang not in tinyasr.LANGUAGES:
+        if named:
+            raise speech.NoModel(
+                f"TinyASR hears Russian and English, and the language here is {lang}. If it is "
+                "wrong, call again with lang; otherwise without model."
+            )
+        whisper = [each for each in have if each in speech.WHISPER]
+        name = whisper[0] if whisper else next(iter(speech.WHISPER))
+    # Whisper hears more of the speech than its first half a minute, so it is asked anew.
+    _bring(name, have, options, home, say, sounds)
+    _enough_memory(name, lang, speech.installed(home), options)
+    return name, None if sounds and name in speech.WHISPER else lang
 
 
-def _chosen_model(options: dict, say: _Reporter) -> str:
+def _bring(
+    name: str,
+    have: list[str],
+    options: dict,
+    home: Path,
+    say: _Reporter,
+    sounds: str | None = None,
+) -> None:
+    """The model from the network, when it is not here and the person has agreed to that very one.
+    `sounds` is the language it is needed for, when nobody but the machine has named it."""
     from . import speech
 
-    have = speech.installed()
-    wanted = options.get("model")
-    if wanted is not None and wanted not in speech.MODELS:
-        raise speech.NoModel(f"There is no speech model {wanted}: use {', '.join(speech.MODELS)}.")
-    if wanted is None and have:
-        return have[0]
-    wanted = wanted or next(iter(speech.MODELS))
-    if wanted in have:
-        return wanted
-    size = speech.MODELS[wanted] / 1000
-    if not options.get("download"):
+    if name in have:
+        return
+    if name in speech.WHISPER:
+        size, place = f"{speech.WHISPER[name] / 1000:.1f} GB", "huggingface.co"
+    else:
+        size, place = f"{tinyasr.MEGABYTES} MB", "github.com"
+    # One yes is for one model: that to 40 MB is no yes to the gigabytes after it.
+    if not options.get("download") or name not in (tinyasr.NAME, options.get("model")):
+        why, call = "", "" if name == tinyasr.NAME else f"model={name} and "
+        if name == tinyasr.NAME:
+            why = "It hears Russian and English. For another language call with lang. "
+            why += f"Without a download: model={have[0]}, it is here. " if have else ""
+        elif sounds:
+            why = (
+                f"The speech sounds like {sounds!r}, but a few seconds are often taken for "
+                "another language. If you know that it is Russian or English, call again with "
+                "lang=ru or lang=en: nothing more is needed. "
+            )
         raise speech.NoModel(
-            f"The speech model {wanted} is not on this machine. It has to be downloaded once from "
-            f"huggingface.co, {size:.1f} GB. Ask the person; after a yes call again with "
+            f"The speech model {name} is not on this machine. {why}It has to be downloaded once "
+            f"from {place}, {size}. Ask the person; after a yes call again with {call}"
             "download=true."
         )
     say(step="downloading the speech model")
-    speech.download(wanted)
-    return wanted
+    whole = speech.MODELS[name] * 10**6
+    speech.download(name, home, lambda have: say(percent=min(99, 100 * have // whole)))
+    have.append(name)
+
+
+def _hint(project: Project) -> str:
+    """The names that may be said: of the brand, and those in the instruction. Only names, because
+    TinyASR takes some thirty words of a hint, and rare ones of a long text would push them out."""
+    reel = project.load().data
+    text = reel["brief"]["text"]
+    foreign = re.search("[а-яё]", text, re.IGNORECASE) is not None
+    out = [Look(project, reel.get("brand")).data["name"]]
+    end = -1
+    for found in re.finditer(r"[^\W_]+", text):
+        word = found[0]
+        begins = not text[: found.start()].strip(' \t"«“(') or bool(
+            re.search(r"[.!?\n]\W*$", text[: found.start()])
+        )
+        named = word[0].isupper() and not begins or word[1:] != word[1:].lower()
+        if named or (foreign and word.isascii() and word.isalpha()):
+            if text[end : found.start()].isspace() and end >= 0:  # "Google Play" is one name
+                out[-1] += f" {word}"
+            else:
+                out.append(word)
+            end = found.end()
+    return ", ".join(name for name in out if name)
+
+
+def _checker(options: dict, seconds: float, home: Path) -> str | None:
+    """A Whisper to hear after TinyASR: the best that is here and fits into memory now. The large
+    one finds as many mistakes as the small one and calls a right word doubtful three times less.
+
+    It takes about as long as the recordings last, so only short ones get it, and none when the
+    person has named TinyASR; then TinyASR hears a second time itself."""
+    from . import speech
+
+    if seconds > speech.CHECKED or options.get("model"):
+        return None
+    free = _free_memory()
+    here = [name for name in speech.installed(home) if name in speech.WHISPER]
+    return next((name for name in here if speech.TAKES[name] <= free), None)
 
 
 def _analysis_path(project: Project, source_id: str) -> Path:

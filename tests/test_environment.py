@@ -100,7 +100,7 @@ def test_the_question_names_the_sizes_and_the_places(small, monkeypatch):
     monkeypatch.setattr(environment, "NEEDED", ("no_such_module",))
     with pytest.raises(environment.NoLibraries) as asked:
         environment.python_for_media(small)
-    for part in ("450 MB", "pypi.org", "1.6 GB", "huggingface.co", "Ask the person"):
+    for part in ("450 MB", "pypi.org", "40 MB", "github.com", "Ask the person"):
         assert part in str(asked.value)
 
 

@@ -355,7 +355,10 @@ def hand(bench: Bench) -> None:
         page.click("[data-upload=libraries] [data-act=install]")
         page.wait_for_selector(".reel-studio[data-phase=setup]")
         page.wait_for_selector("[data-upload=done]", timeout=20000)
-    ok("without the libraries it is said what is missing, then all goes by itself", "2 ГБ" in said)
+    ok(
+        "without the libraries it is said what is missing, then all goes by itself",
+        "500 МБ" in said,
+    )
     source = bench.look(reel)["sources"][-1]
     ok(
         "a file is uploaded and numbered",
@@ -595,7 +598,7 @@ def trouble(bench: Bench) -> None:
     page.wait_for_selector(".reel-studio[data-phase=setup]")
     page.click("[data-tab=files]")
     page.wait_for_selector("[data-upload=done]", timeout=20000)
-    ok("the first file waits for the setup, also after it has failed", "2 ГБ" in said, said)
+    ok("the first file waits for the setup, also after it has failed", "500 МБ" in said, said)
 
     nobody = bench.ask("/api/plugins/hermes-reelsmaker/reels", {})["id"]
     page.goto(f"{bench.address}/?view=page&reel={nobody}")

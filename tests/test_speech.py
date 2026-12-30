@@ -27,7 +27,7 @@ def test_a_file_without_sound_is_noted_once_and_needs_no_model(empty, tmp_path, 
     film(tmp_path / "a.mp4", 1)
     ffmpeg("-i", tmp_path / "a.mp4", "-an", "-c", "copy", tmp_path / "mute.mp4")
     source = media.take(empty.project, tmp_path / "mute.mp4")
-    monkeypatch.setattr(speech, "installed", lambda: pytest.fail("no speech, no model"))
+    monkeypatch.setattr(speech, "installed", lambda home: pytest.fail("no speech, no model"))
     answer = jobs._prepare(empty.project, {"options": {}}, lambda **state: None)
     assert (answer["heard"], answer["files"]) == ([], 1)
     assert jobs.analysis(empty.project, source["id"])["words"] == 0
@@ -45,15 +45,19 @@ def test_a_file_without_sound_is_noted_once_and_needs_no_model(empty, tmp_path, 
         (500, {"model": "small"}, None),
     ],
 )
-def test_a_model_that_does_not_fit_into_memory_is_a_question(monkeypatch, free, options, takes):
+def test_a_model_that_does_not_fit_into_memory_is_a_question(
+    monkeypatch, tmp_path, free, options, takes
+):
     """With `medium` and a browser open an 8 GB machine lost a tab. Nothing is chosen silently."""
-    monkeypatch.setattr(speech, "installed", lambda: ["medium", "small"])
+    monkeypatch.setattr(speech, "installed", lambda home: ["medium", "small"])
     monkeypatch.setattr(jobs, "_free_memory", lambda: free)
+    given = (options, "de", [], tmp_path, lambda **state: None)
     if takes:
-        assert jobs._model(options, lambda **state: None) == takes
+        assert jobs._model(*given) == (takes, "de")
         return
     with pytest.raises(speech.LittleMemory) as said:
-        jobs._model(options, lambda **state: None)
+        jobs._model(*given)
+    assert "tinyasr" not in str(said.value), "it does not know this language"
     assert f"{free} MB" in str(said.value) and "close other programs" in str(said.value)
     if options.get("model") != "small":
         assert "model=small: it is here" in str(said.value)
@@ -63,19 +67,27 @@ def test_free_memory_is_a_real_number():
     assert 50 < jobs._free_memory() < 4_000_000
 
 
-def test_nothing_is_downloaded_without_a_yes(monkeypatch):
+def test_a_named_whisper_that_does_not_fit_gives_way_to_tinyasr_in_russian(monkeypatch, tmp_path):
+    monkeypatch.setattr(speech, "installed", lambda home: ["tinyasr", "medium"])
+    monkeypatch.setattr(jobs, "_free_memory", lambda: 500)
+    with pytest.raises(speech.LittleMemory, match="model=tinyasr"):
+        jobs._model({"model": "medium"}, "ru", [], tmp_path, lambda **state: None)
+
+
+def test_nothing_is_downloaded_without_a_yes(monkeypatch, tmp_path):
     monkeypatch.setattr(jobs, "_free_memory", lambda: 8000)
-    monkeypatch.setattr(speech, "installed", lambda: [])
-    monkeypatch.setattr(speech, "download", lambda name: pytest.fail("downloaded unasked"))
+    monkeypatch.setattr(speech, "installed", lambda home: [])
+    monkeypatch.setattr(speech, "download", lambda *given: pytest.fail("downloaded unasked"))
+    given = ("de", [], tmp_path, lambda **state: None)
     with pytest.raises(speech.NoModel, match=r"1\.6 GB"):
-        jobs._model({}, lambda **state: None)
-    monkeypatch.setattr(speech, "installed", lambda: ["small"])
+        jobs._model({}, *given)
+    monkeypatch.setattr(speech, "installed", lambda home: ["small"])
     with pytest.raises(speech.NoModel, match="medium"):
-        jobs._model({"model": "medium"}, lambda **state: None)
-    assert jobs._model({}, lambda **state: None) == "small"
+        jobs._model({"model": "medium"}, *given)
+    assert jobs._model({}, *given) == ("small", "de")
 
 
-def test_a_swallowed_phrase_is_heard_again_alone(monkeypatch):
+def test_a_swallowed_phrase_is_heard_again_alone(monkeypatch, tmp_path):
     """The first hearing gives one of two similar phrases, the second one is found in its place."""
 
     def word(text, start, end):
@@ -96,7 +108,7 @@ def test_a_swallowed_phrase_is_heard_again_alone(monkeypatch):
 
     monkeypatch.setattr(sys.modules["faster_whisper"], "WhisperModel", Model)
     sound = np.zeros(5 * speech.RATE, np.float32)
-    words, lang = speech.hear(sound, [(0.5, 1.5), (3.0, 4.0)], "small", None)
+    words, lang = speech.hear(sound, [(0.5, 1.5), (3.0, 4.0)], "small", None, tmp_path)
     assert lang == "ru"
     assert " ".join(word.text for word in words) == "работаем завтра не работаем завтра"
     assert words[2].start == pytest.approx(3.1)
@@ -129,7 +141,7 @@ def test_a_word_the_detector_did_not_hear_is_not_cut_as_a_pause(empty):
     assert cuts[1][1] >= 1.85 * 30
 
 
-def test_a_second_hearing_that_says_something_else_is_doubted(monkeypatch):
+def test_a_second_hearing_that_says_something_else_is_doubted(monkeypatch, tmp_path):
     def word(text, start, end):
         return SimpleNamespace(word=text, start=start, end=end, probability=0.99)
 
@@ -146,7 +158,7 @@ def test_a_second_hearing_that_says_something_else_is_doubted(monkeypatch):
 
     monkeypatch.setattr(sys.modules["faster_whisper"], "WhisperModel", Model)
     sound = np.zeros(5 * speech.RATE, np.float32)
-    words, _ = speech.hear(sound, [(0.5, 1.5), (3.0, 4.0)], "small", None)
+    words, _ = speech.hear(sound, [(0.5, 1.5), (3.0, 4.0)], "small", None, tmp_path)
     (changed,) = [word for word in words if word.start > 2]
     assert changed.text == "возвращаем"
     assert changed.sure < speech.DOUBT
@@ -160,7 +172,8 @@ def test_a_short_sound_at_the_edge_that_nobody_understood_is_named():
 def test_speech_without_a_single_word_is_not_called_silence(empty, tmp_path, monkeypatch):
     source = media.take(empty.project, film(tmp_path / "a.mp4", 1))
     monkeypatch.setattr(speech, "stretches", lambda sound: [(0.1, 0.9)])
-    monkeypatch.setattr(speech, "installed", lambda: ["small"])
+    monkeypatch.setattr(speech, "installed", lambda home: ["tinyasr"])
+    monkeypatch.setattr(speech, "language_of", lambda sound, home: "en")
     monkeypatch.setattr(speech, "hear", lambda *arguments: ([], "ru"))
     monkeypatch.setattr(jobs, "_free_memory", lambda: 8000)
     jobs._prepare(empty.project, {"options": {}}, lambda **state: None)
@@ -175,6 +188,6 @@ def test_speech_without_a_single_word_is_not_called_silence(empty, tmp_path, mon
 def test_a_model_without_its_tokenizer_does_not_count(tmp_path, monkeypatch):
     """The library would fetch the tokenizer from the network by itself."""
     monkeypatch.setattr("faster_whisper.utils.download_model", lambda *a, **o: str(tmp_path))
-    assert speech.installed() == []
+    assert speech.installed(tmp_path) == []
     (tmp_path / "tokenizer.json").touch()
-    assert speech.installed() == list(speech.MODELS)
+    assert speech.installed(tmp_path) == list(speech.WHISPER)

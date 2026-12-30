@@ -24,13 +24,14 @@ from collections.abc import Callable
 from importlib.util import find_spec
 from pathlib import Path
 
+from . import tinyasr
 from .project import ProjectError
 
 REQUIREMENTS = Path(__file__).with_name("requirements.txt")
 MEGABYTES = 450
 OURS = re.compile(r"env-\d+\.\d+-[0-9a-f]{8}")
 READY = "ready"  # written last: without it the environment is a half-made one
-NEEDED = ("av", "faster_whisper", "PIL", "psutil", "numpy")
+NEEDED = ("av", "faster_whisper", "PIL", "psutil", "numpy", "wasmtime")
 
 
 class NoLibraries(ProjectError):
@@ -61,8 +62,9 @@ def python_for_media(home: Path, named: str = "") -> str:
         return sys.executable
     raise NoLibraries(
         f"The media libraries are not installed yet: about {MEGABYTES} MB from pypi.org, and the "
-        "speech model, 1.6 GB from huggingface.co. Both once, into a folder of their own. Ask "
-        "the person; after a yes call reelsmaker_make with what=setup."
+        f"speech model for Russian and English, {tinyasr.MEGABYTES} MB from github.com. Both once, "
+        "into a folder of their own. Any other language will need a larger model, which is asked "
+        "about when it is met. Ask the person; after a yes call reelsmaker_make with what=setup."
     )
 
 

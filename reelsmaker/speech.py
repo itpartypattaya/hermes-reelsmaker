@@ -1,11 +1,18 @@
 """What is said in a video, and where exactly each word can be cut out of it.
 
-Two different questions with two different answers. The words come from Whisper. The edges do not:
+Two different questions with two different answers. The words come from a recogniser: TinyASR for
+Russian and English, Whisper for any other language or when the person names it. The edges do not:
 Whisper is off by 0.1 to 0.5 seconds at the ends of phrases, so they come from the sound itself,
 from the speech detector (Silero, it ships inside faster-whisper) and the loudness around it.
 
 Whisper also swallows a phrase that repeats the one before it. Places that sound but have hardly
 any letters are heard a second time, each alone.
+
+TinyASR loses a few words in a row now and then and never says how sure it is of the rest. So all
+that it has heard is heard once more, by a Whisper that is here already or by TinyASR itself in
+another way. Where the second hearing has several words more, its version is taken; what the two do
+not agree about are the doubtful words. That finds a third of the mistakes, with Whisper about a
+half: nobody may be told that the rest is right.
 """
 
 from __future__ import annotations
@@ -16,16 +23,25 @@ from pathlib import Path
 from statistics import median
 from typing import Any, NamedTuple
 
+from . import repeats, tinyasr
 from .project import FPS, ProjectError
 
 RATE = 16000
 HOP = 160  # samples in a 10 ms window of loudness
-# From the best to the least: what each one costs to download, in megabytes.
-MODELS = {"large-v3-turbo": 1620, "medium": 1530, "small": 480}
+# Whisper from the best to the least: what each one costs to download, in megabytes.
+WHISPER = {"large-v3-turbo": 1620, "medium": 1530, "small": 480}
+MODELS = {tinyasr.NAME: tinyasr.MEGABYTES, **WHISPER}
 # "small" loses one similar phrase in three: it works only together with the second hearing.
 # Memory a model takes while it listens, MB, measured; without it the whole machine starts to swap.
-TAKES = {"large-v3-turbo": 2600, "medium": 2900, "small": 1000}
+TAKES = {tinyasr.NAME: 300, "large-v3-turbo": 2600, "medium": 2900, "small": 1000}
 DOUBT = 0.6  # words less certain than this are shown to the person
+CHECKED = (
+    180  # s of recordings at most that Whisper hears after TinyASR: it is no quicker than they
+)
+TEMPO = 1.07  # of the second hearing of TinyASR: the same way at the same speed errs the same
+BEFORE = (1.5, 3.0, 6.0)  # s of speech before an empty place, to hear it with
+APART = 2.0  # s between the times two hearings give to one word; those of Whisper are rough
+LOST = 3  # so many words more in one place of the second hearing were lost by the first one
 
 
 class LittleMemory(ProjectError):
@@ -51,13 +67,13 @@ class Heard(NamedTuple):
     sure: float
 
 
-def installed() -> list[str]:
-    """The models that are already on this machine, the best first."""
+def installed(home: Path) -> list[str]:
+    """The models that are already on this machine: TinyASR, then Whisper, the best first."""
     from faster_whisper.utils import download_model
 
     # Without its tokenizer the library would fetch one from the network by itself.
-    found = []
-    for name in MODELS:
+    found = [tinyasr.NAME] if tinyasr.installed(home) else []
+    for name in WHISPER:
         try:
             folder = download_model(name, local_files_only=True)
             if (Path(folder) / "tokenizer.json").exists():
@@ -67,8 +83,11 @@ def installed() -> list[str]:
     return found
 
 
-def download(name: str) -> None:
+def download(name: str, home: Path, tick: Callable[[int], None] = lambda have: None) -> None:
     from faster_whisper.utils import download_model
+
+    if name == tinyasr.NAME:
+        return tinyasr.download(home, tick)
 
     download_model(name)
 
@@ -98,55 +117,179 @@ def stretches(sound: Any) -> list[tuple[float, float]]:
     return [(part["start"] / RATE, part["end"] / RATE) for part in found]
 
 
+def language_of(sound: Any, home: Path) -> str:
+    """Which language is spoken, like "ru"; "" when that cannot be heard."""
+    return tinyasr.recogniser(home).language(sound)
+
+
 def hear(
     sound: Any,
     speech: list[tuple[float, float]],
     model_name: str,
     language: str | None,
+    home: Path,
+    hint: str = "",
+    checker: str | None = None,
     progress: Callable[[float], None] = lambda share: None,
 ) -> tuple[list[Heard], str]:
-    """The words in order and the language they are in."""
-    from faster_whisper import WhisperModel
+    """The words in order and the language they are in. For TinyASR: `hint` is a text with the names
+    that may be said, `checker` the Whisper that hears after it."""
+    if model_name == tinyasr.NAME and not language:
+        return [], ""  # somebody speaks, and it cannot be told in what language
 
-    model = WhisperModel(model_name, device="cpu", compute_type="int8", local_files_only=True)
-    length = len(sound) / RATE
-
-    def listen(piece: Any, shift: float, language: str | None, whole: bool) -> tuple[list, str]:
-        segments, info = model.transcribe(
-            piece, language=language, word_timestamps=True, beam_size=5
-        )
-        words = []
-        for segment in segments:
-            for word in segment.words or []:
-                text = word.word.strip()
-                if text:
-                    start = max(0.0, word.start + shift)
-                    end = max(start, word.end + shift)
-                    words.append(Heard(text, start, end, word.probability))
-            if whole:
-                progress(min(0.9, 0.9 * segment.end / length))
-        return words, info.language
-
-    words, language = listen(sound, 0.0, language, True)
-    for start, end in missed(speech, words):
-        first = max(0.0, start - 0.2)
-        again, _ = listen(
-            sound[int(first * RATE) : int((end + 0.3) * RATE)], first, language, False
-        )
+    def again(start: float, end: float, before: float) -> list[Heard]:
+        """The words of one place, heard with so many seconds before it."""
+        first = max(0.0, start - before)
+        piece = sound[int(first * RATE) : int((end + 0.3) * RATE)]
+        found, _ = listen(piece, language, lambda share: None)
+        found = [word._replace(start=word.start + first, end=word.end + first) for word in found]
         # The piece was taken a little wider: what belongs to the neighbours is known already.
-        again = [word for word in again if _inside(word, start, end)]
-        before = [word for word in words if _inside(word, start, end)]
-        progress(0.95)
-        if _letters(again) > _letters(before):
-            if not _said(before) <= _said(again):  # it says something else: the person decides
-                again = [word._replace(sure=min(word.sure, DOUBT / 2)) for word in again]
-            words = [word for word in words if word not in before] + again
+        return [word for word in found if _inside(word, start, end)]
+
+    if model_name != tinyasr.NAME:
+        listen = _whisper(model_name)
+        words, language = listen(sound, language, lambda share: progress(0.9 * share))
+        for start, end in missed(speech, words):
+            found = again(start, end, 0.2)
+            known = [word for word in words if _inside(word, start, end)]
+            progress(0.95)
+            if _letters(found) > _letters(known):
+                if not _said(known) <= _said(found):  # something else: the person decides
+                    found = [_unsure(word) for word in found]
+                words = [word for word in words if word not in known] + found
+    else:
+        listen = _tiny(home, tinyasr.CAREFUL, hint)
+        second = _whisper(checker) if checker else _tiny(home, tinyasr.QUICK, tempo=TEMPO)
+        words, _ = listen(sound, language, lambda share: progress(0.5 * share))
+        others, _ = second(sound, language, lambda share: progress(0.5 + 0.4 * share))
+        words = _compared(words, others)
+        # A place may stay without a word in both hearings and in any way of hearing it alone, and
+        # give them together with what was said before it, sometimes less of that, sometimes more.
+        listen = _tiny(home, tinyasr.QUICK)
+        for start, end in missed(speech, words):
+            for before in BEFORE:
+                if any(_inside(word, start, end) for word in words):
+                    break
+                progress(0.95)
+                words += [_unsure(word) for word in again(start, end, before)]
     progress(1.0)
     return sorted(words, key=lambda word: (word.start, word.end)), language
 
 
+Listen = Callable[[Any, "str | None", Callable[[float], None]], "tuple[list[Heard], str]"]
+
+
+def _whisper(name: str) -> Listen:
+    from faster_whisper import WhisperModel
+
+    model = WhisperModel(name, device="cpu", compute_type="int8", local_files_only=True)
+
+    def listen(
+        sound: Any, language: str | None, progress: Callable[[float], None]
+    ) -> tuple[list[Heard], str]:
+        segments, info = model.transcribe(
+            sound, language=language, word_timestamps=True, beam_size=5
+        )
+        words = []
+        for segment in segments:
+            for word in segment.words or []:
+                if text := word.word.strip():
+                    start = max(0.0, word.start)
+                    words.append(Heard(text, start, max(start, word.end), word.probability))
+            progress(min(1.0, segment.end * RATE / len(sound)))
+        return words, info.language
+
+    return listen
+
+
+def _tiny(home: Path, weighed: int, hint: str = "", tempo: float = 1.0) -> Listen:
+    def listen(
+        sound: Any, language: str | None, progress: Callable[[float], None]
+    ) -> tuple[list[Heard], str]:
+        ears = tinyasr.recogniser(home)
+        found = ears.words(sound, language or "", weighed, progress, hint, tempo)
+        return [Heard(*word, 1.0) for word in found], language or ""
+
+    return listen
+
+
+def _compared(words: list[Heard], others: list[Heard]) -> list[Heard]:
+    """The words of the first hearing, corrected and doubted by the second one."""
+
+    def flat(heard: list[Heard]) -> list[tuple[str, int, float]]:
+        return [
+            (token, i, (word.start + word.end) / 2)
+            for i, word in enumerate(heard)
+            for token in _tokens(word.text)
+        ]
+
+    def whole(heard: list[Heard], rows: list[tuple[str, int, float]]) -> str:
+        return "".join(_tokens(" ".join(heard[i].text for i in sorted({i for _, i, _ in rows}))))
+
+    mine, theirs = flat(words), flat(others)
+    doubtful: set[int] = set()
+    lost: set[int] = set()
+    found: list[Heard] = []
+    first = other_first = 0
+    for last, other_last in [*_same(mine, theirs), (len(mine), len(theirs))]:
+        here, there = mine[first:last], theirs[other_first:other_last]
+        if not here and not there:
+            pass
+        elif whole(words, here) == whole(others, there) and abs(here[0][2] - there[0][2]) <= APART:
+            pass  # "что-то" and "что то", "1500" and "тысяча пятьсот" are the same words
+        elif len(there) - len(here) >= LOST:
+            lost |= {i for _, i, _ in here}
+            found += [_unsure(others[i]) for i in sorted({i for _, i, _ in there})]
+        else:  # nothing here: the doubt is about the words it would stand between
+            doubtful |= {i for _, i, _ in here or mine[max(0, first - 1) : first + 1]}
+        first, other_first = last + 1, other_last + 1
+    kept = [
+        _unsure(word) if i in doubtful else word for i, word in enumerate(words) if i not in lost
+    ]
+    return sorted([*kept, *found], key=lambda word: word.start + word.end)
+
+
+def _same(mine: list, theirs: list) -> list[tuple[int, int]]:
+    """Which places of the two rows hold the same word said at the same time: as many as go in one
+    order, of equal choices the closest. A repeated phrase is told from the first by its time."""
+    places: dict[str, list[int]] = {}
+    for j, (token, _, _) in enumerate(theirs):
+        places.setdefault(token, []).append(j)
+    # `best[k]` is the best chain that ends among some places before k (a Fenwick tree).
+    best: list[tuple[float, int]] = [(0.0, -1)] * (len(theirs) + 1)
+    chain: list[tuple[int, int, int]] = []  # a place here, one there, the link before
+    for i, (token, _, at) in enumerate(mine):
+        ends = []
+        for j in places.get(token, ()):
+            if (apart := abs(at - theirs[j][2])) <= APART:
+                score, before, k = 0.0, -1, j
+                while k:
+                    score, before = max((score, before), best[k])
+                    k &= k - 1
+                chain.append((i, j, before))
+                ends.append((score + 1 - apart / APART / 10, len(chain) - 1, j + 1))
+        for score, link, k in ends:
+            while k < len(best):
+                best[k] = max(best[k], (score, link))
+                k += k & -k
+    out = []
+    link = max(best)[1]
+    while link >= 0:
+        i, j, link = chain[link]
+        out.append((i, j))
+    return out[::-1]
+
+
+def _unsure(word: Heard) -> Heard:
+    return word._replace(sure=min(word.sure, DOUBT / 2))
+
+
 def _letters(words: list[Heard]) -> int:
     return sum(char.isalnum() for word in words for char in word.text)
+
+
+def _tokens(text: str) -> list[str]:
+    return [token for token in repeats.tokens(text) if any(char.isalnum() for char in token)]
 
 
 def _said(words: list[Heard]) -> set[str]:
@@ -154,7 +297,9 @@ def _said(words: list[Heard]) -> set[str]:
 
 
 def _inside(word: Heard, start: float, end: float) -> bool:
-    return start <= (word.start + word.end) / 2 <= end
+    """With a little room: TinyASR puts a short word at the very edge of a phrase, or just outside.
+    Two stretches of speech are at least 0.25 s apart, so a word never belongs to both."""
+    return start - 0.1 <= (word.start + word.end) / 2 <= end + 0.1
 
 
 def missed(speech: list[tuple[float, float]], words: list[Heard]) -> list[tuple[float, float]]:
