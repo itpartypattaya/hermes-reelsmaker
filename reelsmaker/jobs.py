@@ -93,7 +93,7 @@ def status(project: Project) -> dict | None:
 SUFFIX = {"cover": ".jpg"}
 
 
-def result_path(project: Project, kind: str, reel: Reel) -> Path:
+def result_path(project: Project, kind: str, reel: Reel, look: Look | None = None) -> Path:
     """A file is named by the revision whose edit it shows, not by later paperwork.
 
     `kind` is draft, final, cover or base, the reel without graphics for the player of the Studio.
@@ -107,7 +107,7 @@ def result_path(project: Project, kind: str, reel: Reel) -> Path:
     used = {item["src"] for item in reel.data["clips"] + reel.data["inserts"]}
     shown: list = [montage(reel.data), {name: films[name] for name in sorted(used)}]
     if "brand" in reel.data:  # another colour of the brand is another reel
-        shown.append(Look(project, reel.data["brand"]).mark())
+        shown.append((look or Look(project, reel.data["brand"])).mark())
     measured = [faces.known(project, reel.sources[name]) is not None for name in sorted(used)]
     shown.append(measured)  # a title stands elsewhere once the faces are known
     what = json.dumps(shown, sort_keys=True).encode()
@@ -141,7 +141,7 @@ def start(
         rev = reel.rev
         if kind in ("draft", "final"):
             ready = result_path(project, kind, reel)
-            if ready.exists() and result_path(project, "base", reel).exists():
+            if ready.exists() and _is_whole(project, reel):
                 done = {"state": "done", "percent": 100, "file": str(ready)}
                 done["ready"] = [clip["id"] for clip in reel.data["clips"]]
                 done |= found(project, reel)
@@ -165,13 +165,34 @@ def start(
     return status(project) or {}
 
 
-def found(project: Project, reel: Reel) -> dict:
-    """What the checks said about this very edit, and its cover, when both are already there."""
+def _is_whole(project: Project, reel: Reel) -> bool:
+    """Nothing is left to do for this edit: its base is there, what was drawn has been checked, and
+    there are no faces that could be found now and could not be then."""
+    base = result_path(project, "base", reel)
+    if not base.exists() or "drawn" not in (_read(base.with_suffix(".json")) or {}):
+        return False
+    return not (_unmeasured(project, reel) and faces.model_path(project).exists())
+
+
+def _unmeasured(project: Project, reel: Reel) -> list[dict]:
+    used = {item["src"] for item in reel.data["clips"] + reel.data["inserts"]}
+    return [source for source in faces.unseen(project) if source["id"] in used]
+
+
+def found(
+    project: Project, reel: Reel, look: Look | None = None, written: list[dict] | None = None
+) -> dict:
+    """What the checks say about this very edit, and its cover, once it has been drawn.
+
+    What was drawn is known since then; `written`, what is wrong with the words, depends on the
+    instruction and the rules of the brand too and is asked anew."""
+    from . import checks
+
     out: dict = {}
-    note = _read(result_path(project, "base", reel).with_suffix(".json"))
-    if note:
-        out["findings"] = note["findings"]
-    cover = result_path(project, "cover", reel)
+    note = _read(result_path(project, "base", reel, look).with_suffix(".json")) or {}
+    written = checks.written(project, reel, look) if written is None else written
+    out["findings"] = [*written, *note.get("drawn", [])]
+    cover = result_path(project, "cover", reel, look)
     if cover.exists():
         out["cover"] = str(cover)
     return out
@@ -351,32 +372,32 @@ def _render(project: Project, state: dict, say: _Reporter) -> dict:
 
     reel = project.revision(state["rev"])
     _find_faces(project, reel, say)
-    out = result_path(project, state["kind"], reel)
+    look = Look(project, reel.data.get("brand"))  # one for all: it may be changed meanwhile
+    out = result_path(project, state["kind"], reel, look)
     out.parent.mkdir(exist_ok=True)
     folder = project.folder / "work"
     folder.mkdir(exist_ok=True)
-    job = render.job_of(project, reel)
-    base = result_path(project, "base", reel)
-    cover = result_path(project, "cover", reel)
+    job = render.job_of(project, reel, look)
+    base = result_path(project, "base", reel, look)
+    cover = result_path(project, "cover", reel, look)
     made = render.render(job, folder, out, state["kind"], base, say, cover=cover)
     render.tidy(folder, made.pop("used"))
-    findings = checks.written(project, reel)
-    findings += checks.drawn(project, reel, made.pop("texts"), made.pop("title"))
-    _write(base.with_suffix(".json"), {"findings": findings})
+    texts, title = made.pop("texts"), made.pop("title")
+    drawn = checks.drawn(project, reel, texts, title, look, job.get("silent", ()))
+    _write(base.with_suffix(".json"), {"drawn": drawn})
     # The base before this one stays: the Studio shows what was and what has become of it.
     bases = [file for file in out.parent.glob(f"{project.id}-base-*.mp4") if file != base]
     for old in sorted(bases, key=lambda file: file.stat().st_mtime)[:-1]:
         with contextlib.suppress(OSError):  # it may be playing: the next render removes it
             old.unlink()
             old.with_suffix(".json").unlink(missing_ok=True)
-    return {"file": str(out), "made": made, **found(project, reel)}
+    return {"file": str(out), "made": made, **found(project, reel, look)}
 
 
 def _find_faces(project: Project, reel: Reel, say: _Reporter) -> None:
     """A file may have come after the speech was heard. Without the model the reel is made all the
     same, and the checks say that nobody has looked."""
-    used = {item["src"] for item in reel.data["clips"] + reel.data["inserts"]}
-    new = [source for source in faces.unseen(project) if source["id"] in used]
+    new = _unmeasured(project, reel)
     with contextlib.suppress(faces.NoFaceModel):
         faces.find(project, new, lambda share: say(percent=0, step="finding faces"))
 

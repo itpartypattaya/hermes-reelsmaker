@@ -50,8 +50,11 @@ def shot(project: Project, reel: Reel, item: dict, first: int, last: int, layout
                 out["only"] = focus
             elif focus != "center" and (who.box[2] - who.box[0]) * _shares(size, window) > SPARE:
                 out["only"] = faces.larger(note, first, last)  # a half of each is nobody
-            if out["only"]:
-                who = faces.subject(note, first, last, out["only"])
+            one = out["only"] and faces.subject(note, first, last, out["only"])
+            if one:
+                who = one
+            else:  # hardly ever there: better all of them than an empty place
+                out["only"] = ""
         out["aim"] = _aim(size, window, who)
     if camera and "zoom" in camera:
         zoom = list(camera["zoom"])
@@ -76,6 +79,49 @@ def shot(project: Project, reel: Reel, item: dict, first: int, last: int, layout
 def _shares(size: tuple[int, int], window: tuple) -> float:
     """How many widths of the window the whole width of the picture takes, cropped to cover it."""
     return size[0] * max(window[2] / size[0], window[3] / size[1]) / window[2]
+
+
+def still(project: Project, reel: Reel, clip: dict, frame: int) -> dict:
+    """One frame of a clip as a picture of its own, with the same person in it: a single look may
+    have found only the other one."""
+    first, last = reel.span(clip)
+    plain = {name: value for name, value in clip.items() if name not in ("camera", "move")}
+    out = shot(project, reel, plain, frame, frame + 1, "full")
+    whole = shot(project, reel, clip, first, last, "full")
+    if whole["only"]:
+        note = faces.known(project, reel.sources[clip["src"]])
+        his = faces.looks_of(note, first, last, whole["only"])[_look_at(note, first, frame)]
+        out["aim"] = whole["aim"]
+        if his:
+            x, y, w, h, _ = his[0]
+            who = faces.Subject(1, (x + w / 2, y + h / 2), (x, y, x + w, y + h))
+            out["aim"] = _aim(out["size"], out["window"], who)
+    return out
+
+
+def _look_at(note: dict, first: int, frame: int) -> int:
+    """Which of the looks from `first` on shows this frame."""
+    last = len(note["looks"]) - 1
+    return min(frame // note["step"], last) - min(first // note["step"], last)
+
+
+def worth_a_cover(project: Project, reel: Reel, clip: dict) -> list[tuple[int, float]]:
+    """Every frame of the clip where all it shows were found, and how good they look there."""
+    first, last = reel.span(clip)
+    note = faces.known(project, reel.sources[clip["src"]])
+    if note is None:
+        return []
+    side = shot(project, reel, clip, first, last, "full")["only"]
+    looks = faces.looks_of(note, first, last, side)
+    who = faces.subject(note, first, last, side)
+    if who is None:
+        return []
+    out = []
+    for frame in range(first, last):
+        look = looks[_look_at(note, first, frame)]
+        if len(look) == who.people:
+            out.append((frame, min(box[4] * box[2] for box in look)))
+    return out
 
 
 def _aim(size: tuple[int, int] | None, window: tuple, who: faces.Subject | None) -> list[float]:

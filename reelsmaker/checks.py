@@ -58,7 +58,7 @@ def written(project: Project, reel: Reel, look: brand.Look | None = None) -> lis
     out += _joints(reel)
     out += _time_to_read(reel)
     out += _forbidden(reel, look)
-    out += _people(project, reel, brand.layout_of(project, reel))
+    out += _people(project, reel, brand.layout_of(project, reel, look))
     out += _music(reel)
     return out
 
@@ -194,6 +194,13 @@ def _people(project: Project, reel: Reel, layout: str) -> list[dict]:
     for clip in reel.data["clips"]:
         camera = clip.get("camera", {})
         focus = camera.get("focus", "face")
+        if focus in framing.SIDES and faces.known(project, reel.sources[clip["src"]]):
+            shown = framing.shot(project, reel, clip, *reel.span(clip), layout)
+            if shown["who"] != 1 and not shown["only"]:
+                at = reel.starts[clip["id"]]
+                text = f"The person on the {focus} is hardly seen at {_clock(at)}: "
+                text += "the picture does not go to them."
+                out.append(finding("no_face", text, at, [clip["id"]]))
         if focus != "face" or faces.known(project, reel.sources[clip["src"]]) is None:
             continue  # chosen by hand; or nobody has looked: said once for the reel, see `drawn`
         shown = framing.shot(project, reel, clip, *reel.span(clip), layout)
@@ -240,12 +247,17 @@ def _music(reel: Reel) -> list[dict]:
 
 
 def drawn(
-    project: Project, reel: Reel, texts: list[dict], cover: dict | None = None,
-) -> list[dict]:  # fmt: skip
+    project: Project,
+    reel: Reel,
+    texts: list[dict],
+    cover: dict | None = None,
+    look: brand.Look | None = None,
+    silent: Iterable[str] = (),
+) -> list[dict]:
     """`texts` are those of the page: kind, box, from and to, colours, size. `cover` holds its own
-    `texts` and the boxes of the faces in its picture."""
-    look = brand.Look(project, reel.data.get("brand"))
-    seen = framing.Faces(project, reel, brand.layout_of(project, reel))
+    `texts` and the boxes of the faces in its picture. `silent`: inserts whose film has no sound."""
+    look = look or brand.Look(project, reel.data.get("brand"))
+    seen = framing.Faces(project, reel, brand.layout_of(project, reel, look))
     texts = [text for text in texts if text["box"]]
     out = []
     if seen.unmeasured:
@@ -255,6 +267,12 @@ def drawn(
             "reelsmaker_make what=setup after the person's yes."
         )
         out.append(finding("no_face_model", text, None, seen.unmeasured))
+    for name in silent:
+        at = (reel.insert_frames(next(i for i in reel.data["inserts"] if i["id"] == name)) or [0])[
+            0
+        ]
+        text = f"The sound of the film shown at {_clock(at)} was asked for, and it has none."
+        out.append(finding("no_sound", text, at, [name]))
     out += _on_faces(texts, seen)
     if cover:
         for text in cover["texts"]:

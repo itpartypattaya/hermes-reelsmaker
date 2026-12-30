@@ -30,6 +30,7 @@ SOURCE = (  # MIT, Shiqi Yu
 )
 SIDE = 640  # the model takes pictures of this size and no other
 STEP = 8  # frames between two looks
+HUNG = 60  # seconds without any work of ffmpeg
 SURE = 0.85  # such a box is always a face
 LEAST = 0.6
 NEAR = 2 * FPS // STEP  # looks around one, to compare sizes with
@@ -128,6 +129,7 @@ def measure(path: Path, photo: bool, model: Path, say: Callable[[float], None] =
     import numpy as np
 
     from . import media
+    from .render import Watch
 
     finder = Finder(model)
     if photo:
@@ -153,16 +155,25 @@ def measure(path: Path, photo: bool, model: Path, say: Callable[[float], None] =
     reader = subprocess.Popen(
         command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
     )
+    watch = Watch(reader, HUNG)
+    code = None
     try:
         while len(raw := reader.stdout.read(size)) == size:
+            watch.idle = True  # it waits for us
             looks.append(finder.look(np.frombuffer(raw, np.uint8).reshape(SIDE, SIDE, 3)))
             say(min(1.0, len(looks) * STEP / frames))
+            watch.idle = False
+        code = reader.wait(HUNG)
+    except subprocess.TimeoutExpired:
+        pass  # it has given everything and does not end
     finally:
+        watch.stop()
         reader.stdout.close()
         reader.kill()
-        reader.wait()
-    if not looks:
-        raise media.BadFile(f"{path.name}: no pictures to look for faces in.")
+        reader.wait(HUNG)
+    # A part taken for the whole would leave the camera on a person who is no longer there.
+    if code or not looks or len(looks) < (1 if photo else frames / STEP - 2):
+        raise media.BadFile(f"{path.name} cannot be read to its end to look for faces.")
     looks = _without_false(looks, small[0], alone=photo)
     parts = [
         [
@@ -266,9 +277,7 @@ def subject(note: dict | None, first: int, last: int, side: str = "") -> Subject
     `side`, left or right, takes one of several people."""
     if note is None:
         return None
-    looks = [_main(look) for look in looks_between(note, first, last)]
-    if side:
-        looks = _one_of(looks, side)
+    looks = looks_of(note, first, last, side)
     seen = [look for look in looks if look]
     if 3 * len(seen) < len(looks) or not seen:
         return None
@@ -295,14 +304,20 @@ def subject(note: dict | None, first: int, last: int, side: str = "") -> Subject
     return Subject(people, middle, (left, top, right, low))
 
 
+def looks_of(note: dict, first: int, last: int, side: str = "") -> list[list]:
+    """The looks at the people the shot is about, or at the one of them on this side."""
+    looks = [_main(look) for look in looks_between(note, first, last)]
+    return _one_of(looks, side) if side else looks
+
+
 def larger(note: dict, first: int, last: int) -> str:
-    """The side of the one who sits closer to the camera."""
-    wide = {
-        side: statistics.median(look[0][2] for look in _one_of(looks, side) if look)
-        for looks in [[_main(look) for look in looks_between(note, first, last)]]
-        for side in ("left", "right")
-    }
-    return max(wide, key=lambda side: wide[side])
+    """The side of the one who sits closer to the camera, "" when they cannot be told apart."""
+    wide = {}
+    for side in ("left", "right"):
+        if subject(note, first, last, side):  # somebody who is there most of the time
+            seen = [look[0][2] for look in looks_of(note, first, last, side) if look]
+            wide[side] = statistics.median(seen)
+    return max(wide, key=lambda side: wide[side]) if len(wide) else ""
 
 
 def _one_of(looks: list[list], side: str) -> list[list]:

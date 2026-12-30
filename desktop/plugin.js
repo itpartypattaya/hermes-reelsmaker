@@ -875,7 +875,7 @@ var setTitle = (s, font) => {
 };
 var sign = (data) => {
   let h = data.length;
-  for (let i = 0;i < data.length; i += 7)
+  for (let i = 0;i < data.length; i++)
     h = h * 31 + data.charCodeAt(i) | 0;
   return String(h);
 };
@@ -4329,6 +4329,7 @@ var STRINGS = {
       pale: () => "The text is hard to read: its colour is too close to the plate.",
       no_letter: (what) => `The font has no ${what}: these letters look different.`,
       no_face: () => "No face was found, the camera moves to the middle.",
+      no_sound: () => "The sound of this insert was asked for, and its film has none.",
       people: (what) => `${what} people in the picture: the camera keeps all of them.`,
       one_of_two: () => "Two people do not fit into the picture together: the larger one is shown. Tell the agent who speaks where.",
       no_face_model: () => "Faces were not looked for: check that no title covers one.",
@@ -4579,6 +4580,7 @@ var STRINGS = {
       pale: () => "Текст плохо видно: его цвет слишком близок к плашке.",
       no_letter: (what) => `В шрифте нет ${what}: эти знаки выглядят иначе.`,
       no_face: () => "Лицо не нашлось, камера наезжает на середину.",
+      no_sound: () => "У вставки включён звук, но в её видео звука нет.",
       people: (what) => `В кадре людей: ${what}, камера держит всех.`,
       one_of_two: () => "Двое не помещаются в кадр вместе, показан тот, кто крупнее. Напиши агенту, кто где говорит.",
       no_face_model: () => "Лица не искали: проверь, не закрывает ли их текст.",

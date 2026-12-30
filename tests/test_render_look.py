@@ -197,6 +197,26 @@ def test_a_logo_is_drawn_on_the_card_before_the_picture_is_taken(green, exe, tmp
     assert red.sum() > 20000
 
 
+def test_a_logo_of_another_colour_is_another_picture(green, exe, tmp_path):  # noqa: F811
+    """Its name is a part of the name of the finished piece: with the same one the card with the
+    old logo was taken again."""
+    home, logo = brand.home_of(green.project), tmp_path / "logo.svg"
+    green.edit(scene("cta", "Заходите", "end"))
+    keys = set()
+    for colour in ("#000000", "#f00000", "#0f0000", "#00f000", "#000f00", "#0000f0", "#00000f"):
+        logo.write_text(
+            '<svg xmlns="http://www.w3.org/2000/svg" width="50" height="50">'
+            f'<rect width="50" height="50" fill="{colour}"/></svg>'
+        )
+        brand.save(home, "kettle", {"logos": {"on_dark": str(logo)}})
+        opened = page(green, exe)
+        try:
+            keys.add(opened.open().js("S.plan(130, 131)")["runs"][0]["key"])
+        finally:
+            opened.close()
+    assert len(keys) == 7
+
+
 # --- the sound, without a picture ---
 
 

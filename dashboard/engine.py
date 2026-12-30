@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from ..reelsmaker import checks, environment, framing, jobs, media, render
-from ..reelsmaker.brand import Look, layout_of
+from ..reelsmaker.brand import Look, layout_of, stamp
 from ..reelsmaker.project import Project, ProjectError, Reel
 
 BUSY = jobs.BUSY
@@ -100,9 +100,14 @@ class Engine:
         """What the checks find in the edit alone, before anything is drawn."""
         return checks.written(project, reel)
 
-    def found(self, project: Project, reel: Reel) -> dict:
-        """`findings` of the last render of this very edit and its `cover`, when they are there."""
-        return jobs.found(project, reel)
+    def found(self, project: Project, reel: Reel, written: list[dict]) -> dict:
+        """`findings`: what was `written` and what the render of this very edit has added, and its
+        `cover`, when it is there."""
+        return jobs.found(project, reel, written=written)
+
+    def brand(self, project: Project, reel: Reel) -> str:
+        """Changes when the brand of the reel does."""
+        return stamp(project, reel.data.get("brand"))
 
     def suffixes(self) -> set[str]:
         return media.VIDEOS | media.PHOTOS | media.MUSIC

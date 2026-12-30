@@ -48,7 +48,7 @@ def folder(tmp_path):
 
 
 def tiny_font(letters: str) -> bytes:
-    """A font file with nothing but its table of letters, form 4."""
+    """A font file with its table of letters, form 4, and the names of the other tables."""
     codes = sorted(map(ord, letters))
     count = len(codes) + 1
     ends, starts = [*codes, 0xFFFF], [*codes, 0xFFFF]
@@ -57,8 +57,11 @@ def tiny_font(letters: str) -> bytes:
     body += struct.pack(f">{count}H", *shifts) + struct.pack(f">{count}H", *[0] * count)
     table = struct.pack(">7H", 4, 14 + len(body), 0, 2 * count, 0, 0, 0) + body
     cmap = struct.pack(">HHHHL", 0, 1, 3, 1, 12) + table
-    head = b"\x00\x01\x00\x00" + struct.pack(">4H", 1, 0, 0, 0)
-    return head + struct.pack(">4sLLL", b"cmap", 0, 28, len(cmap)) + cmap
+    tables = [b"cmap", b"glyf", b"head", b"hhea", b"hmtx", b"maxp"]  # the rest are only named
+    head = b"\x00\x01\x00\x00" + struct.pack(">4H", len(tables), 0, 0, 0)
+    start = 12 + 16 * len(tables)
+    rows = [struct.pack(">4sLLL", tag, 0, start, len(cmap)) for tag in tables]
+    return head + b"".join(rows) + cmap
 
 
 # --- making one ---

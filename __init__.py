@@ -267,6 +267,8 @@ def _state(ctx: ToolCall, project: Project, state: dict | None) -> dict | None:
         "findings",
     )
     out = {name: state[name] for name in names if name in state}
+    if "findings" in out:  # the instruction and the rules may have changed since
+        out["findings"] = jobs.found(project, project.revision(state["rev"]))["findings"]
     if state["state"] in jobs.BUSY:
         out |= _watch(ctx, project)
     if "file" in state:
@@ -613,10 +615,8 @@ def reelsmaker_brand(
             raise brand.BadBrand("Name the brand: a short latin word like tea-house.")
         if what == "save":
             brand.folder(home, slug)
-            for kind in ("fonts", "logos"):
-                for path in ((fields or {}).get(kind) or {}).values():
-                    if path is not None:
-                        _may_read(ctx, str(path))
+            for path in brand.files_in(fields or {}):
+                _may_read(ctx, path)
             given = json.dumps(fields or {}, ensure_ascii=False)
             return jobs.helper(_python(ctx), "brand", home, "save", slug, given)
         if what == "rule":

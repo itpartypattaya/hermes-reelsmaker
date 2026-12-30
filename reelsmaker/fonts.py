@@ -22,6 +22,10 @@ def letters(path: Path) -> frozenset[int]:
         for i in range(struct.unpack_from(">H", data, 4)[0]):
             tag, _, start, size = struct.unpack_from(">4sLLL", data, 12 + 16 * i)
             tables[tag] = (start, size)
+        if not {b"head", b"hhea", b"hmtx", b"maxp"} <= tables.keys() or not (
+            {b"glyf", b"CFF ", b"CFF2"} & tables.keys()
+        ):
+            raise BadFont("it has no drawings of letters")
         start, _ = tables[b"cmap"]
         found: set[int] = set()
         for i in range(struct.unpack_from(">H", data, start + 2)[0]):

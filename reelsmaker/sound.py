@@ -322,7 +322,10 @@ def make(job: dict, work: Path) -> Path:
 def loudness(path: Path, first: str = "") -> dict:
     chain = f"{first}loudnorm=I={TARGET}:TP={PEAK}:LRA=11:print_format=json"
     said = ffmpeg(["-i", str(path), "-af", chain, "-f", "null", "-"], 600, "loudness").stderr
-    return json.loads(re.search(rb"\{[^{}]*\}", said[said.rfind(b"{") :]).group())
+    found = re.search(rb"\{[^{}]*\}", said[said.rfind(b"{") :])
+    if found is None:
+        raise SoundError(f"{path.name}: there is no sound to measure")
+    return json.loads(found.group())
 
 
 def track_loudness(path: Path) -> float:

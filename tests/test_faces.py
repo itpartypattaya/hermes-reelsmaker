@@ -217,3 +217,21 @@ def test_without_faces_the_cover_is_still_a_frame_of_the_reel(talk):
     clip, frame = render.cover_moment(talk.project, talk.reel)
     first, last = talk.reel.span(clip)
     assert first <= frame < last
+
+
+@pytest.mark.parametrize("side", ["left", "right"])
+def test_the_cover_shows_the_one_the_reel_shows(talk, side):
+    """In a look where the other one alone was found, the cover once took the other one."""
+    two = [box(0.25, 0.3, wide=0.1, high=0.2), box(0.8, 0.3, wide=0.12, high=0.22)]
+    looks = [two] * 30
+    looks[2], looks[9] = [two[0]], [two[1]]
+    saw(talk, "s1", looks, size=(1920, 1080))
+    talk.edit({"op": "look", "clip": "c1", "camera": {"zoom": [1, 1.1], "focus": side}})
+    talk.edit({"op": "set", "cover": {"text": "Чай"}})
+    look = render.Look(talk.project, None)
+    clip, frame = render.cover_moment(talk.project, talk.reel)
+    made = render._cover(talk.project, talk.reel, look, [{"id": "c1"}])
+    his = two[0 if side == "left" else 1]
+    assert his in looks[frame // faces.STEP]
+    left, _, right, _ = made["faces"][0]
+    assert 0.35 * 1080 < (left + right) / 2 < 0.65 * 1080, "in the middle of the cover"

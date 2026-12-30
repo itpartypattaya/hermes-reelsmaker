@@ -654,14 +654,18 @@ def _look(draft: _Draft, args: dict) -> dict:
     fields = _without(args, "op", "clip")
     if not fields:
         raise Invalid(f"name what to change: {', '.join(_LOOK_OF_CLIP)}")
-    if fields.get("sound") == "on" and draft.reel.sources[clip["src"]]["kind"] == "photo":
-        raise Invalid(f"clip {clip['id']} is a photo, it has no sound")
+    _can_sound(draft, {**clip, **fields}, f"clip {clip['id']}")
     for name, value in fields.items():
         clip.pop(name, None)
         if value is not None:
             clip[name] = value
     said = ", ".join(f"{name} {_look_in_words(name, value)}" for name, value in fields.items())
     return {"clip": clip["id"], "text": f"Clip {clip['id']}: {said}"}
+
+
+def _can_sound(draft: _Draft, item: dict, what: str) -> None:
+    if item.get("sound") == "on" and draft.reel.sources[item["src"]]["kind"] == "photo":
+        raise Invalid(f"{what} is a photo, it has no sound")
 
 
 def _look_in_words(name: str, value: Any) -> str:
@@ -774,6 +778,8 @@ def _change_scene(draft: _Draft, args: dict) -> dict:
 def _add_insert(draft: _Draft, args: dict) -> dict:
     draft.in_reel_at_once(args["at"])
     insert = {"id": draft.new_id("i"), **_without(args, "op")}
+    if insert["src"] in draft.reel.sources:
+        _can_sound(draft, insert, f"source {insert['src']}")
     draft.data["inserts"].append(insert)
     return {"insert": insert["id"], "text": f"Added {_title(insert)}"}
 
@@ -784,6 +790,8 @@ def _change_insert(draft: _Draft, args: dict) -> dict:
     if "at" in args:
         draft.in_reel_at_once(args["at"])
     insert.update(_without(args, "op", "insert"))
+    if insert["src"] in draft.reel.sources:
+        _can_sound(draft, insert, f"insert {insert['id']}")
     return {"insert": insert["id"], "text": f"Changed {_title(insert)}"}
 
 
@@ -822,7 +830,7 @@ def _set(draft: _Draft, args: dict) -> dict:
             if name == "music" and "src" in fields[name]:
                 fields[name] = _track(draft, fields[name])
             fields[name] = _merged(draft.data.get(name, {}), fields[name])
-            check = {"cover": schema.COVER, "music": schema.MUSIC}[name]
+            check = {"cover": _COVER, "music": schema.MUSIC}[name]
             check(fields[name], name)
     draft.data.update(_merged(draft.data, fields))
     for name, value in fields.items():
@@ -1030,6 +1038,9 @@ _CAMERA = schema.shape(
 )
 _LOOK_OF_CLIP = {**{name: LOOK[name] for name in ("fit", "move", "sound")}, "camera": _CAMERA}
 _LOOK_OF_INSERT = {name: LOOK[name] for name in ("fit", "move", "sound")}
+# Checked as the titles are, and like them not in a file: an older one has to open.
+_COVER_FIELDS = {"at": schema.POINT, "text": schema.lines(4), "small": schema.lines(1)}
+_COVER = schema.shape({}, _COVER_FIELDS)
 _MUSIC = schema.shape(
     {},
     {
@@ -1152,7 +1163,9 @@ OPS: dict[str, tuple[Callable[[_Draft, dict], dict], Callable]] = {
                 "layout": _or_null(schema.LAYOUT),
                 "max_frames": _or_null(schema.frame),
                 "style": _or_null(schema.name),
-                "cover": _or_null(schema.COVER),
+                "cover": _or_null(
+                    schema.shape({}, {k: _or_null(v) for k, v in _COVER_FIELDS.items()})
+                ),
                 "music": _or_null(_MUSIC),
             },
         ),

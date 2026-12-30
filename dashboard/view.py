@@ -26,6 +26,7 @@ def describe(project: Project, engine: Engine, seen: dict) -> dict:
     heard = sum(path.stat().st_mtime_ns for path in (project.folder / "analysis").glob("*.json"))
     # Not the number alone: after a recovery it may stand for another edit.
     written = f"{(project.folder / 'reel.json').stat().st_mtime_ns}.{heard}"
+    written += f".{engine.brand(project, reel)}"
     key = (str(project.folder), reel.rev, written)
     still = seen.get(key)
     if still is None:
@@ -39,8 +40,8 @@ def describe(project: Project, engine: Engine, seen: dict) -> dict:
     out["video"] = _video(project, reel.rev, edit, bases, engine)
     out["final"] = _video(project, reel.rev, edit, finals, engine)
     out["work"] = _work(work)
-    found = engine.found(project, reel)
-    out["findings"] = found.get("findings", still["findings"])
+    found = engine.found(project, reel, still["findings"])
+    out["findings"] = found["findings"]
     cover = found.get("cover")
     out["cover"] = {"rev": reel.rev, "size": Path(cover).stat().st_size} if cover else None
     # Its own video is there a moment before the work ends: that is not yet an update of a draft.

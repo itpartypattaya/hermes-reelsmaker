@@ -15,9 +15,11 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
 import re
 import shutil
 import time
+import xml.etree.ElementTree as xml
 from pathlib import Path
 from typing import Any
 
@@ -85,6 +87,8 @@ def folder(home: Path, slug: str) -> Path:
         schema.name(slug, "brand")
     except Invalid as error:
         raise BadBrand(str(error)) from error
+    if slug == "default":  # the file beside the brands that names the one of new reels
+        raise BadBrand("A brand cannot be called default, give it a name of its own.")
     return home / "brands" / slug
 
 
@@ -163,10 +167,20 @@ class Look:
         return hashlib.sha256(json.dumps(drawn, sort_keys=True).encode()).hexdigest()
 
 
-def layout_of(project: Project, reel: Any) -> str:
+def layout_of(project: Project, reel: Any, look: Look | None = None) -> str:
     """What the reel says itself goes before its brand."""
-    named = reel.data.get("layout")
-    return named or Look(project, reel.data.get("brand")).data.get("layout") or "full"
+    if named := reel.data.get("layout"):
+        return named
+    return (look or Look(project, reel.data.get("brand"))).data.get("layout") or "full"
+
+
+def stamp(project: Project, slug: str | None) -> str:
+    """Changes with every change of the brand, its rules too."""
+    if not slug:
+        return ""
+    place = home_of(project) / "brands" / slug
+    files = [path for name in ("brand.json", "rules.md") if (path := place / name).exists()]
+    return ".".join(str(path.stat().st_mtime_ns) for path in files)
 
 
 def family(path: Path) -> str:
@@ -214,8 +228,20 @@ def pale(colors: dict) -> list[str]:
 # --- writing ----------------------------------------------------------------------------------
 
 
+def files_in(fields: dict) -> list[str]:
+    """Paths of the fonts and logos that somebody names for a brand."""
+    out = []
+    for kind in ("fonts", "logos"):
+        given = fields.get(kind) or {}
+        if not isinstance(given, dict):
+            raise BadBrand(f"{kind}: expected names with paths, got {given!r}")
+        out += [str(path) for path in given.values() if path is not None]
+    return out
+
+
 def save(home: Path, slug: str, fields: dict) -> dict:
     """Make a brand or change it. null removes a field; a font or a logo is given by its path."""
+    files_in(fields)
     place = folder(home, slug)
     data = load(home, slug) if (place / "brand.json").exists() else {"name": slug, "colors": {}}
     fields = json.loads(json.dumps(fields))
@@ -262,14 +288,33 @@ def _take(place: Path, path: Path, allowed: set[str]) -> str:
     elif suffix == ".svg":
         content = path.read_bytes()
         drawn = content.decode("utf-8", "replace").lower()
-        if "<svg" not in drawn or "<!entity" in drawn or "<script" in drawn or len(content) > 1e6:
+        plain = "<!entity" not in drawn and "<script" not in drawn and len(content) <= 1e6
+        if not plain or not _is_svg(content):
             raise BadBrand(f"{path.name} is not a plain SVG picture, give the logo as PNG.")
     else:
         content, suffix = _logo(path), ".png"
     name = f"assets/{hashlib.sha256(content).hexdigest()[:12]}{suffix}"
     (place / "assets").mkdir(parents=True, exist_ok=True)
-    (place / name).write_bytes(content)
+    _put(place / name, content)
     return name
+
+
+def _put(path: Path, content: bytes) -> None:
+    """Whole or not at all; a file that is already so is left alone, a reel may be reading it."""
+    if path.exists() and _patiently(path.read_bytes) == content:
+        return
+    draft = path.with_name(f"{path.name}.{os.getpid()}.part")
+    draft.write_bytes(content)
+    _patiently(lambda: os.replace(draft, path))
+
+
+def _is_svg(content: bytes) -> bool:
+    """A browser draws nothing at all of a picture with one unclosed tag."""
+    try:
+        root = xml.fromstring(content)
+    except (xml.ParseError, ValueError, LookupError):
+        return False
+    return root.tag in ("{http://www.w3.org/2000/svg}svg", "svg")
 
 
 def _logo(path: Path) -> bytes:
@@ -292,7 +337,7 @@ def _logo(path: Path) -> bytes:
 
 def make_default(home: Path, slug: str) -> None:
     load(home, slug)
-    (home / "brands" / "default").write_text(slug, encoding="utf-8")
+    _put(home / "brands" / "default", slug.encode())
 
 
 def add_rule(home: Path, slug: str, rule: str) -> None:
@@ -304,7 +349,13 @@ def add_rule(home: Path, slug: str, rule: str) -> None:
     before = path.read_text(encoding="utf-8").rstrip() if path.exists() else ""
     if f"- {line}" in before.split("\n"):  # the same command once more
         return
-    path.write_text(f"{before}\n- {line}\n".lstrip(), encoding="utf-8")
+    _put_rules(path, f"{before}\n- {line}\n".lstrip())
+
+
+def _put_rules(path: Path, text: str) -> None:
+    if len(text) > RULES:  # the agent reads that much: what is after it would be kept in vain
+        raise BadBrand(f"The rules of the brand are too long, {RULES} letters at most.")
+    _put(path, text.encode("utf-8"))
 
 
 def accept_rules(home: Path, slug: str) -> None:
@@ -314,7 +365,7 @@ def accept_rules(home: Path, slug: str) -> None:
         raise BadBrand("No rules are waiting for a yes.")
     path = waiting.with_name("rules.md")
     before = path.read_text(encoding="utf-8").rstrip() if path.exists() else ""
-    path.write_text(f"{before}\n{waiting.read_text(encoding='utf-8')}".lstrip(), encoding="utf-8")
+    _put_rules(path, f"{before}\n{waiting.read_text(encoding='utf-8')}".lstrip())
     waiting.unlink()
 
 
@@ -335,8 +386,14 @@ def show(home: Path, slug: str) -> dict:
 def take_folder(home: Path, source: Path) -> dict:
     """Import `brand.json` with the files it names, and `rules.md` beside it. Nothing else is read,
     and nothing in the folder is run or followed. Reads the form of it-reelsmaker and our own."""
+    source = source.resolve()
+
+    def ours(path: Path) -> bool:
+        """A link may lead out of the folder, and only the folder was given to us."""
+        return path.is_file() and source in path.resolve().parents
+
     file = source / "brand.json"
-    if not file.is_file():
+    if not ours(file):
         raise BadBrand(f"There is no brand.json in {source.name}.")
     try:
         given = json.loads(file.read_text(encoding="utf-8-sig"))
@@ -346,6 +403,7 @@ def take_folder(home: Path, source: Path) -> dict:
     left: list[str] = []
     slug = re.sub(r"[^a-z0-9_-]+", "-", str(given.get("slug") or source.name).lower()).strip("-_")
     slug = slug[:40] or f"brand-{int(time.time())}"
+    slug = "my-brand" if slug == "default" else slug
 
     def words(value: Any) -> str:
         """A text the person has filled in; the marks of an empty template are not one."""
@@ -355,8 +413,8 @@ def take_folder(home: Path, source: Path) -> dict:
     def inside(name: Any) -> Path | None:
         if not words(name):
             return None
-        path = (source / str(name)).resolve()
-        if source.resolve() not in path.parents or not path.is_file():
+        path = source / str(name)
+        if not ours(path):
             left.append(f"{name}: there is no such file in the folder")
             return None
         return path
@@ -392,7 +450,7 @@ def take_folder(home: Path, source: Path) -> dict:
     fields["fonts"] = {}
     fonts = given.get("fonts") if isinstance(given.get("fonts"), dict) else {}
     for role in ("heading", "body"):
-        if path := _font_in(source, fonts.get(role), inside, left):
+        if path := _font_in(source, fonts.get(role), inside, ours, left):
             fields["fonts"][role] = str(path)
     for kind in ("fonts", "logos"):  # one damaged file must not cost the person the whole brand
         for role, path in list(fields[kind].items()):
@@ -403,14 +461,20 @@ def take_folder(home: Path, source: Path) -> dict:
                 del fields[kind][role]
     save(home, slug, fields)
     said = source / "rules.md"
-    if said.is_file() and said.stat().st_size <= 4 * RULES:
-        text = said.read_text(encoding="utf-8", errors="replace").strip()
+    if ours(said):
+        with open(said, encoding="utf-8", errors="replace") as file:
+            text = file.read(RULES + 1).strip()
+        if len(text) > RULES - 1:
+            text = text[: RULES - 1]
+            left.append(f"rules.md: only its first {RULES} letters are taken")
         if text and text != rules(home, slug).strip():
-            (folder(home, slug) / "new-rules.md").write_text(text + "\n", encoding="utf-8")
+            _put(folder(home, slug) / "new-rules.md", (text + "\n").encode("utf-8"))
+    elif said.exists():
+        left.append("rules.md: it leads out of the folder")
     return {**show(home, slug), "left_out": left}
 
 
-def _font_in(source: Path, given: Any, inside: Any, left: list[str]) -> Path | None:
+def _font_in(source: Path, given: Any, inside: Any, ours: Any, left: list[str]) -> Path | None:
     """The file of a font. it-reelsmaker takes most fonts from Google by name; here a file is
     needed, so a font without one is named and Inter is used."""
     if isinstance(given, str):
@@ -431,7 +495,11 @@ def _font_in(source: Path, given: Any, inside: Any, left: list[str]) -> Path | N
             return path
     plain = re.sub(r"[^a-z0-9]", "", given["family"].lower())
     for path in sorted((source / "assets").glob("*")):
-        if path.suffix.lower() in FONTS and plain in re.sub(r"[^a-z0-9]", "", path.stem.lower()):
+        if (
+            ours(path)
+            and path.suffix.lower() in FONTS
+            and plain in re.sub(r"[^a-z0-9]", "", path.stem.lower())
+        ):
             return path
     left.append(
         f"font {given['family']}: its file is not in the folder, Inter is used until the person "

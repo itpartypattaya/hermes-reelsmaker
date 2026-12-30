@@ -348,7 +348,7 @@ class Panel:
         def cover(reel: str) -> dict:
             def act() -> dict:
                 project = opened(reel)
-                file = engine().found(project, project.load()).get("cover")
+                file = engine().found(project, project.load(), []).get("cover")
                 if not file:
                     raise Refused("gone", "This cover is no longer there.")
                 return {"data": base64.b64encode(Path(file).read_bytes()).decode()}
@@ -376,6 +376,18 @@ class Panel:
             draft = path.with_suffix(".part")
             draft.write_text(json.dumps(facts), encoding="utf-8")
             draft.replace(path.with_suffix(".json"))
+
+        def play(project: Any, source: str) -> None:
+            """Music dropped into a reel without music can mean only one thing. Somebody who has
+            chosen another one meanwhile goes first."""
+            for _ in range(5):
+                reel = project.load()
+                if reel.sources[source]["kind"] != "music" or "music" in reel.data:
+                    return
+                with contextlib.suppress(Conflict):
+                    chosen = [{"op": "set", "music": {"src": source}}]
+                    ops.edit(project, reel.rev, "person", chosen)
+                    return
 
         def taken(project: Any, source: str, new: bool) -> dict:
             return {"source": source, "new": new, "reel": show(project)}
@@ -435,6 +447,7 @@ class Panel:
                 with self.sending(project, number):
                     path, facts = upload(project, number)
                     if source := finished(project, facts):
+                        play(project, source)
                         return taken(project, source, new=False)
                     have = path.stat().st_size if path.exists() else 0
                     if have < facts["size"]:
@@ -456,9 +469,7 @@ class Panel:
                         raise
                     finally:  # taken or refused, this copy is not needed
                         named.unlink(missing_ok=True)
-                if source["kind"] == "music" and "music" not in project.load().data:
-                    # Dropped into a reel without music it can mean only one thing.
-                    ops.edit_now(project, "person", [{"op": "set", "music": {"src": source["id"]}}])
+                play(project, source["id"])
                 return taken(project, source["id"], source["new"])
 
             return answer(act)

@@ -33,7 +33,8 @@ from .brand import Look, family, layout_of
 from .chrome import PROFILE, Chrome, ChromeError, find_chromium
 from .framing import HEIGHT, WIDTH
 from .project import FPS, Project, ProjectError, Reel
-from .schema import SCENES
+from .schema import SCENES, Invalid
+from .schema import scene as check_scene
 from .sound import ALONE, LEVEL
 
 PIECE = 10 * FPS
@@ -72,19 +73,21 @@ Say = Callable[..., None]
 # --- what to show -----------------------------------------------------------------------------
 
 
-def job_of(project: Project, reel: Reel) -> dict:
+def job_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
     """The reel in frames and files, ready for `render`. Refuses what it cannot show."""
     data = reel.data
     if not data["clips"]:
         raise NotYet("The reel is empty: there is nothing to show yet.")
-    look = Look(project, data.get("brand"))
-    stage, layout = stage_of(project, reel, look), layout_of(project, reel)
+    look = look or Look(project, data.get("brand"))
+    stage, layout = stage_of(project, reel, look), layout_of(project, reel, look)
     style = data["captions"].get("style", "plate")
     if style not in ("plate", "none"):
         raise NotYet(f"There is no caption style {style}: use plate or none.")
     for scene in data["scenes"]:
         if scene["type"] not in SCENES:
             raise NotYet(f"This version cannot draw a scene {scene['type']!r}. Remove it.")
+        if why := _no_scene(scene):
+            raise NotYet(f"The scene {scene['id']} cannot be drawn: {why}. Change or remove it.")
     info = {
         source_id: media.probe(project.folder / source["file"])
         for source_id, source in reel.sources.items()
@@ -121,7 +124,7 @@ def job_of(project: Project, reel: Reel) -> dict:
                 "sound": bool(video and video.sound and clip.get("sound") != "off"),
             }
         )
-    inserts = []
+    inserts, silent = [], []
     for insert in data["inserts"]:
         place = reel.insert_frames(insert)
         if place is None:
@@ -130,8 +133,10 @@ def job_of(project: Project, reel: Reel) -> dict:
         video = info.get(insert["src"])
         row = {**shown(insert, first, first + count), "in": first, "at": place[0], "n": count}
         row["sound"] = bool(video and video.sound and insert.get("sound") == "on")
+        if insert.get("sound") == "on" and not row["sound"]:
+            silent.append(insert["id"])
         inserts.append(row)
-    job = {"clips": clips, "inserts": inserts, "stage": stage}
+    job = {"clips": clips, "inserts": inserts, "stage": stage, "silent": silent}
     job["fonts"] = {family(path): str(path) for path in look.fonts.values()}
     job["field"] = look.colors["primary"]  # what lies under the card and around the window
     job["card"] = reel.length - reel.footage
@@ -141,6 +146,9 @@ def job_of(project: Project, reel: Reel) -> dict:
         job["music"] |= {"level": music_level(reel), "skip": music.get("skip", 0)}
         if not Path(job["music"]["file"]).exists():
             raise ProjectError("The music is no longer in the project, send it again.")
+        source = next((s for s in data["sources"] if s["file"] == music["file"]), {})
+        if source.get("kind") == "video" and not media.probe(Path(job["music"]["file"])).sound:
+            raise NotYet(f"The music is taken from {source['id']}, and that film has no sound.")
     if data.get("cover"):
         job["cover"] = _cover(project, reel, look, clips)
     return job
@@ -153,24 +161,18 @@ def music_level(reel: Reel) -> float:
 
 def cover_moment(project: Project, reel: Reel) -> tuple[dict, int]:
     """The clip and the frame of its source for the cover: the one that was named, or the best look
-    at one person: a sure face, large, and between two words, where the mouth is at rest. Without
-    faces a second in."""
-    at = reel.data.get("cover", {}).get("at")
-    if at and at["clip"] in reel.on_reel:
+    at whom the reel shows: a sure face, large, and between two words, where the mouth is at rest.
+    Without faces a second in."""
+    if reel.cover_frame() is not None:  # a frame that was cut off since is not shown
+        at = reel.data["cover"]["at"]
         return reel.clips[at["clip"]], at["frame"]
     best, found = (False, 0.0), None
     for clip in reel.data["clips"]:
-        first, last = reel.span(clip)
-        note = faces.known(project, reel.sources[clip["src"]])
         said = reel.words_of(clip).words[slice(*reel.units(clip))] if "from" in clip else []
-        for frame in range(first, last) if note else ():
-            look = faces.looks_between(note, frame, frame + 1)[0]
-            if len(look) != 1:
-                continue
+        for frame, good in framing.worth_a_cover(project, reel, clip):
             quiet = not any(word.shown[0] - 1 <= frame < word.shown[1] for word in said)
-            worth = (quiet, look[0][4] * look[0][2])
-            if worth > best:
-                best, found = worth, (clip, frame)
+            if (quiet, good) > best:
+                best, found = (quiet, good), (clip, frame)
     if found is None:
         clip = reel.data["clips"][0]
         first, last = reel.span(clip)
@@ -181,25 +183,22 @@ def cover_moment(project: Project, reel: Reel) -> tuple[dict, int]:
 def _cover(project: Project, reel: Reel, look: Look, clips: list[dict]) -> dict:
     cover = reel.data["cover"]
     clip, frame = cover_moment(project, reel)
-    placed = framing.shot(project, reel, _still(clip), frame, frame + 1, "full")
+    placed = framing.still(project, reel, clip, frame)
     out: dict = {**clips[reel.on_reel[clip["id"]]], "in": frame, "out": frame + 1}
     out.pop("camera", None)
     out |= {"window": placed["window"], "aim": placed["aim"]}
     note = faces.known(project, reel.sources[clip["src"]])
     boxes = faces.looks_between(note, frame, frame + 1)[0] if note else []
     seen = [framing.on_screen((x, y, x + w, y + h), placed, frame) for x, y, w, h, _ in boxes]
+    seen = [box for box in seen if box[2] > 0 and box[0] < framing.WHOLE[2]]  # who is cut off
     stage: dict = {"brand": _colours(look), "fonts": _fonts(look), "scenes": []}
-    if cover.get("text"):
+    if cover.get("text", "").strip():
         scene = {"id": "cover", "type": "cover", "from": 0, "to": 1, "text": cover["text"]}
         if cover.get("small"):
             scene["small"] = cover["small"]
         scene["zones"] = _free(seen, *SQUARE)
         stage["scenes"].append(scene)
     return {"clip": out, "stage": stage, "faces": seen}
-
-
-def _still(clip: dict) -> dict:
-    return {name: value for name, value in clip.items() if name not in ("camera", "move")}
 
 
 def _colours(look: Look) -> dict:
@@ -226,7 +225,7 @@ def _free(boxes: list, top: float, bottom: float) -> list[list[int]]:
 def stage_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
     """What the page draws. The renderer and the Studio both take it from here, so they agree."""
     look = look or Look(project, reel.data.get("brand"))
-    layout = layout_of(project, reel)
+    layout = layout_of(project, reel, look)
     stage: dict = {"brand": _colours(look), "fonts": _fonts(look)}
     seen = framing.Faces(project, reel, layout)
     logo = look.logo(look.colors["primary"])
@@ -247,7 +246,7 @@ def stage_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
     scenes = []
     for scene in reel.data["scenes"]:
         place = reel.scene_frames(scene)
-        if place is None or scene["type"] not in SCENES or place[0] >= place[1]:
+        if place is None or place[0] >= place[1] or _no_scene(scene):
             continue
         props = scene["props"]
         row = {"id": scene["id"], "type": scene["type"], "from": place[0], "to": place[1]}
@@ -273,6 +272,15 @@ def stage_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
         ]
         stage["captions"] = {"words": words, "spans": spans, "top": top}
     return stage
+
+
+def _no_scene(scene: dict) -> str:
+    """Why a scene cannot be drawn. A file is not checked for it: older ones have to open."""
+    try:
+        check_scene(scene, scene["id"])
+        return ""
+    except Invalid as error:
+        return str(error)
 
 
 def caption_words(reel: Reel) -> list[dict]:
@@ -799,7 +807,7 @@ class _Maker:
                 stdout=subprocess.DEVNULL,
                 stderr=errors,
             )
-            watch = _Watch(ffmpeg, self.hung)
+            watch = Watch(ffmpeg, self.hung)
             try:
                 if box:
                     for run_of in graphics["runs"]:
@@ -837,7 +845,7 @@ class _Maker:
             raise RenderError(f"ffmpeg exit code {code}: {reason or 'stopped from outside'}")
 
 
-class _Watch:
+class Watch:
     """Ends a hung ffmpeg: a write into it would wait for ever.
 
     Hung is not slow. A slow one uses the processor, a hung one does not.

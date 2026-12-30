@@ -718,6 +718,67 @@ def test_music_dropped_into_a_silent_reel_is_its_music(screen, talk):
     assert talk.reel.data["music"] == first, "the second one waits for a word of the person"
 
 
+def test_music_that_the_agent_chose_at_that_moment_stays(screen, talk, monkeypatch):
+    """The reel had no music when the upload looked, and has some when it writes."""
+    song = {"op": "add_source", "file": "sources/m.mp3", "sha256": "d" * 64, "kind": "music"}
+    talk.edit({**song, "frames": 900})
+    real, tried = screen.backend.ops.edit, []
+
+    def edit(project, rev, by, edits):
+        if edits[0]["op"] == "set" and not tried:
+            tried.append(talk.edit({"op": "set", "music": {"src": "s4", "level": -30}}))
+        return real(project, rev, by, edits)
+
+    monkeypatch.setattr(screen.backend.ops, "edit", edit)
+    send(screen, talk, b"a song" * 100, "song.mp3")
+    assert tried and talk.reel.data["music"] == {"file": "sources/m.mp3", "level": -30}
+
+
+def test_music_is_set_when_the_end_is_said_again(screen, talk, monkeypatch):
+    """The file was taken in, then the program was closed: the page says the end once more."""
+    content = b"a song" * 100
+    path = f"/reel/{talk.project.id}/upload"
+    facts = {"name": "song.mp3", "size": len(content), "mark": mark_of(content)}
+    number = screen.post(path, facts)["upload"]
+    screen.post(f"{path}/{number}", {"at": 0, "data": base64.b64encode(content).decode()})
+    with monkeypatch.context() as patch:
+        closed = screen.backend.ProjectError("closed")
+        patch.setattr(screen.backend.ops, "edit", lambda *args: (_ for _ in ()).throw(closed))
+        patch.setattr(screen.engine, "take", taking(screen, talk))
+        screen.post(f"{path}/{number}/end")
+    assert "music" not in talk.reel.data
+    screen.post(f"{path}/{number}/end")
+    assert talk.reel.data["music"]["file"].endswith(".mp3")
+
+
+def taking(screen, talk):
+    """The engine takes a file in by itself, whatever has happened to the edits of the page."""
+    from reelsmaker.ops import edit
+
+    def take(project, path):
+        song = {"op": "add_source", "file": "sources/m.mp3", "sha256": "d" * 64, "kind": "music"}
+        edit(project, project.load().rev, "person", [{**song, "frames": 900}])
+        return {**project.load().sources["s4"], "new": True}
+
+    return take
+
+
+def test_a_brand_that_changed_is_seen_without_an_edit(screen, talk):
+    """The agent has changed a colour: the page would draw the old one over the new video."""
+    from reelsmaker import brand
+
+    home = talk.project.folder.parent.parent
+    brand.save(home, "tea", {"name": "Tea", "colors": {"accent": "#111111"}})
+    talk.edit({"op": "set", "brand": "tea"})
+    path = f"/reel/{talk.project.id}"
+    before = screen.get(path)
+    assert screen.get(path, have=before["stamp"]) == {"same": True}
+    time.sleep(0.02)
+    brand.save(home, "tea", {"colors": {"accent": "#F4C95D"}, "forbidden_words": ["Чай"]})
+    after = screen.get(path, have=before["stamp"])
+    assert after["reel"]["stage"]["brand"]["accent"] == "#F4C95D"
+
+
 def test_the_screen_gets_the_fonts_of_the_reel_and_no_others(screen, talk):
     stage = screen.get(f"/reel/{talk.project.id}")["reel"]["stage"]
     assert stage["fonts"] == {"heading": "Inter", "body": "Inter"}
@@ -736,11 +797,11 @@ def test_the_cover_and_the_findings_belong_to_the_edit_that_was_drawn(screen, ta
     out = result_path(talk.project, "cover", talk.reel)
     out.parent.mkdir(exist_ok=True)
     out.write_bytes(b"jpeg")
-    drawn = {"findings": [{"code": "on_face", "text": "", "at": 3, "ids": [], "what": ""}]}
+    drawn = {"drawn": [{"code": "on_face", "text": "", "at": 3, "ids": [], "what": ""}]}
     note = result_path(talk.project, "base", talk.reel).with_suffix(".json")
     note.write_text(json.dumps(drawn), encoding="utf-8")
     seen = screen.get(path)["reel"]
-    assert [each["code"] for each in seen["findings"]] == ["on_face"]
+    assert [each["code"] for each in seen["findings"]] == ["number", "on_face"]
     assert base64.b64decode(screen.get(f"{path}/cover")["data"]) == b"jpeg"
     talk.edit({"op": "remove_scene", "scene": "g1"})
     seen = screen.get(path)["reel"]

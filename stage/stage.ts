@@ -92,7 +92,7 @@ export const setTitle = (s: Scene, font: string): Placed => {
   }
   return out;
 };
-const sign = (data: string) => { let h = data.length; for (let i = 0; i < data.length; i += 7) h = (h * 31 + data.charCodeAt(i)) | 0; return String(h); };
+const sign = (data: string) => { let h = data.length; for (let i = 0; i < data.length; i++) h = (h * 31 + data.charCodeAt(i)) | 0; return String(h); };
 
 export const createStage = (host: HTMLElement, P: Props) => {
   host.textContent = "";

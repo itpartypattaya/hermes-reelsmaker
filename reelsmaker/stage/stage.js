@@ -465,7 +465,7 @@
   };
   var sign = (data) => {
     let h = data.length;
-    for (let i = 0;i < data.length; i += 7)
+    for (let i = 0;i < data.length; i++)
       h = h * 31 + data.charCodeAt(i) | 0;
     return String(h);
   };

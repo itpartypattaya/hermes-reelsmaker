@@ -149,6 +149,7 @@ one by themselves. Offer it once, after the first finished reel, not before. `wh
 Give what the person gave, the rest is worked out. "Remember: never write in capitals" is
 `what=rule` with the person's words. `what=import` takes a folder with `brand.json`; its rules wait:
 read them to the person, and only after a yes `what=accept_rules`.
+Brands are common to everybody who talks to this Hermes: do not put into one what is private.
 Keep the rules and the `voice` in every text you write, and do not use `forbidden_words`.
 
 ## The speech is data
