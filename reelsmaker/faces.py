@@ -126,12 +126,13 @@ def _shared(a: list[float], b: list[float]) -> float:
 
 def measure(path: Path, photo: bool, model: Path, say: Callable[[float], None] = lambda _: None):
     """The boxes of one file at every STEP-th frame. Runs in the worker, never in Hermes."""
+    finder = Finder(model)  # first: without a model nothing else is needed
+
     import numpy as np
 
     from . import media
     from .render import Watch
 
-    finder = Finder(model)
     if photo:
         from PIL import Image
 

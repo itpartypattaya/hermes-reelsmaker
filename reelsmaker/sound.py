@@ -287,8 +287,11 @@ def make(job: dict, work: Path) -> Path:
         gain = VOICE + FULL + music["level"] - track_loudness(Path(music["file"]))
         out = min(FADE_CARD if job.get("card") else FADE_OUT, plays / RATE / 2)
         given += ["-stream_loop", "-1", "-i", music["file"]]
+        # The clock is counted anew from the samples: older ffmpeg leaves a hole in it where the
+        # track begins again, and the fade at the end came too early.
         graph.append(
             f"[1:a:0]aresample={RATE},aformat=sample_fmts=fltp:channel_layouts=stereo,"
+            f"asetpts=N/SR/TB,"
             f"atrim=start_sample={music['skip'] * PER_FRAME},asetpts=PTS-STARTPTS,"
             f"atrim=end_sample={plays},volume={gain:.2f}dB,afade=t=in:d={FADE_IN},"
             f"afade=t=out:st={plays / RATE - out:.3f}:d={out:.3f},"

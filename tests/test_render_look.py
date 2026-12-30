@@ -300,7 +300,9 @@ def test_a_reel_with_nothing_but_music(tmp_path):
     job = {"clips": [silent], "inserts": [], "music": music(track, level=sound.ALONE)}
     out = sound.make(job, tmp_path)
     assert abs(lufs(out) + 14) <= 1
-    assert heard(out, 1000)[46] > -30, "a short track begins anew"
+    levels = [round(level) for level in heard(out, 1000)]
+    assert min(levels[36:42]) > levels[30] - 6, f"no hole where it begins anew: {levels}"
+    assert levels[46] > -30, f"a short track begins anew: {levels}"
 
 
 # --- music as a file ---
