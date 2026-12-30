@@ -300,3 +300,20 @@ def test_while_accents_are_off_nobody_is_asked_to_choose_another_word(talk):
     assert talk.edit({"op": "change_scene", "scene": "g1", "props": props})["notes"] == []
     talk.edit({"op": "set", "accent": True})
     assert accents(talk) == [None]
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"op": "set", "accent": False},
+        {"op": "change_scene", "scene": "g1", "props": {"accent": "три"}},
+    ],
+    ids=["turned off", "another word of the hook"],
+)
+def test_a_cover_somebody_looked_at_is_looked_at_again_when_its_accent_changes(talk, edit):
+    talk.edit(hook("Три ошибки", accent="ошибки"), {"op": "set", "cover": {"text": "Мои ошибки"}})
+    talk.edit({"op": "add_brief", "text": "выдели слово на обложке"})
+    task = {"op": "add_task", "quote": "слово на обложке", "check": "look", "by": ["cover"]}
+    talk.edit(task)
+    talk.edit({"op": "change_task", "task": "b1", "state": "done"})
+    assert talk.edit(edit)["recheck"] == ["b1"]
