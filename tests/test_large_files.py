@@ -282,6 +282,47 @@ def test_nothing_of_the_person_is_deleted_only_because_it_is_not_taken(host):
     assert not upload.exists(), "an upload of the Studio goes with its reel"
 
 
+# --- names ------------------------------------------------------------------------------------
+
+
+def named(answer: dict) -> list[tuple[str, list[str]]]:
+    return [(source["id"], source["names"]) for source in answer["sources"]]
+
+
+def test_the_agent_knows_the_files_as_the_person_calls_them(host, disk, tmp_path):
+    """“kitchen first, IMG_1234 to the end” has to make sense, also when the talk is resumed."""
+    place = Path(ask(host, new=True)["inbox"])
+    picture(place / "kitchen.png", 10)
+    picture(place / "с телефона" / "IMG_1234.png", 90)
+    ask(host, from_inbox=True)
+    ask(host, files=[LINK])
+    until(host, "done")
+    ask(host, files=[str(picture(tmp_path / "Вход.png", 200))])
+    assert named(ask(host)) == [
+        ("s1", ["kitchen.png"]),
+        ("s2", ["с телефона/IMG_1234.png"]),
+        ("s3", ["Вывеска.png"]),
+        ("s4", ["Вход.png"]),
+    ]
+
+
+def test_one_file_sent_under_two_names_answers_to_both(host, disk):
+    place = Path(ask(host, new=True)["inbox"])
+    first = picture(place / "a.png", 10)
+    ask(host, from_inbox=True)
+    (place / "kitchen.png").write_bytes(first.read_bytes())
+    ask(host, from_inbox=True)
+    ask(host, files=[LINK])
+    until(host, "done")
+    disk.name = "Другое имя.png"
+    ask(host, files=[LINK.replace("a.mov", "b.mov")])
+    until(host, "done")
+    again = [("s1", ["a.png", "kitchen.png"]), ("s2", ["Вывеска.png", "Другое имя.png"])]
+    assert named(ask(host)) == again
+    ask(host, files=[str(first)])
+    assert named(ask(host)) == again, "the same name is not written twice"
+
+
 # --- the finished reel ------------------------------------------------------------------------
 
 

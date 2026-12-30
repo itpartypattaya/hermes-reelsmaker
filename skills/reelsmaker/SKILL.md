@@ -13,7 +13,8 @@ Speak the person's language and plain words: no ids, frames or tool names in you
 1. **Take in.** Files or an instruction arrived: `reelsmaker_open` with `new=true`, `files` in the
    order they were sent, `instruction` word for word. More files for the same reel: call it again
    without `new`. Answer with the numbered list of materials, so that the person can say "the third
-   one first". `reelsmaker_look what=sheet` shows them all in one picture.
+   one first". `names` of a source are the files as the person calls them; it has two when one file
+   was sent twice. `reelsmaker_look what=sheet` shows them all in one picture.
 2. **Begin or wait.** Instruction and files are here: go on at once. A lone file without words:
    prepare it, and ask whether more is coming.
    The very first time the media libraries may be missing: `next` says so. Pass on the sizes and
