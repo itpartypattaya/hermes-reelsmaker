@@ -260,11 +260,15 @@ def looks_between(note: dict, first: int, last: int) -> list[list]:
     return looks[begin : max(begin + 1, -(-last // step))]
 
 
-def subject(note: dict | None, first: int, last: int) -> Subject | None:
-    """Who is in the picture during these frames; None: nobody, or nobody has looked."""
+def subject(note: dict | None, first: int, last: int, side: str = "") -> Subject | None:
+    """Who is in the picture during these frames; None: nobody, or nobody has looked.
+
+    `side`, left or right, takes one of several people."""
     if note is None:
         return None
     looks = [_main(look) for look in looks_between(note, first, last)]
+    if side:
+        looks = _one_of(looks, side)
     seen = [look for look in looks if look]
     if 3 * len(seen) < len(looks) or not seen:
         return None
@@ -289,6 +293,32 @@ def subject(note: dict | None, first: int, last: int) -> Subject | None:
     else:
         middle = ((left + right) / 2, (top + low) / 2)
     return Subject(people, middle, (left, top, right, low))
+
+
+def larger(note: dict, first: int, last: int) -> str:
+    """The side of the one who sits closer to the camera."""
+    wide = {
+        side: statistics.median(look[0][2] for look in _one_of(looks, side) if look)
+        for looks in [[_main(look) for look in looks_between(note, first, last)]]
+        for side in ("left", "right")
+    }
+    return max(wide, key=lambda side: wide[side])
+
+
+def _one_of(looks: list[list], side: str) -> list[list]:
+    """The same person in every look, also in those where the other one was not found."""
+    pairs = [sorted(box[0] + box[2] / 2 for box in look) for look in looks if len(look) > 1]
+    if not pairs:
+        return looks
+    ends = [statistics.median(pair[0] for pair in pairs)]
+    ends.append(statistics.median(pair[-1] for pair in pairs))
+    want, other = ends if side == "left" else ends[::-1]
+
+    def his(box: list) -> bool:
+        middle = box[0] + box[2] / 2
+        return abs(middle - want) < abs(middle - other)
+
+    return [sorted(filter(his, look), key=lambda box: -box[2])[:1] for look in looks]
 
 
 def _main(look: list[list]) -> list[list]:

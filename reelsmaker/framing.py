@@ -18,6 +18,7 @@ ROUND = 50
 PUSH = [1.0, 1.08]
 # Where a zoom brings the face, in parts of the window: the eyes a little above the middle.
 AIM = (0.5, 0.42)
+SIDES = ("left", "right")
 SPARE = 0.92  # how much of the window several people may take when the camera is at its closest
 
 Box = tuple[float, float, float, float]  # left, top, right, bottom
@@ -31,18 +32,29 @@ def shot(project: Project, reel: Reel, item: dict, first: int, last: int, layout
     """How a clip or an insert is shown: which part of the picture, and how the camera moves.
 
     `first`, `last`: the frames of the source it shows. Whatever is not measured stays in the
-    middle, and `who` tells what was found: None, or the number of people.
+    middle. `who` tells how many people were found, None for nobody, and `only`, when they do not
+    fit into the window together, which of them is shown.
     """
     source = reel.sources[item["src"]]
     note = faces.known(project, source)
+    camera = item.get("camera")
+    focus = (camera or {}).get("focus", "face")
     who = faces.subject(note, first, last)
     size = (note["width"], note["height"]) if note else None
     window = window_of(layout)
     out: dict = {"fit": item.get("fit", "cover"), "window": window, "who": who and who.people}
-    out["size"], out["aim"] = size, _aim(size, window, who) if out["fit"] == "cover" else [0.5, 0.5]
-    camera = item.get("camera")
+    out |= {"size": size, "aim": [0.5, 0.5], "only": ""}
+    if out["fit"] == "cover":
+        if who and who.people > 1:
+            if focus in SIDES:
+                out["only"] = focus
+            elif focus != "center" and (who.box[2] - who.box[0]) * _shares(size, window) > SPARE:
+                out["only"] = faces.larger(note, first, last)  # a half of each is nobody
+            if out["only"]:
+                who = faces.subject(note, first, last, out["only"])
+        out["aim"] = _aim(size, window, who)
     if camera and "zoom" in camera:
-        zoom, focus = list(camera["zoom"]), camera.get("focus", "face")
+        zoom = list(camera["zoom"])
         over = camera.get("over", [first, last])
     elif item.get("move") == "push":
         zoom, focus, over = PUSH, "face", [first, last]
@@ -59,6 +71,11 @@ def shot(project: Project, reel: Reel, item: dict, first: int, last: int, layout
     if zoom[0] != 1 or zoom[1] != 1:
         out["camera"] = {"zoom": zoom, "focus": at, "over": list(over)}
     return out
+
+
+def _shares(size: tuple[int, int], window: tuple) -> float:
+    """How many widths of the window the whole width of the picture takes, cropped to cover it."""
+    return size[0] * max(window[2] / size[0], window[3] / size[1]) / window[2]
 
 
 def _aim(size: tuple[int, int] | None, window: tuple, who: faces.Subject | None) -> list[float]:
@@ -116,22 +133,30 @@ def on_screen(box: Box, shown: dict, frame: int) -> Box:
     return x + parts[0] * w, y + parts[1] * h, x + parts[2] * w, y + parts[3] * h
 
 
-def offer(project: Project, reel: Reel) -> list[dict]:
+def offer(project: Project, reel: Reel, layout: str) -> list[dict]:
     """Edits that give the clips of one talking person a camera, for the agent to choose from.
 
     A cut on the same picture reads as a mistake; with another size of the shot it reads as editing.
     So the sizes change from clip to clip: a slow move closer, then a closer shot that stands. Only
-    clips that nobody has given a camera to, and only where a face was measured.
+    clips that nobody has given a camera to, and only where a face was measured. Of two people who
+    do not fit together the larger one is taken: who speaks, the code does not know.
     """
     out: list[dict] = []
     sizes = ([1.0, 1.08], [1.14, 1.14], [1.0, 1.05], [1.08, 1.16])
     for clip in reel.data["clips"]:
         if "from" not in clip or "camera" in clip:
             continue
-        who = faces.subject(faces.known(project, reel.sources[clip["src"]]), *reel.span(clip))
-        if who is None or who.people > 1 or who.box[2] - who.box[0] > 0.5:
+        note = faces.known(project, reel.sources[clip["src"]])
+        who = faces.subject(note, *reel.span(clip))
+        if who is None:
+            continue
+        shown = shot(project, reel, clip, *reel.span(clip), layout)
+        if who.people > 1 and not shown["only"]:
+            continue  # all of them are in the picture: that is worth more than a move
+        one = faces.subject(note, *reel.span(clip), shown["only"])
+        if (one.box[2] - one.box[0]) * _shares(shown["size"], shown["window"]) > 0.5:
             continue  # a face of half the picture leaves no room to come closer
-        camera = {"zoom": sizes[len(out) % len(sizes)], "focus": "face"}
+        camera = {"zoom": sizes[len(out) % len(sizes)], "focus": shown["only"] or "face"}
         out.append({"op": "look", "clip": clip["id"], "camera": camera})
     return out
 

@@ -58,7 +58,7 @@ def written(project: Project, reel: Reel, look: brand.Look | None = None) -> lis
     out += _joints(reel)
     out += _time_to_read(reel)
     out += _forbidden(reel, look)
-    out += _people(project, reel)
+    out += _people(project, reel, brand.layout_of(project, reel))
     out += _music(reel)
     return out
 
@@ -187,27 +187,37 @@ def _forbidden(reel: Reel, look: brand.Look) -> list[dict]:
     return out
 
 
-def _people(project: Project, reel: Reel) -> list[dict]:
-    """Cameras that follow a face and have found none, or several."""
-    out = []
+def _people(project: Project, reel: Reel, layout: str) -> list[dict]:
+    """Cameras that follow a face and have found none, or several; people who did not fit in."""
+    out: list[dict] = []
+    beside: list[tuple[int, str]] = []
     for clip in reel.data["clips"]:
         camera = clip.get("camera", {})
-        if "zoom" not in camera or camera.get("focus", "face") == "center":
+        focus = camera.get("focus", "face")
+        if focus != "face" or faces.known(project, reel.sources[clip["src"]]) is None:
+            continue  # chosen by hand; or nobody has looked: said once for the reel, see `drawn`
+        shown = framing.shot(project, reel, clip, *reel.span(clip), layout)
+        at, who = reel.starts[clip["id"]], shown["who"]
+        if shown["only"]:
+            beside.append((at, clip["id"]))
+        elif "zoom" not in camera:
             continue
-        note = faces.known(project, reel.sources[clip["src"]])
-        if note is None:
-            continue  # nobody has looked: said once for the whole reel, see `drawn`
-        who = faces.subject(note, *reel.span(clip))
-        at = reel.starts[clip["id"]]
-        if who is None:
+        elif who is None:
             text = f"No face was found at {_clock(at)}: the camera moves to the middle there."
             out.append(finding("no_face", text, at, [clip["id"]]))
-        elif who.people > 1:
+        elif who > 1:
             text = (
-                f"{who.people} people at {_clock(at)}: the camera keeps all of them in the "
-                "picture and comes less close."
+                f"{who} people at {_clock(at)}: the camera keeps all of them in the picture and "
+                "comes less close."
             )
-            out.append(finding("people", text, at, [clip["id"]], str(who.people)))
+            out.append(finding("people", text, at, [clip["id"]], str(who)))
+    if beside:
+        text = (
+            f"From {_clock(beside[0][0])} the people do not fit into the picture together, the one "
+            "who is larger is shown. Give each clip the one who speaks: a camera with focus left "
+            "or right."
+        )
+        out.append(finding("one_of_two", text, beside[0][0], [name for _, name in beside]))
     return out
 
 
@@ -231,12 +241,11 @@ def _music(reel: Reel) -> list[dict]:
 
 def drawn(
     project: Project, reel: Reel, texts: list[dict], cover: dict | None = None,
-    layout: str = "full",
 ) -> list[dict]:  # fmt: skip
     """`texts` are those of the page: kind, box, from and to, colours, size. `cover` holds its own
     `texts` and the boxes of the faces in its picture."""
     look = brand.Look(project, reel.data.get("brand"))
-    seen = framing.Faces(project, reel, layout)
+    seen = framing.Faces(project, reel, brand.layout_of(project, reel))
     texts = [text for text in texts if text["box"]]
     out = []
     if seen.unmeasured:

@@ -33,7 +33,7 @@ export const STRINGS = {
     found: {
       number: what => `The number ${what} is on the screen, and neither the speech nor the instruction says it.`, twice: what => `“${what}” is said twice in a row where two clips meet.`, too_short: () => 'The text leaves before it can be read.',
       on_face: () => 'A text lies on a face.', under_buttons: () => 'A text goes under the buttons of the app.', pale: () => 'The text is hard to read: its colour is too close to the plate.', no_letter: what => `The font has no ${what}: these letters look different.`,
-      no_face: () => 'No face was found, the camera moves to the middle.', people: what => `${what} people in the picture: the camera keeps all of them.`, no_face_model: () => 'Faces were not looked for: check that no title covers one.',
+      no_face: () => 'No face was found, the camera moves to the middle.', people: what => `${what} people in the picture: the camera keeps all of them.`, one_of_two: () => 'Two people do not fit into the picture together: the larger one is shown. Tell the agent who speaks where.', no_face_model: () => 'Faces were not looked for: check that no title covers one.',
       forbidden: what => `“${what}”: the brand does not say this.`, brand: () => 'The brand cannot be read, the reel is drawn without it.', music_again: () => 'The music is shorter than the reel and begins anew.', music_late: () => 'The music begins after the end of the reel.'
     },
     noChanges: 'First version',
@@ -108,7 +108,7 @@ export const STRINGS = {
     found: {
       number: what => `На экране число ${what}, а в речи и в инструкции его нет.`, twice: what => `На стыке кусков дважды подряд звучит «${what}».`, too_short: () => 'Текст уходит раньше, чем его успеют прочитать.',
       on_face: () => 'Текст лежит на лице.', under_buttons: () => 'Текст уходит под кнопки приложения.', pale: () => 'Текст плохо видно: его цвет слишком близок к плашке.', no_letter: what => `В шрифте нет ${what}: эти знаки выглядят иначе.`,
-      no_face: () => 'Лицо не нашлось, камера наезжает на середину.', people: what => `В кадре людей: ${what}, камера держит всех.`, no_face_model: () => 'Лица не искали: проверь, не закрывает ли их текст.',
+      no_face: () => 'Лицо не нашлось, камера наезжает на середину.', people: what => `В кадре людей: ${what}, камера держит всех.`, one_of_two: () => 'Двое не помещаются в кадр вместе, показан тот, кто крупнее. Напиши агенту, кто где говорит.', no_face_model: () => 'Лица не искали: проверь, не закрывает ли их текст.',
       forbidden: what => `«${what}»: бренд так не говорит.`, brand: () => 'Бренд не читается, ролик нарисован без него.', music_again: () => 'Музыка короче ролика и начинается заново.', music_late: () => 'Музыка вступает после конца ролика.'
     },
     noChanges: 'Первая версия',

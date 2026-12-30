@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any
 
 from ..reelsmaker import checks, environment, framing, jobs, media, render
-from ..reelsmaker.brand import Look
+from ..reelsmaker.brand import Look, layout_of
 from ..reelsmaker.project import Project, ProjectError, Reel
 
 BUSY = jobs.BUSY
@@ -90,7 +90,7 @@ class Engine:
 
     def aim(self, project: Project, reel: Reel, item: dict, first: int, last: int) -> list[float]:
         """Which part of a picture wider than the window is shown, as the renderer crops it."""
-        layout = render.layout_of(reel, self.look(project, reel))
+        layout = layout_of(project, reel)
         return framing.shot(project, reel, item, first, last, layout)["aim"]
 
     def level(self, reel: Reel) -> float:

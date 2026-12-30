@@ -29,7 +29,7 @@ from typing import Any
 import psutil
 
 from . import faces, framing, media, sound
-from .brand import Look, family
+from .brand import Look, family, layout_of
 from .chrome import PROFILE, Chrome, ChromeError, find_chromium
 from .framing import HEIGHT, WIDTH
 from .project import FPS, Project, ProjectError, Reel
@@ -78,7 +78,7 @@ def job_of(project: Project, reel: Reel) -> dict:
     if not data["clips"]:
         raise NotYet("The reel is empty: there is nothing to show yet.")
     look = Look(project, data.get("brand"))
-    stage, layout = stage_of(project, reel, look), layout_of(reel, look)
+    stage, layout = stage_of(project, reel, look), layout_of(project, reel)
     style = data["captions"].get("style", "plate")
     if style not in ("plate", "none"):
         raise NotYet(f"There is no caption style {style}: use plate or none.")
@@ -149,10 +149,6 @@ def job_of(project: Project, reel: Reel) -> dict:
 def music_level(reel: Reel) -> float:
     speech = any("from" in clip for clip in reel.data["clips"])
     return reel.data["music"].get("level", LEVEL if speech else ALONE)
-
-
-def layout_of(reel: Reel, look: Look) -> str:
-    return reel.data.get("layout") or look.data.get("layout") or "full"
 
 
 def cover_moment(project: Project, reel: Reel) -> tuple[dict, int]:
@@ -230,7 +226,7 @@ def _free(boxes: list, top: float, bottom: float) -> list[list[int]]:
 def stage_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
     """What the page draws. The renderer and the Studio both take it from here, so they agree."""
     look = look or Look(project, reel.data.get("brand"))
-    layout = layout_of(reel, look)
+    layout = layout_of(project, reel)
     stage: dict = {"brand": _colours(look), "fonts": _fonts(look)}
     seen = framing.Faces(project, reel, layout)
     logo = look.logo(look.colors["primary"])

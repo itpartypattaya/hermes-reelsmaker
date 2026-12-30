@@ -163,6 +163,12 @@ class Look:
         return hashlib.sha256(json.dumps(drawn, sort_keys=True).encode()).hexdigest()
 
 
+def layout_of(project: Project, reel: Any) -> str:
+    """What the reel says itself goes before its brand."""
+    named = reel.data.get("layout")
+    return named or Look(project, reel.data.get("brand")).data.get("layout") or "full"
+
+
 def family(path: Path) -> str:
     """The name a font goes by on the page. Ours alone, so that a font of the same name installed
     on the machine is never taken instead."""

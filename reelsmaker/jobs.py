@@ -360,9 +360,8 @@ def _render(project: Project, state: dict, say: _Reporter) -> dict:
     cover = result_path(project, "cover", reel)
     made = render.render(job, folder, out, state["kind"], base, say, cover=cover)
     render.tidy(folder, made.pop("used"))
-    layout = render.layout_of(reel, Look(project, reel.data.get("brand")))
     findings = checks.written(project, reel)
-    findings += checks.drawn(project, reel, made.pop("texts"), made.pop("title"), layout)
+    findings += checks.drawn(project, reel, made.pop("texts"), made.pop("title"))
     _write(base.with_suffix(".json"), {"findings": findings})
     # The base before this one stays: the Studio shows what was and what has become of it.
     bases = [file for file in out.parent.glob(f"{project.id}-base-*.mp4") if file != base]

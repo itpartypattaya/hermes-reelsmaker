@@ -409,7 +409,7 @@ def _edit_now(ctx: ToolCall, project: Project, reel: Reel, page: int) -> dict:
     out |= {name: reel.data[name] for name in ("layout", "music", "cover") if name in reel.data}
     out["scenes"] = _scenes(reel)
     if page == 1:
-        out["offer_camera"] = framing.offer(project, reel)
+        out["offer_camera"] = framing.offer(project, reel, brand.layout_of(project, reel))
         if found := checks.written(project, reel):
             out["findings"] = found
         if slug := reel.data.get("brand"):

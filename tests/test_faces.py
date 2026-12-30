@@ -97,6 +97,26 @@ def test_two_people_stay_in_the_picture_however_close_the_camera_was_asked_to_co
         assert seen[0] >= 0 and seen[2] <= 1080
 
 
+def test_of_two_who_do_not_fit_one_is_shown_whole_and_the_agent_may_choose(talk):
+    """An interview filmed wide: the window shows half of it, and a half of each is nobody."""
+    left, right = box(0.25, 0.4, 0.08, 0.2), box(0.75, 0.4, 0.1, 0.25)
+    looks = [[left, right], [right], [left, right], [left]] * 8  # now and then one is not found
+    saw(talk, "s1", looks, size=(1920, 1080))
+    clip = talk.reel.data["clips"][0]
+
+    def middle(focus: str) -> float:
+        given = {**clip, "camera": {"zoom": [1, 1], "focus": focus}}
+        shown = shot(talk, given, "framed")
+        at = {"left": 0.25, "right": 0.75}[shown["only"]]
+        return framing.on_screen((at, 0.4, at, 0.4), shown, 0)[0]
+
+    assert shot(talk, clip, "framed")["only"] == "right", "the larger one"
+    for focus in ("face", "left", "right"):
+        assert middle(focus) == pytest.approx(540, abs=3), focus
+    offered = framing.offer(talk.project, talk.reel, "framed")
+    assert offered[0]["camera"]["focus"] == "right"
+
+
 def test_without_a_measurement_everything_stays_in_the_middle(talk):
     clip = {**talk.reel.data["clips"][0], "camera": {"zoom": [1.0, 1.2], "focus": "face"}}
     shown = shot(talk, clip)
@@ -149,14 +169,14 @@ def test_an_insert_hides_the_face_under_it(talk):
 
 
 def test_the_offered_cameras_change_the_size_from_clip_to_clip(talk):
-    assert framing.offer(talk.project, talk.reel) == []
+    assert framing.offer(talk.project, talk.reel, "full") == []
     saw(talk, "s1", [[box(0.5, 0.3)]] * 30)
     talk.edit({"op": "cut", "clip": "c1", "from": "w8", "to": "w9"})
-    offered = framing.offer(talk.project, talk.reel)
+    offered = framing.offer(talk.project, talk.reel, "full")
     assert [edit["clip"] for edit in offered] == ["c1", "c3"]
     assert offered[0]["camera"]["zoom"][1] != offered[1]["camera"]["zoom"][0]
     talk.edit(*offered)
-    assert framing.offer(talk.project, talk.reel) == [], "what the person has is left alone"
+    assert framing.offer(talk.project, talk.reel, "full") == [], "what the person has is left alone"
 
 
 def test_the_model_is_not_fetched_by_itself(talk, monkeypatch, tmp_path):

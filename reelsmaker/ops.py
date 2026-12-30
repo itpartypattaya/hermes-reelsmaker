@@ -671,7 +671,8 @@ def _look_in_words(name: str, value: Any) -> str:
         return str(value)
     (a, b), focus = value["zoom"], value.get("focus", "face")
     way = f"stays at {a:g}" if a == b else f"goes from {a:g} to {b:g}"
-    return f"{way}, on the {focus}"
+    who = {"left": "person on the left", "right": "person on the right"}.get(focus, focus)
+    return f"{way}, on the {who}"
 
 
 def _same_look(a: dict, b: dict) -> bool:
@@ -1024,7 +1025,8 @@ def _args(required: dict | None = None, optional: dict | None = None) -> Callabl
 
 _RANGE = {"from": schema.ident, "to": schema.ident, "frame": schema.frame, "to_frame": schema.frame}
 _CAMERA = schema.shape(
-    {"zoom": schema.pair_of(schema.closeness)}, {"focus": schema.one_of("face", "center")}
+    {"zoom": schema.pair_of(schema.closeness)},
+    {"focus": schema.one_of("face", "center", "left", "right")},
 )
 _LOOK_OF_CLIP = {**{name: LOOK[name] for name in ("fit", "move", "sound")}, "camera": _CAMERA}
 _LOOK_OF_INSERT = {name: LOOK[name] for name in ("fit", "move", "sound")}
