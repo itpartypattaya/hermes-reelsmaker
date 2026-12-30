@@ -197,6 +197,8 @@ def test_a_yes_to_the_small_model_is_no_yes_to_the_large_one(machine):
 def test_whisper_checks_only_when_it_is_here_and_fits(machine, monkeypatch):
     assert jobs._checker(machine.home) is None
     machine.have = ["tinyasr", "large-v3-turbo", "small"]
+    assert jobs._checker(machine.home) == "large-v3-turbo"
+    monkeypatch.setattr(jobs, "_free_memory", lambda: 1500)
     assert jobs._checker(machine.home) == "small"
     monkeypatch.setattr(jobs, "_free_memory", lambda: 700)
     assert jobs._checker(machine.home) is None
@@ -267,6 +269,41 @@ def test_a_wrong_word_in_place_of_many_gives_way_to_them():
     assert [word.text for word in words] == [word.text for word in second]
 
 
+@pytest.mark.parametrize("pause", [8.0, 0.7])
+@pytest.mark.parametrize("lost", ["earlier", "later"])
+def test_a_phrase_said_twice_and_lost_once_comes_back_in_its_own_place(pause, lost):
+    """The same words stand twice in the second hearing: only the time tells them apart."""
+    once = heard("Мы открыты в понедельник")
+    shift = once[-1].end + pause
+    again = [word._replace(start=word.start + shift, end=word.end + shift) for word in once]
+    kept = again if lost == "earlier" else once
+    # The clocks of two hearings are never quite the same.
+    second = [word._replace(start=word.start + 0.2, end=word.end + 0.2) for word in once + again]
+    words = speech._compared(kept, second)
+    assert [word.text for word in words] == [word.text for word in once + again]
+    assert [word for word in words if word.sure == 1] == kept
+    assert [word.start for word in words] == sorted({word.start for word in words})
+
+
+def test_a_long_sound_is_made_quicker_piece_by_piece():
+    """An hour at once took more than a gigabyte, on machines let in with 300 MB free."""
+    np = pytest.importorskip("numpy")
+    import tracemalloc
+
+    sound = np.random.default_rng(1).random(20 * 60 * 16000, np.float32)
+    whole = np.interp(np.arange(0, len(sound), 1.07), np.arange(len(sound)), sound)
+    at = 0
+    tracemalloc.start()
+    for piece in tinyasr.pieces(sound, 1.07):
+        assert piece.dtype == np.float32
+        assert np.allclose(piece, whole[at : at + len(piece)], atol=1e-3)
+        at += len(piece)
+    assert tracemalloc.get_traced_memory()[1] < 10_000_000
+    tracemalloc.stop()
+    assert at == len(whole)
+    assert sum(map(len, tinyasr.pieces(sound, 1.0))) == len(sound)
+
+
 def test_nothing_is_heard_when_the_language_cannot_be_told(tmp_path):
     assert speech.hear([], [(0.1, 0.4)], tinyasr.NAME, "", tmp_path) == ([], "")
 
@@ -280,14 +317,13 @@ def test_a_place_left_empty_is_heard_again_together_with_what_was_said_before_it
     asked = []
 
     class Recogniser:
-        def words(self, sound, language, weighed, tick, hint=""):
-            asked.append((round(len(sound) / second, 1), weighed, hint))
+        def words(self, sound, language, weighed, tick, hint="", tempo=1.0):
+            asked.append((round(len(sound) / second, 1), weighed, hint, tempo))
             if len(sound) > 7 * second:
-                pace = 10 * second / len(sound)
                 return [
-                    ("Первая", 0.5 / pace, 1.4 / pace),
-                    ("ошибка", 1.5 / pace, 2.4 / pace),
-                    ("Приходите", 8 / pace, 9 / pace),
+                    ("Первая", 0.5, 1.4),
+                    ("ошибка", 1.5, 2.4),
+                    ("Приходите", 8, 9),
                 ]
             if len(sound) < 4 * second:
                 return [("ошибка", 0.1, 0.4)]
@@ -303,27 +339,9 @@ def test_a_place_left_empty_is_heard_again_together_with_what_was_said_before_it
     assert [word.text for word in words] == ["Первая", "ошибка", "это", "цена", "Приходите"]
     assert words[2].start == pytest.approx(4.1)
     assert words[4].start == pytest.approx(8.0)
-    assert asked[0] == (10.0, tinyasr.CAREFUL, "Чайник")
-    assert asked[1][0] == pytest.approx(10 / speech.TEMPO, abs=0.1)
+    assert asked[0] == (10.0, tinyasr.CAREFUL, "Чайник", 1.0)
+    assert asked[1] == (10.0, tinyasr.QUICK, "", speech.TEMPO), "another way, or it errs the same"
     assert doubted(words) == ["это", "цена"]
-
-
-def test_words_of_the_second_hearing_stand_where_they_are_said(monkeypatch, tmp_path):
-    """It hears the sound a little faster, so its clock is not that of the film."""
-    np = pytest.importorskip("numpy")
-    phrase = [("цена", 4.0), ("и", 5.0), ("размер", 6.0), ("рамы", 7.0)]
-
-    class Recogniser:
-        def words(self, sound, language, weighed, tick, hint=""):
-            if weighed == tinyasr.CAREFUL:
-                return []
-            pace = len(sound) / 160_000
-            return [(text, at * pace, (at + 0.5) * pace) for text, at in phrase]
-
-    monkeypatch.setattr(tinyasr, "recogniser", lambda home: Recogniser())
-    sound = np.zeros(160_000, np.float32)
-    words, _ = speech.hear(sound, [(4.0, 7.5)], tinyasr.NAME, "ru", tmp_path)
-    assert [(word.text, round(word.start, 2)) for word in words] == phrase
 
 
 def test_short_words_at_the_edges_of_a_phrase_are_words_of_it():

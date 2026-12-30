@@ -15,7 +15,7 @@ import functools
 import gzip
 import json
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from pathlib import Path
 from typing import Any
 
@@ -89,6 +89,19 @@ def download(home: Path, tick: Callable[[int], None] = lambda have: None) -> Non
         before += size
 
 
+def pieces(sound: Any, tempo: float) -> Iterator[Any]:
+    """The sound in blocks to hand over, played so many times quicker. Never the whole of it at
+    once: an hour would take a gigabyte only to be made quicker."""
+    import numpy as np
+
+    count = int(np.ceil(len(sound) / tempo))
+    for first in range(0, count, PIECE):
+        at = np.arange(first, min(first + PIECE, count)) * tempo
+        begin = int(at[0])
+        near = sound[begin : int(at[-1]) + 2]
+        yield np.interp(at - begin, np.arange(len(near)), near).astype("<f4")
+
+
 @functools.lru_cache(1)
 def recogniser(home: Path) -> Recogniser:
     """Getting ready takes a second or two: one for all the files of a reel."""
@@ -144,9 +157,11 @@ class Recogniser:
         weighed: int,
         tick: Callable[[float], None],
         hint: str = "",
+        tempo: float = 1.0,
     ) -> list[tuple[str, float, float]]:
         """(text, start, end) of every word; `tick` hears the share that is done. `hint` is a text
-        whose rare words are expected here: names. Ordinary words in it change nothing."""
+        whose rare words are expected here: names. With `tempo` the sound is played quicker, and
+        the times are still those of the sound as it is."""
         code = self._put(language.encode() + b"\0")
         work = self._call("tinyasr_file_new", self.speech, code[0], weighed, self.trouble, 512)
         self._call("tinyasr_dealloc", *code)
@@ -162,18 +177,19 @@ class Recogniser:
             while said := self._call("tinyasr_file_next", work):
                 for word in json.loads(self._text(said)):
                     if text := word["text"].strip():
-                        out.append((text, word["start"], word["end"]))
-                tick(done / len(sound))
+                        out.append((text, word["start"] * tempo, word["end"] * tempo))
+                tick(min(1.0, done * tempo / len(sound)))
 
         try:
-            for first in range(0, len(sound), PIECE):
-                piece = sound[first : first + PIECE].astype("<f4")
+            given = 0
+            for piece in pieces(sound, tempo):
                 block = self._put(piece.tobytes())
                 self._call("tinyasr_file_push", work, block[0], len(piece))
                 self._call("tinyasr_dealloc", *block)
-                collect(first + len(piece))
+                given += len(piece)
+                collect(given)
             self._call("tinyasr_file_finish", work)
-            collect(len(sound))
+            collect(given)
         finally:
             self._call("tinyasr_file_free", work)
         return out

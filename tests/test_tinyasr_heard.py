@@ -113,6 +113,18 @@ def test_a_place_between_phrases_is_cut_by_the_sound(filmed):
     assert 15 <= silence <= PAUSE * 30 / 1000 + 1
 
 
+def test_a_quicker_hearing_keeps_the_clock_of_the_film(filmed, tmp_path):
+    filmed.project_film("en")
+    sound = speech.sound_of(tmp_path / "en.mp4")
+    ears = tinyasr.recogniser(DATA)
+    plain, quick = (
+        ears.words(sound, "en", tinyasr.QUICK, lambda share: None, tempo=tempo)
+        for tempo in (1.0, speech.TEMPO)
+    )
+    assert plain[-1][2] > 8, "late enough for a wrong clock to be seen"
+    assert quick[-1][2] == pytest.approx(plain[-1][2], abs=0.25)
+
+
 def test_the_language_is_told_by_the_sound(tmp_path):
     for lang, phrases in SAID.items():
         try:

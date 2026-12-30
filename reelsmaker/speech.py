@@ -17,7 +17,6 @@ half: nobody may be told that the rest is right.
 
 from __future__ import annotations
 
-import difflib
 import subprocess
 from collections.abc import Callable
 from pathlib import Path
@@ -38,6 +37,7 @@ TAKES = {tinyasr.NAME: 300, "large-v3-turbo": 2600, "medium": 2900, "small": 100
 DOUBT = 0.6  # words less certain than this are shown to the person
 TEMPO = 1.07  # of the second hearing of TinyASR: the same way at the same speed errs the same
 BEFORE = (1.5, 3.0, 6.0)  # s of speech before an empty place, to hear it with
+APART = 2.0  # s between the times two hearings give to one word; those of Whisper are rough
 LOST = 3  # so many words more in one place of the second hearing were lost by the first one
 
 
@@ -203,13 +203,9 @@ def _tiny(home: Path, weighed: int, hint: str = "", tempo: float = 1.0) -> Liste
     def listen(
         sound: Any, language: str | None, progress: Callable[[float], None]
     ) -> tuple[list[Heard], str]:
-        import numpy as np
-
-        if tempo != 1:
-            sound = np.interp(np.arange(0, len(sound), tempo), np.arange(len(sound)), sound)
-        found = tinyasr.recogniser(home).words(sound, language or "", weighed, progress, hint)
-        words = [Heard(text, start * tempo, end * tempo, 1.0) for text, start, end in found]
-        return words, language or ""
+        ears = tinyasr.recogniser(home)
+        found = ears.words(sound, language or "", weighed, progress, hint, tempo)
+        return [Heard(*word, 1.0) for word in found], language or ""
 
     return listen
 
@@ -217,32 +213,66 @@ def _tiny(home: Path, weighed: int, hint: str = "", tempo: float = 1.0) -> Liste
 def _compared(words: list[Heard], others: list[Heard]) -> list[Heard]:
     """The words of the first hearing, corrected and doubted by the second one."""
 
-    def flat(heard: list[Heard]) -> list[tuple[str, int]]:
-        return [(token, i) for i, word in enumerate(heard) for token in _tokens(word.text)]
+    def flat(heard: list[Heard]) -> list[tuple[str, int, float]]:
+        return [
+            (token, i, (word.start + word.end) / 2)
+            for i, word in enumerate(heard)
+            for token in _tokens(word.text)
+        ]
 
-    def whole(heard: list[Heard], rows: list[tuple[str, int]]) -> str:
-        return "".join(_tokens(" ".join(heard[i].text for i in sorted({i for _, i in rows}))))
+    def whole(heard: list[Heard], rows: list[tuple[str, int, float]]) -> str:
+        return "".join(_tokens(" ".join(heard[i].text for i in sorted({i for _, i, _ in rows}))))
 
     mine, theirs = flat(words), flat(others)
-    pairs = difflib.SequenceMatcher(
-        None, [token for token, _ in mine], [token for token, _ in theirs], autojunk=False
-    )
     doubtful: set[int] = set()
     lost: set[int] = set()
     found: list[Heard] = []
-    for how, first, last, other_first, other_last in pairs.get_opcodes():
+    first = other_first = 0
+    for last, other_last in [*_same(mine, theirs), (len(mine), len(theirs))]:
         here, there = mine[first:last], theirs[other_first:other_last]
-        if how == "equal" or whole(words, here) == whole(others, there):
-            continue  # "что-то" and "что то", "1500" and "тысяча пятьсот" are the same words
-        if len(there) - len(here) >= LOST:
-            lost |= {i for _, i in here}
-            found += [_unsure(others[i]) for i in sorted({i for _, i in there})]
+        if whole(words, here) == whole(others, there):
+            pass  # nothing between, or "что-то" and "что то", "1500" and "тысяча пятьсот"
+        elif len(there) - len(here) >= LOST:
+            lost |= {i for _, i, _ in here}
+            found += [_unsure(others[i]) for i in sorted({i for _, i, _ in there})]
         else:  # nothing here: the doubt is about the words it would stand between
-            doubtful |= {i for _, i in here or mine[max(0, first - 1) : first + 1]}
+            doubtful |= {i for _, i, _ in here or mine[max(0, first - 1) : first + 1]}
+        first, other_first = last + 1, other_last + 1
     kept = [
         _unsure(word) if i in doubtful else word for i, word in enumerate(words) if i not in lost
     ]
     return sorted([*kept, *found], key=lambda word: word.start + word.end)
+
+
+def _same(mine: list, theirs: list) -> list[tuple[int, int]]:
+    """Which places of the two rows hold the same word said at the same time: as many as go in one
+    order, of equal choices the closest. A repeated phrase is told from the first by its time."""
+    places: dict[str, list[int]] = {}
+    for j, (token, _, _) in enumerate(theirs):
+        places.setdefault(token, []).append(j)
+    # `best[k]` is the best chain that ends among some places before k (a Fenwick tree).
+    best: list[tuple[float, int]] = [(0.0, -1)] * (len(theirs) + 1)
+    chain: list[tuple[int, int, int]] = []  # a place here, one there, the link before
+    for i, (token, _, at) in enumerate(mine):
+        ends = []
+        for j in places.get(token, ()):
+            if (apart := abs(at - theirs[j][2])) <= APART:
+                score, before, k = 0.0, -1, j
+                while k:
+                    score, before = max((score, before), best[k])
+                    k &= k - 1
+                chain.append((i, j, before))
+                ends.append((score + 1 - apart / APART / 10, len(chain) - 1, j + 1))
+        for score, link, k in ends:
+            while k < len(best):
+                best[k] = max(best[k], (score, link))
+                k += k & -k
+    out = []
+    link = max(best)[1]
+    while link >= 0:
+        i, j, link = chain[link]
+        out.append((i, j))
+    return out[::-1]
 
 
 def _unsure(word: Heard) -> Heard:

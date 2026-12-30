@@ -706,15 +706,13 @@ def _hint(project: Project) -> str:
 
 
 def _checker(home: Path) -> str | None:
-    """A Whisper to hear after TinyASR: the smallest that is here and fits into memory now."""
+    """A Whisper to hear after TinyASR: the best that is here and fits into memory now. The large
+    one finds as many mistakes as the small one and calls a right word doubtful three times less."""
     from . import speech
 
-    fits = [
-        name
-        for name in speech.installed(home)
-        if name in speech.WHISPER and speech.TAKES[name] <= _free_memory()
-    ]
-    return min(fits, key=speech.TAKES.__getitem__, default=None)
+    free = _free_memory()
+    here = [name for name in speech.installed(home) if name in speech.WHISPER]
+    return next((name for name in here if speech.TAKES[name] <= free), None)
 
 
 def _analysis_path(project: Project, source_id: str) -> Path:
