@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './bits.jsx'
-import { clamp, FPS, pictureAt, plan, spanAt } from './model.js'
+import { clamp, FPS, pictureAt, plan, spanAt, standing, withCard } from './model.js'
 import { createStage } from '../stage/stage.ts'
 
 // The place in the reel. It changes 30 times a second, so it lives beside React: only what depends
@@ -58,12 +58,12 @@ export function useStill(net, reel, place, late = 0) {
 }
 
 // One moment of an edit as a still picture: a frame of the source and the graphics over it.
-export function Picture({ net, reel, place, drawing, children, className = '' }) {
+export function Picture({ net, reel, place, stage, drawing, children, className = '' }) {
   const url = useStill(net, reel, place), box = useRef(null), layer = useRef(null)
   useScale(box, layer)
   useLayoutEffect(() => { layer.current.replaceChildren(...(drawing ? [drawing] : [])) }, [drawing])
   return <div className={`pl ${className}`} ref={box}>
-    {url && <img alt="" src={url} style={{ objectFit: place?.fit ?? 'cover' }} />}
+    {url && <img alt="" src={url} style={standing(place, stage)} />}
     <div className="gr" ref={layer} aria-hidden="true" />
     {children}
   </div>
@@ -87,11 +87,11 @@ export function useDrawings(props, ready, frames) {
 
 export function Player({ net, reel, clock, video, loading, fontReady, t, children, big }) {
   const film = useRef(null), layer = useRef(null), box = useRef(null), stage = useRef(null)
-  const spans = useMemo(() => (video ? plan(reel.clips, video.pieces) : []), [reel, video])
+  const spans = useMemo(() => (video ? withCard(plan(reel.clips, video.pieces), reel, video) : []), [reel, video])
   const playing = useClock(clock, now => now.playing)
   const covered = useClock(clock, now => Boolean(spanAt(spans, now.frame)?.from != null))
-  const place = useClock(clock, now => { const seen = covered ? null : pictureAt(reel, now.frame); return seen && now.playing ? holdOf(reel, seen, now.frame) : seen && `${seen.src}/${seen.frame}/${seen.fit ?? 'cover'}` })
-  const [source, frame, fit] = (place ?? '').split('/')
+  const place = useClock(clock, now => { const seen = covered ? null : pictureAt(reel, now.frame); return seen && now.playing ? holdOf(reel, seen, now.frame) : seen && placeKey(seen, seen.frame) })
+  const [source, frame, fit, aim] = (place ?? '').split('/')
   const still = useStill(net, reel.id, source ? { src: source, frame: +frame } : null, 90)
   useScale(box, layer)
 
@@ -144,7 +144,7 @@ export function Player({ net, reel, clock, video, loading, fontReady, t, childre
   }, [playing, spans, reel.length, video?.url])
 
   return <div className="pl" ref={box} data-live="" data-playing={playing || undefined}>
-    {still && !covered && <img alt="" src={still} style={{ objectFit: fit || 'cover' }} />}
+    {still && !covered && <img alt="" src={still} style={standing({ fit, aim: aim?.split(',').map(Number) }, reel.stage)} />}
     {video && <video ref={film} src={video.url} playsInline preload="auto" style={{ visibility: covered ? 'visible' : 'hidden' }} />}
     <div className="gr" ref={layer} aria-hidden="true" />
     {loading != null && <span className="tag old">{t('videoLoading', loading)}</span>}
@@ -158,8 +158,9 @@ function holdOf(reel, seen, frame) {
   const clip = reel.clips.find(each => frame >= each.at && frame < each.at + each.n)
   const insert = reel.inserts.find(each => frame >= each.start && frame < each.end)
   const first = insert ? insert.in : clip ? clip.first : seen.frame
-  return `${seen.src}/${first}/${seen.fit ?? 'cover'}`
+  return placeKey(seen, first)
 }
+const placeKey = (seen, frame) => `${seen.src}/${frame}/${seen.fit ?? 'cover'}/${(seen.aim ?? [0.5, 0.5]).join()}`
 
 export function useSeekBar(clock, length) {
   return event => {

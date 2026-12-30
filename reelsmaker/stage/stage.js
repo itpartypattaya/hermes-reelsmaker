@@ -397,12 +397,93 @@
   var out3 = (p) => 1 - (1 - p) ** 3;
   var in3 = (p) => p ** 3;
   var px = (v) => `${v}px`;
+  var SET = {
+    hook: { most: 112, least: 60, lines: 3, wide: 880, weight: 700 },
+    title: { most: 58, least: 44, lines: 2, wide: 880, weight: 700 },
+    cover: { most: 136, least: 72, lines: 4, wide: 940, weight: 800 },
+    cta: { most: 104, least: 56, lines: 4, wide: 940, weight: 800 }
+  };
+  var PITCH = 1.21;
+  var IN = 14;
+  var OUT = 9;
+  var NEXT = 4;
+  var divide = (text, count, width) => {
+    const words = glue(text.trim()).split(" ");
+    if (count >= words.length)
+      return words;
+    let best = [], least = Infinity;
+    const go = (from, left, lines, most) => {
+      if (most >= least)
+        return;
+      if (left === 1) {
+        const line = words.slice(from).join(" "), all = Math.max(most, width(line));
+        if (all < least)
+          [least, best] = [all, [...lines, line]];
+        return;
+      }
+      for (let to = from + 1;to <= words.length - left + 1; to++) {
+        const line = words.slice(from, to).join(" ");
+        go(to, left - 1, [...lines, line], Math.max(most, width(line)));
+      }
+    };
+    go(0, count, [], 0);
+    return best;
+  };
+  var setTitle = (s, font) => {
+    const rule = SET[s.type], width = (line) => measureText({ text: line, fontFamily: font, fontSize: 100, fontWeight: rule.weight, letterSpacing: "-1px" }).width / 100 + 0.4;
+    const own = s.text.trim().split(`
+`).map((line) => line.trim()).filter(Boolean);
+    const ways = own.length > 1 ? [own.map(glue)] : Array.from({ length: rule.lines }, (_, i) => divide(own[0], i + 1, width));
+    const zones = s.zones?.length ? s.zones : [[330, 1500]];
+    let last = null;
+    for (const [top, bottom] of zones) {
+      let found = null;
+      for (const lines of ways) {
+        const over = s.small ? 0.62 : 0;
+        const size = Math.floor(Math.min(rule.most, ...lines.map((line) => rule.wide / width(line)), (bottom - top) / (lines.length * PITCH + over)));
+        if (found && size <= found.size)
+          continue;
+        const high = size * (lines.length * PITCH + over), spare = bottom - top - high;
+        found = { lines, size, small: 0, top: Math.round(top + Math.max(0, Math.min(80, spare / 2))) };
+      }
+      if (found && found.size >= rule.least) {
+        last = found;
+        break;
+      }
+      if (!last || found && found.size > last.size)
+        last = found;
+    }
+    const out = last;
+    if (out.size < rule.least) {
+      out.size = Math.floor(Math.min(rule.least, ...out.lines.map((line) => rule.wide / width(line))));
+    }
+    if (s.small) {
+      const line = measureText({ text: s.small, fontFamily: font, fontSize: 100, fontWeight: 600 }).width / 100 + 0.7;
+      out.small = Math.floor(Math.min(Math.max(34, out.size * 0.42), rule.wide / line));
+    }
+    return out;
+  };
+  var sign = (data) => {
+    let h = data.length;
+    for (let i = 0;i < data.length; i++)
+      h = h * 31 + data.charCodeAt(i) | 0;
+    return String(h);
+  };
   var createStage = (host, P) => {
     host.textContent = "";
     const root = el(host, { position: "absolute", left: "0", top: "0", width: "1080px", height: "1920px", overflow: "hidden" });
     root.style.clipPath = "polygon(1px 0, 100% 0, 100% 100%, 0 100%, 0 1px, 1px 1px)";
     setMeasureHost(host, root);
-    const { brand, font } = P;
+    const { brand } = P, { heading, body } = P.fonts;
+    const pictures = [];
+    const picture = (parent, data, css) => {
+      const e = document.createElement("img");
+      e.src = data;
+      e.dataset.mark = sign(data);
+      Object.assign(e.style, { objectFit: "contain", display: "block", ...css });
+      pictures.push(e);
+      parent.appendChild(e);
+    };
     const layer = () => el(root, { position: "absolute", inset: "0", display: "none" });
     const show = (e, on) => {
       const v = on ? "block" : "none";
@@ -421,38 +502,43 @@
         borderRadius: px(P.frame.radius),
         boxShadow: `0 0 0 3000px ${brand.primary}`
       });
-      if (P.frame.label)
-        el(field, {
-          position: "absolute",
-          left: "60px",
-          right: "60px",
-          top: px(y - 160),
-          textAlign: "center",
-          color: brand.textOnPrimary,
-          fontFamily: font,
-          fontWeight: "800",
-          fontSize: "76px",
-          lineHeight: "1.12"
-        }, P.frame.label);
+      if (P.frame.logo)
+        picture(field, P.frame.logo, { position: "absolute", left: "60px", width: "960px", top: px(y - 84), height: "64px" });
     }
-    const hook = layer();
-    const hookLines = [];
-    if (P.hook) {
-      const lines = P.hook.lines.map(glue);
-      const size = Math.min(96, ...lines.map((t) => fitSize({ text: t, size: 96, font, weight: 700, maxWidth: 880, padEm: 0.2, tracking: -0.01, ready: true })));
-      const col = el(hook, { position: "absolute", left: "60px", top: px(P.hook.y ?? 330), display: "flex", flexDirection: "column", alignItems: "flex-start" });
-      lines.forEach((t, k) => hookLines.push({ k, box: el(col, {
-        fontFamily: font,
-        fontWeight: "700",
-        fontSize: px(size),
-        lineHeight: "1.08",
-        letterSpacing: "-0.01em",
-        whiteSpace: "pre",
-        padding: "0.05em 0.2em 0.08em",
-        backgroundColor: brand.accent,
-        color: brand.textOnAccent
-      }, t) }));
-    }
+    const scenes = (P.scenes ?? []).map((s) => {
+      const at = setTitle(s, heading), rule = SET[s.type], on = layer(), card = s.type === "cta";
+      const boxes = [];
+      const quiet = s.type === "title";
+      const [color, under] = card || quiet ? [brand.textOnPrimary, brand.primary] : [brand.textOnAccent, brand.accent];
+      const col = el(on, { position: "absolute", left: "60px", display: "flex", flexDirection: "column", alignItems: "flex-start" });
+      const line = (text, k, css) => boxes.push({ k, box: el(col, { fontFamily: heading, whiteSpace: "pre", ...css }, text) });
+      const large = { fontWeight: String(rule.weight), fontSize: px(at.size), lineHeight: "1.08", letterSpacing: "-0.01em" };
+      if (card) {
+        on.style.backgroundColor = brand.primary;
+        Object.assign(col.style, { left: "0", width: "1080px", top: "250px", height: "1250px", alignItems: "center", justifyContent: "center", textAlign: "center" });
+        if (s.logo) {
+          const box = el(col, { marginBottom: "72px" });
+          picture(box, s.logo, { width: "560px", height: "220px" });
+          boxes.push({ box, k: 0 });
+        }
+        at.lines.forEach((t, k) => line(t, k, { ...large, color }));
+        if (s.small)
+          line(s.small.split(`
+`).map(glue).join(`
+`), at.lines.length, { fontFamily: body, fontWeight: "500", fontSize: px(Math.max(40, at.small)), lineHeight: "1.3", marginTop: "36px", color });
+      } else {
+        col.style.top = px(at.top);
+        if (s.small)
+          line(glue(s.small), 0, { fontWeight: "600", fontSize: px(at.small), lineHeight: "1.2", padding: "0.14em 0.35em 0.16em", backgroundColor: brand.primary, color: brand.textOnPrimary });
+        at.lines.forEach((t, k) => line(t, k, { ...large, padding: "0.05em 0.2em 0.08em", backgroundColor: under, color }));
+        if (s.logo) {
+          const box = el(col, { marginTop: "40px" });
+          picture(box, s.logo, { width: "360px", height: "120px", objectPosition: "left" });
+          boxes.push({ box, k: 0 });
+        }
+      }
+      return { s, layer: on, boxes, color, under, size: at.size };
+    });
     const text = (l) => l.map((w, k) => (k && !w.glue ? " " : "") + w.text).join("");
     const blocks = [];
     const subs = layer();
@@ -460,7 +546,7 @@
     const top = P.captions?.top ?? 1290;
     if (P.captions) {
       const fit = (wl) => {
-        if (wl.length < 2 || toLines(wl, g, font, true).length <= MAX_LINES)
+        if (wl.length < 2 || toLines(wl, g, body, true).length <= MAX_LINES)
           return [wl];
         const k = bestSplit(wl);
         if (inKeep(wl[k - 1], wl[k]))
@@ -468,8 +554,8 @@
         return [...fit(wl.slice(0, k)), ...fit(wl.slice(k))];
       };
       buildChunks(P.captions.words, 4, 26).forEach((c0) => fit(c0.words).forEach((wl, i, all) => {
-        const lines = toLines(wl, g, font, true);
-        const size = Math.min(g.size, ...lines.map((l) => fitSize({ text: text(l), size: g.size, font, weight: g.weight, maxWidth: MAX_W, padEm: g.padH / g.size, ready: true })));
+        const lines = toLines(wl, g, body, true);
+        const size = Math.min(g.size, ...lines.map((l) => fitSize({ text: text(l), size: g.size, font: body, weight: g.weight, maxWidth: MAX_W, padEm: g.padH / g.size, ready: true })));
         blocks.push({
           words: wl,
           lines,
@@ -488,7 +574,7 @@
     }
     const col = el(subs, { position: "absolute", left: px(LEFT), display: "flex", flexDirection: "column", alignItems: "flex-start", gap: px(g.gap) });
     const plates = [0, 1].map(() => el(col, {
-      fontFamily: font,
+      fontFamily: body,
       fontWeight: String(g.weight),
       lineHeight: String(g.lh),
       letterSpacing: px(TRACK),
@@ -497,12 +583,6 @@
       color: brand.textOnAccent,
       padding: `${g.padT}px ${g.padH}px ${g.padB}px`
     }, ""));
-    const end = layer();
-    if (P.end) {
-      end.style.backgroundColor = brand.primary;
-      const c = el(end, { position: "absolute", left: "60px", right: "60px", top: "760px", textAlign: "center", color: brand.textOnPrimary, fontFamily: font, fontWeight: "800", lineHeight: "1.1" });
-      P.end.lines.map(glue).forEach((t) => el(c, { fontSize: "104px", whiteSpace: "pre" }, t));
-    }
     const code = layer();
     const bits = P.debugCode ? Array.from({ length: 12 }, (_, i) => el(code, { position: "absolute", left: px(180 + i * 60), top: "1640px", width: "60px", height: "60px" })) : [];
     bits.forEach((e) => e.dataset.bit = "1");
@@ -510,21 +590,22 @@
       const t = f / FPS;
       show(field, part !== "front" && !!P.frame);
       if (part === "back") {
-        [hook, subs, end, code].forEach((e) => show(e, false));
+        [...scenes.map((c) => c.layer), subs, code].forEach((e) => show(e, false));
         return { key: P.frame ? root.innerHTML : "", box: P.frame ? [0, 0, 1080, 1920] : null };
       }
-      const H = P.hook;
-      const hookOn = !!H && f >= H.from && f < H.to;
-      show(hook, hookOn);
-      if (H && hookOn)
-        hookLines.forEach(({ box, k }) => {
-          const p = out3(clamp((f - H.from - k * 4) / 14));
-          const q = in3(clamp((f - (H.to - 9)) / 9));
-          box.style.opacity = (p * (1 - q)).toFixed(4);
-          box.style.transform = `translateY(${((1 - p) * 30 - q * 24).toFixed(3)}px)`;
-        });
-      const covered = hookOn && (H.y ?? 330) + 400 > top;
-      const b = covered || P.end && f >= P.end.from ? undefined : blocks.find((c) => t >= c.from - 0.0001 && t < c.end - 0.0001);
+      const on = scenes.filter(({ s, layer }) => {
+        const now = f >= s.from && f < s.to;
+        show(layer, now);
+        return now;
+      });
+      on.forEach(({ s, boxes }) => boxes.forEach(({ box, k }) => {
+        const still = s.type === "cover";
+        const p = still ? 1 : out3(clamp((f - s.from - k * NEXT + (s.type === "cta" ? 1 : 0)) / IN));
+        const q = still || s.type === "cta" ? 0 : in3(clamp((f - (s.to - OUT)) / OUT));
+        box.style.opacity = (p * (1 - q)).toFixed(4);
+        box.style.transform = `translateY(${((1 - p) * 30 - q * 24).toFixed(3)}px)`;
+      }));
+      const b = on.some(({ s }) => s.type !== "title") ? undefined : blocks.find((c) => t >= c.from - 0.0001 && t < c.end - 0.0001);
       show(subs, !!b);
       if (b) {
         col.style.top = px(b.top);
@@ -537,27 +618,56 @@
           p.style.fontSize = px(b.size);
         });
       }
-      const endOn = !!P.end && f >= P.end.from && f < P.end.to;
-      show(end, endOn);
-      if (P.end && endOn)
-        end.style.opacity = out3(clamp((f - P.end.from + 1) / 10)).toFixed(4);
       show(code, !!P.debugCode);
       bits.forEach((e, i) => {
         e.style.backgroundColor = f >> 11 - i & 1 ? "#ffffff" : "#000000";
       });
-      const parts = [[hookOn, hookLines.map((h) => h.box)], [!!b, plates], [!!P.debugCode, bits]];
+      const seen = [...on.flatMap((c) => c.boxes.map((h) => h.box)), ...b ? plates : [], ...P.debugCode ? bits : []];
+      const whole = field.style.display === "block" || on.some(({ s }) => s.type === "cta");
+      const box = whole ? [0, 0, 1080, 1920] : around(seen);
+      return { key: box ? root.innerHTML.replace(/src="data:[^"]*"/g, "") : "", box };
+    };
+    const around = (list) => {
+      const o = root.getBoundingClientRect(), s = o.width / 1080 || 1;
       let box = null;
-      if (field.style.display === "block" || endOn)
-        box = [0, 0, 1080, 1920];
-      else
-        parts.forEach(([on, list]) => on && list.forEach((e) => {
-          const r = e.getBoundingClientRect(), o = root.getBoundingClientRect(), s = o.width / 1080 || 1;
-          if (!r.width)
-            return;
-          const c = [(r.left - o.left) / s, (r.top - o.top) / s, (r.right - o.left) / s, (r.bottom - o.top) / s];
-          box = box ? [Math.min(box[0], c[0]), Math.min(box[1], c[1]), Math.max(box[2], c[2]), Math.max(box[3], c[3])] : c;
-        }));
-      return { key: box ? root.innerHTML : "", box };
+      list.forEach((e) => {
+        const r = e.getBoundingClientRect();
+        if (!r.width)
+          return;
+        const c = [(r.left - o.left) / s, (r.top - o.top) / s, (r.right - o.left) / s, (r.bottom - o.top) / s];
+        box = box ? [Math.min(box[0], c[0]), Math.min(box[1], c[1]), Math.max(box[2], c[2]), Math.max(box[3], c[3])] : c;
+      });
+      return box;
+    };
+    const texts = () => {
+      const out = scenes.map(({ s, boxes, color, under, size }) => {
+        seek(Math.max(s.from, Math.min(s.to - OUT - 1, s.from + IN + NEXT * boxes.length)), "front");
+        const words = boxes.map((h) => h.box).filter((e) => e.textContent);
+        return { id: s.id, kind: s.type, from: s.from, to: s.to, box: around(words), text: words.map((e) => e.textContent).join(" "), color, under, size };
+      });
+      blocks.forEach((b) => {
+        let from = Math.ceil(b.from * FPS - 0.001), to = Math.ceil(b.end * FPS - 0.001);
+        for (const { s } of scenes)
+          if (s.type !== "title" && s.from < to && s.to > from)
+            s.from <= from ? from = s.to : to = s.from;
+        if (to <= from)
+          return;
+        seek(to - 1, "front");
+        const hidden = subs.style.display === "none";
+        if (!hidden)
+          out.push({
+            id: "captions",
+            kind: "captions",
+            from,
+            to,
+            box: around(plates.filter((p) => p.style.display !== "none")),
+            text: b.lines.map(text).join(" "),
+            color: brand.textOnAccent,
+            under: brand.accent,
+            size: b.size
+          });
+      });
+      return out;
     };
     const plan = (from, to) => {
       const runs = [];
@@ -574,13 +684,14 @@
       }
       return { runs, box };
     };
-    return { seek, plan, root, blocks: blocks.map((b) => ({ start: b.start, end: b.end, lines: b.lines.map(text), size: b.size, top: b.top })) };
+    const ready = Promise.all(pictures.map((e) => e.decode())).then(() => true);
+    return { seek, plan, root, texts, ready, blocks: blocks.map((b) => ({ start: b.start, end: b.end, lines: b.lines.map(text), size: b.size, top: b.top })) };
   };
   var loadFont = async (family, base64) => {
     const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
     const face = new FontFace(family, bytes, { weight: "100 900" });
     document.fonts.add(await face.load());
-    if (!document.fonts.check(`700 60px "${family}"`, "Ая"))
+    if (!document.fonts.check(`700 60px "${family}"`))
       throw new Error(`font ${family} did not load`);
     return family;
   };

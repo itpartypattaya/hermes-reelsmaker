@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { dropClip, marks, moveOver, pictureAt, plan, shiftClip, shots, stepOver, trimClip } from '../model.js'
+import { dropClip, marks, moveOver, pictureAt, plan, shiftClip, shiftMusic, shots, standing, stepOver, trimClip, withCard } from '../model.js'
 
 // c1: words w1..w4 of s1; c2: a silent shot; c3: words w9..w11 of s1. 10 frames a word.
 const word = (n, start) => ({ id: `w${n}`, to: `w${n}`, text: `слово${n}`, start, end: start + 8 })
@@ -151,10 +151,32 @@ test('the storyboard shows an insert as a picture of its own between two of the 
 })
 
 test('an insert is over the speaker, the final card is over nothing', () => {
-  const edit = reel({ inserts: [insert] })
-  assert.deepEqual(pictureAt(edit, 12), { src: 's3', frame: 7, fit: undefined })
-  assert.deepEqual(pictureAt(edit, 101), { src: 's1', frame: 81, fit: undefined })
+  const edit = reel({ inserts: [{ ...insert, aim: [0.2, 0.5] }] })
+  assert.deepEqual(pictureAt(edit, 12), { src: 's3', frame: 7, fit: undefined, aim: [0.2, 0.5] })
+  assert.deepEqual(pictureAt(edit, 101), { src: 's1', frame: 81, fit: undefined, aim: undefined })
   assert.equal(pictureAt(edit, 130), null)
+})
+
+test('the music is moved by its beginning, and a second of it always stays', () => {
+  const edit = { length: 300, music: { level: -22, at: 30 } }
+  assert.deepEqual(shiftMusic(edit, 45.4), { at: 75, edit: { op: 'set', music: { at: 75 } } })
+  assert.deepEqual(shiftMusic(edit, -90), { at: 0, edit: { op: 'set', music: { at: 0 } } })
+  assert.equal(shiftMusic(edit, 9999).at, 270)
+  assert.equal(shiftMusic(edit, 0.2).edit, null)
+  assert.equal(shiftMusic({ length: 300, music: { level: -22 } }, -5).edit, null)
+})
+
+test('the card has the sound that the old video had there', () => {
+  const spans = [{ at: 0, n: 100, from: 0 }], video = { length: 190, footage: 130 }
+  assert.deepEqual(withCard(spans, { length: 160, footage: 100 }, video).at(-1), { at: 100, n: 60, from: 130 })
+  assert.equal(withCard(spans, { length: 160, footage: 100 }, { length: 130, footage: 130 }).at(-1).from, null)
+  assert.equal(withCard(spans, { length: 100, footage: 100 }, video).length, 1)
+})
+
+test('a small picture stands in the window of the frame and shows the part that the film shows', () => {
+  const stage = { frame: { window: [27, 480, 540, 960] } }
+  assert.deepEqual(standing({ aim: [0.25, 0.5] }, stage), { left: '2.5%', top: '25%', width: '50%', height: '50%', objectFit: 'cover', objectPosition: '25% 50%' })
+  assert.equal(standing({ fit: 'contain' }, {}).height, '100%')
 })
 
 test('a photo has one picture, whatever the frame', () => {

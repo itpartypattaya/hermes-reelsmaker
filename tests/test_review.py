@@ -100,6 +100,7 @@ def test_the_base_seen_last_is_kept_even_when_it_was_made_long_ago(empty, monkey
     finished(empty.project)
     base = jobs.result_path(empty.project, "base", empty.reel)
     base.write_bytes(b"base")
+    base.with_suffix(".json").write_text('{"drawn": []}')  # it has been checked: nothing to do
     os.utime(base, (1, 1))
     jobs.start(empty.project, "draft", wait=0)
     assert base.stat().st_mtime > 1000

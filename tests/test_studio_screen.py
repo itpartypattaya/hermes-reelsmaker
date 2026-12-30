@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 import build_studio  # noqa: E402
 
 PLUGIN = ROOT / "desktop" / "plugin.js"
+STAGE = ROOT / "reelsmaker" / "stage" / "stage.js"
 
 
 def test_the_arithmetic_and_the_words_of_the_screen():
@@ -28,12 +29,12 @@ def test_the_arithmetic_and_the_words_of_the_screen():
     assert done.returncode == 0, done.stdout.decode("utf-8", "replace")[-4000:]
 
 
-def test_what_hermes_loads_is_built_from_the_sources():
+@pytest.mark.parametrize("made", [PLUGIN, STAGE], ids=["the Studio", "the page of the renderer"])
+def test_what_browsers_load_is_built_from_the_sources(made):
     if shutil.which("bun") is None:
         pytest.skip("bun builds the screen, it is not here")
-    assert PLUGIN.read_bytes().replace(b"\r\n", b"\n") == build_studio.built(), (
-        "run python tools/build_studio.py"
-    )
+    given = build_studio.built(*build_studio.MADE[made])
+    assert made.read_bytes().replace(b"\r\n", b"\n") == given, "run python tools/build_studio.py"
 
 
 def test_hermes_can_load_the_file():

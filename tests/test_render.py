@@ -143,9 +143,8 @@ def test_a_caption_ends_with_its_clip_and_does_not_stand_on_the_next_photo(bench
         {"op": "add_clip", "src": "s1", "from": "w1", "to": "w3", "after": "end"},
         {"op": "add_clip", "src": "s2", "out": 30, "after": "end"},
     )
-    stage = render.Stage(
-        exe, render.job_of(bench.project, bench.reel)["stage"], bench.project.folder
-    )
+    job = render.job_of(bench.project, bench.reel)
+    stage = render.Stage(exe, job["stage"], job["fonts"], bench.project.folder)
     try:
         page = stage.open()
         drawn = [bool(page.js(f"S.seek({frame}, 'front').box")) for frame in range(96)]
@@ -158,7 +157,7 @@ def test_the_words_of_the_person_are_text_and_not_markup(bench, exe):
     bench.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w8", "after": "end"})
     bench.edit({"op": "caption", "clip": "c1", "words": ["w3"], "text": "<img src=x> &amp;"})
     job = render.job_of(bench.project, bench.reel)
-    stage = render.Stage(exe, job["stage"], bench.project.folder)
+    stage = render.Stage(exe, job["stage"], job["fonts"], bench.project.folder)
     try:
         page = stage.open()
         lines = " ".join(" ".join(block["lines"]) for block in page.js("S.blocks"))
@@ -252,11 +251,10 @@ def test_the_browser_starts_when_many_files_are_open(exe, tmp_path):
             file.close()
 
 
-def test_the_studio_gets_the_graphics_even_when_the_reel_cannot_be_made_yet(bench):
+def test_the_studio_gets_the_graphics_without_opening_a_single_film(bench):
     bench.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w3", "after": "end"})
+    bench.edit({"op": "add_scene", "type": "hook", "at": "start", "props": {"text": "Раз"}})
     job = render.job_of(bench.project, bench.reel)
-    assert render.stage_of(bench.project, bench.reel) == job["stage"]
-    bench.edit({"op": "add_scene", "type": "hook", "at": "start"})
     shutil.rmtree(bench.project.folder / "sources")
     assert render.stage_of(bench.project, bench.reel) == job["stage"]
 
@@ -339,19 +337,19 @@ def test_the_final_file_is_loud_as_the_networks_want(bench, exe):
     assert float(re.findall(r"Peak:\s+(-?[\d.]+) dBFS", said)[-1]) <= -1
 
 
-@pytest.mark.parametrize(
-    ("edit", "named"),
-    [
-        ({"op": "add_scene", "type": "hook", "at": "start"}, "scenes"),
-        ({"op": "set", "layout": "framed"}, "whole screen"),
-        ({"op": "set", "style": "neon"}, "neon"),
-        ({"op": "set", "cover": {"text": "Три ошибки"}}, "cover"),
-    ],
-)
-def test_what_cannot_be_drawn_yet_is_said_and_not_left_out(bench, edit, named):
+def test_what_cannot_be_drawn_is_said_and_not_left_out(bench):
+    """A caption style nobody has made, and a scene in a project of a newer version."""
     bench.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w3", "after": "end"})
-    bench.edit(edit)
-    with pytest.raises(render.NotYet, match=named):
+    bench.edit({"op": "set", "style": "neon"})
+    with pytest.raises(render.NotYet, match="neon"):
+        render.job_of(bench.project, bench.reel)
+    bench.undo()
+    path = bench.project.folder / "reel.json"
+    data = json.loads(path.read_text(encoding="utf-8"))
+    data["scenes"].append({"id": "g1", "type": "sticker", "at": "start", "props": {}})
+    data["ids"]["g"] = 1
+    path.write_text(json.dumps(data), encoding="utf-8")
+    with pytest.raises(render.NotYet, match="sticker"):
         render.job_of(bench.project, bench.reel)
 
 

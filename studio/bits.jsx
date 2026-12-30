@@ -1,4 +1,4 @@
-import { hasCard } from './model.js'
+import { clock, hasCard } from './model.js'
 
 const P = {
   play: <path d="M7 4.8v14.4L19 12z" fill="currentColor" stroke="none" />, pause: <path d="M8 5v14M16 5v14" strokeWidth="3" />,
@@ -28,12 +28,23 @@ export function nameOf(t, item) {
 
 export function describe(t, changes) {
   const lines = changes.map(change => {
-    if (change.fields?.music?.level != null) return t('musicLevel', change.fields.music.level)
+    const fields = change.fields ?? {}
+    if (fields.music?.level != null && fields.music.src == null) return t('musicLevel', fields.music.level)
+    if (fields.music?.at != null && fields.music.src == null) return t('musicFrom', clock(fields.music.at))
+    if ('music' in fields) return t(fields.music ? 'musicAdded' : 'musicGone')
+    if ('cover' in fields) return t('coverChanged')
+    if ('brand' in fields || 'layout' in fields) return t('brandChanged')
     const text = t(`did.${change.op}`, change.op === 'undo' ? change.to : change.said ?? '')
     return text.startsWith('did.') ? change.op : text
   })
   const once = [...new Set(lines)]
   return once.length > 3 ? `${once.slice(0, 3).join('. ')}…` : once.join('. ')
+}
+
+// What the checks have found, in the person's language; the words of the core are for the agent.
+export const findingOf = (t, found) => {
+  const text = t(`found.${found.code}`, found.what)
+  return text.startsWith('found.') ? found.text : text
 }
 
 export const notesOf = (t, notes) => [...new Set(notes.map(note => {

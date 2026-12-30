@@ -135,6 +135,18 @@ def zoom(value: Any, where: str) -> None:
         raise Invalid(f"{where}: expected a zoom of 1 or more, got {value!r}")
 
 
+def closeness(value: Any, where: str) -> None:
+    zoom(value, where)
+    if value > 2:
+        raise Invalid(f"{where}: closer than 2 the picture falls apart, got {value!r}")
+
+
+def loudness(value: Any, where: str) -> None:
+    number(value, where)
+    if not -60 <= value <= 0:
+        raise Invalid(f"{where}: the level goes from -60 to 0 dB, got {value!r}")
+
+
 def number(value: Any, where: str) -> None:
     if not is_number(value):
         raise Invalid(f"{where}: expected a number, got {value!r}")
@@ -164,7 +176,9 @@ def address(value: Any, where: str) -> None:
 
 
 LOOK = {
-    "camera": shape({}, {"zoom": pair_of(zoom), "focus": name}),
+    # `over`: the frames of the source that the zoom was made for. A divided clip keeps them, so
+    # its second half goes on from where the first one stopped.
+    "camera": shape({}, {"zoom": pair_of(zoom), "focus": name, "over": pair_of(whole)}),
     "fit": one_of("cover", "contain"),
     "move": one_of("none", "push"),
     "sound": one_of("on", "off"),
@@ -174,8 +188,10 @@ CLIP = {"id": ident, "src": ident, "in": frame, "out": frame, "trim": pair_of(wh
 CLIP_OPTIONAL = {"from": ident, "to": ident, **LOOK}
 TASK_CHECKS = one_of("code", "look", "person")
 TASK_STATES = one_of("todo", "done", "failed", "recheck")
-COVER = shape({}, {"at": POINT, "text": text})
-MUSIC = shape({"file": inner_path}, {"level": number})
+COVER = shape({}, {"at": POINT, "text": text, "small": text})
+# `at`: the frame of the reel where the music comes in. `skip`: how much of the track goes by
+# unheard before that, in frames.
+MUSIC = shape({"file": inner_path}, {"level": number, "at": frame, "skip": frame})
 LAYOUT = one_of("full", "framed")
 
 REEL = shape(
@@ -190,7 +206,7 @@ REEL = shape(
                     "id": ident,
                     "file": inner_path,
                     "sha256": sha256,
-                    "kind": one_of("video", "photo"),
+                    "kind": one_of("video", "photo", "music"),
                 },
                 {"frames": frame, "transcript": ident},
             )
@@ -235,6 +251,53 @@ REEL = shape(
         "music": MUSIC,
     },
 )
+
+
+# --- scenes -----------------------------------------------------------------------------------
+
+
+def lines(most: int) -> Callable[[Any, str], None]:
+    """A text of a title: up to `most` lines, divided by the writer where they read best."""
+
+    def check(value: Any, where: str) -> None:
+        text(value, where)
+        if not value.strip():
+            raise Invalid(f"{where}: the text is empty")
+        if len(value.strip().split("\n")) > most:
+            raise Invalid(f"{where}: at most {most} lines")
+        if len(value) > 60 * most:
+            raise Invalid(f"{where}: too long to be read, {60 * most} letters at most")
+
+    return check
+
+
+def flag(value: Any, where: str) -> None:
+    if not isinstance(value, bool):
+        raise Invalid(f"{where}: expected true or false, got {value!r}")
+
+
+PLACE = one_of("top", "bottom")
+# Kinds of scenes and what each is made of. An edit is checked against it; a file is not, so that
+# a project of another version opens, and the renderer names what it cannot draw.
+SCENES = {
+    # The promise at the beginning, large, instead of the captions.
+    "hook": shape({"text": lines(3)}, {"small": lines(1), "place": PLACE}),
+    # A short note over a phrase; the captions go on.
+    "title": shape({"text": lines(2)}, {"place": PLACE}),
+    # The card after the last frame.
+    "cta": shape({"text": lines(4)}, {"small": lines(2), "logo": flag}),
+}
+
+
+def scene(value: dict, where: str) -> None:
+    kind, at = value["type"], value["at"]
+    if kind not in SCENES:
+        raise Invalid(f"{where}: there is no scene {kind!r}, use {', '.join(SCENES)}")
+    if (kind == "cta") != (at == "end"):
+        raise Invalid(
+            f"{where}: a cta stands at 'end', after the last frame, and nothing else does"
+        )
+    SCENES[kind](value["props"], f"{where}.props")
 
 
 def montage(data: dict) -> dict:

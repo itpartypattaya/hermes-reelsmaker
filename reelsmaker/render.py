@@ -28,14 +28,17 @@ from typing import Any
 
 import psutil
 
-from . import environment, media, sound
+from . import environment, faces, framing, media, sound
+from .brand import Look, family, layout_of
 from .chrome import PROFILE, Chrome, ChromeError, find_chromium
+from .framing import HEIGHT, WIDTH
 from .project import FPS, Project, ProjectError, Reel
+from .schema import SCENES, Invalid
+from .schema import scene as check_scene
+from .sound import ALONE, LEVEL
 
-WIDTH, HEIGHT = 1080, 1920
 PIECE = 10 * FPS
 STAGE = Path(__file__).resolve().parent / "stage"
-FONT = ("Inter", STAGE / "fonts" / "InterVariable.ttf")
 QUALITY = {
     "final": {"width": WIDTH, "preset": "medium", "crf": 18},
     "draft": {"width": WIDTH // 2, "preset": "veryfast", "crf": 26},
@@ -43,16 +46,11 @@ QUALITY = {
 # For the player of the Studio: the picture without graphics, which it draws over it by itself.
 # Light enough to travel from a server, with a key picture every second to jump to.
 BASE = {"width": WIDTH // 2, "preset": "veryfast", "crf": 26, "most": "1200k", "key": FPS}
-# Until brands arrive every reel is dark letters on a white plate: readable over anything.
-PLAIN = {
-    "primary": "#16181D",
-    "accent": "#FFFFFF",
-    "light": "#FFFFFF",
-    "textOnPrimary": "#FFFFFF",
-    "textOnAccent": "#16181D",
-}
-PUSH = [1.0, 1.08]
-FACE = [0.5, 0.4]  # where a face usually is, until faces are measured
+# Where texts stand, in px from the top: between the interface of the apps above and below. The
+# captions begin at CAPTIONS, or lower when a chin comes there, and end at LOW.
+HIGH, LOW, CAPTIONS, CAPTIONS_LOWEST = 250, 1500, 1290, 1390
+AWAY, UNDER_CHIN = 60, 30  # px between a face and a title, a chin and the captions
+SQUARE = (420, 1500)  # the grid of a profile cuts a cover down to about this
 BT709 = "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
 MARKS = ["-color_primaries", "bt709", "-color_trc", "bt709", "-colorspace", "bt709"]
 MARKS += ["-color_range", "tv"]
@@ -75,20 +73,21 @@ Say = Callable[..., None]
 # --- what to show -----------------------------------------------------------------------------
 
 
-def job_of(project: Project, reel: Reel) -> dict:
+def job_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
     """The reel in frames and files, ready for `render`. Refuses what it cannot show."""
     data = reel.data
     if not data["clips"]:
         raise NotYet("The reel is empty: there is nothing to show yet.")
-    stage = stage_of(project, reel)
-    for name, what in (("scenes", "scenes"), ("cover", "a cover")):
-        if data.get(name):
-            raise NotYet(f"This version cannot draw {what} yet. Remove it and make the reel again.")
-    if data.get("layout", "full") != "full":
-        raise NotYet("This version can only show the video over the whole screen.")
+    look = look or Look(project, data.get("brand"))
+    stage, layout = stage_of(project, reel, look), layout_of(project, reel, look)
     style = data["captions"].get("style", "plate")
     if style not in ("plate", "none"):
         raise NotYet(f"There is no caption style {style}: use plate or none.")
+    for scene in data["scenes"]:
+        if scene["type"] not in SCENES:
+            raise NotYet(f"This version cannot draw a scene {scene['type']!r}. Remove it.")
+        if why := _no_scene(scene):
+            raise NotYet(f"The scene {scene['id']} cannot be drawn: {why}. Change or remove it.")
     info = {
         source_id: media.probe(project.folder / source["file"])
         for source_id, source in reel.sources.items()
@@ -96,7 +95,7 @@ def job_of(project: Project, reel: Reel) -> dict:
         and any(source_id == item["src"] for item in data["clips"] + data["inserts"])
     }
 
-    def shown(item: dict) -> dict:
+    def shown(item: dict, first: int, last: int) -> dict:
         source = reel.sources[item["src"]]
         video = info.get(item["src"])
         out = {
@@ -109,11 +108,8 @@ def job_of(project: Project, reel: Reel) -> dict:
             "curve": video.curve if video else "",
             "matrix": video.matrix if video else "",
         }
-        if "camera" in item and "zoom" in item["camera"]:
-            out["camera"] = {"zoom": item["camera"]["zoom"], "focus": FACE}
-        elif item.get("move") == "push":
-            out["camera"] = {"zoom": PUSH, "focus": [0.5, 0.5]}
-        return out
+        placed = framing.shot(project, reel, item, first, last, layout)
+        return out | {k: placed[k] for k in ("window", "aim", "camera") if k in placed}
 
     clips = []
     for clip in data["clips"]:
@@ -121,34 +117,162 @@ def job_of(project: Project, reel: Reel) -> dict:
         video = info.get(clip["src"])
         clips.append(
             {
-                **shown(clip),
+                **shown(clip, first, last),
                 "in": first,
                 "out": last,
                 "speech": "from" in clip,
                 "sound": bool(video and video.sound and clip.get("sound") != "off"),
             }
         )
-    inserts = []
+    inserts, silent = [], []
     for insert in data["inserts"]:
         place = reel.insert_frames(insert)
         if place is None:
             continue
-        if insert.get("sound") == "on":
-            raise NotYet(f"The sound of insert {insert['id']} cannot be mixed in yet.")
-        inserts.append(
-            {**shown(insert), "in": insert["in"], "at": place[0], "n": place[1] - place[0]}
-        )
-    job = {"clips": clips, "inserts": inserts, "stage": stage}
+        first, count = insert["in"], place[1] - place[0]
+        video = info.get(insert["src"])
+        row = {**shown(insert, first, first + count), "in": first, "at": place[0], "n": count}
+        row["sound"] = bool(video and video.sound and insert.get("sound") == "on")
+        if insert.get("sound") == "on" and not row["sound"]:
+            silent.append(insert["id"])
+        inserts.append(row)
+    job = {"clips": clips, "inserts": inserts, "stage": stage, "silent": silent}
+    job["fonts"] = {family(path): str(path) for path in look.fonts.values()}
+    job["field"] = look.colors["primary"]  # what lies under the card and around the window
+    job["card"] = reel.length - reel.footage
     if "music" in data:
-        track = project.folder / data["music"]["file"]
-        job["music"] = {"file": str(track), "level": data["music"].get("level", -22)}
+        music = data["music"]
+        job["music"] = {"file": str(project.folder / music["file"]), "at": music.get("at", 0)}
+        job["music"] |= {"level": music_level(reel), "skip": music.get("skip", 0)}
+        if not Path(job["music"]["file"]).exists():
+            raise ProjectError("The music is no longer in the project, send it again.")
+        source = next((s for s in data["sources"] if s["file"] == music["file"]), {})
+        if source.get("kind") == "video" and not media.probe(Path(job["music"]["file"])).sound:
+            raise NotYet(f"The music is taken from {source['id']}, and that film has no sound.")
+    if data.get("cover"):
+        job["cover"] = _cover(project, reel, look, clips)
     return job
 
 
-def stage_of(project: Project, reel: Reel) -> dict:
+def music_level(reel: Reel) -> float:
+    speech = any("from" in clip for clip in reel.data["clips"])
+    return reel.data["music"].get("level", LEVEL if speech else ALONE)
+
+
+def cover_moment(project: Project, reel: Reel) -> tuple[dict, int]:
+    """The clip and the frame of its source for the cover: the one that was named, or the best look
+    at whom the reel shows: a sure face, large, and between two words, where the mouth is at rest.
+    Without faces a second in."""
+    if reel.cover_frame() is not None:  # a frame that was cut off since is not shown
+        at = reel.data["cover"]["at"]
+        return reel.clips[at["clip"]], at["frame"]
+    best, found = (False, 0.0), None
+    for clip in reel.data["clips"]:
+        said = reel.words_of(clip).words[slice(*reel.units(clip))] if "from" in clip else []
+        for frame, good in framing.worth_a_cover(project, reel, clip):
+            quiet = not any(word.shown[0] - 1 <= frame < word.shown[1] for word in said)
+            if (quiet, good) > best:
+                best, found = (quiet, good), (clip, frame)
+    if found is None:
+        clip = reel.data["clips"][0]
+        first, last = reel.span(clip)
+        found = clip, min(first + FPS, last - 1)
+    return found
+
+
+def _cover(project: Project, reel: Reel, look: Look, clips: list[dict]) -> dict:
+    cover = reel.data["cover"]
+    clip, frame = cover_moment(project, reel)
+    placed = framing.still(project, reel, clip, frame)
+    out: dict = {**clips[reel.on_reel[clip["id"]]], "in": frame, "out": frame + 1}
+    out.pop("camera", None)
+    out |= {"window": placed["window"], "aim": placed["aim"]}
+    note = faces.known(project, reel.sources[clip["src"]])
+    boxes = faces.looks_between(note, frame, frame + 1)[0] if note else []
+    seen = [framing.on_screen((x, y, x + w, y + h), placed, frame) for x, y, w, h, _ in boxes]
+    seen = [box for box in seen if box[2] > 0 and box[0] < framing.WHOLE[2]]  # who is cut off
+    stage: dict = {"brand": _colours(look), "fonts": _fonts(look), "scenes": []}
+    if cover.get("text", "").strip():
+        scene = {"id": "cover", "type": "cover", "from": 0, "to": 1, "text": cover["text"]}
+        if cover.get("small"):
+            scene["small"] = cover["small"]
+        scene["zones"] = _free(seen, *SQUARE)
+        stage["scenes"].append(scene)
+    return {"clip": out, "stage": stage, "faces": seen}
+
+
+def _colours(look: Look) -> dict:
+    colors = look.colors
+    names = {"textOnPrimary": "text_on_primary", "textOnAccent": "text_on_accent"}
+    plain = {name: colors[name] for name in ("primary", "accent", "light")}
+    return plain | {name: colors[own] for name, own in names.items()}
+
+
+def _fonts(look: Look) -> dict:
+    return {role: family(path) for role, path in look.fonts.items()}
+
+
+def _free(boxes: list, top: float, bottom: float) -> list[list[int]]:
+    """Room for a title, above the faces and then below them; all of it when there are none."""
+    if not boxes:
+        return [[round(top), round(bottom)]]
+    above = [top, min(box[1] for box in boxes) - AWAY]
+    below = [max(box[3] for box in boxes) + AWAY, bottom]
+    zones = [zone for zone in (above, below) if zone[1] - zone[0] >= 120]
+    return [[round(value) for value in zone] for zone in zones] or [[round(top), round(bottom)]]
+
+
+def _side(side: str, boxes: list, top: float, bottom: float) -> list[int]:
+    """The room at the top or at the bottom, because the person has said so: what is free of faces
+    there, or that half of the picture. Then the checks say that the title lies on a face."""
+    half = (top + bottom) // 2
+    if side == "top":
+        end = min((box[1] - AWAY for box in boxes), default=bottom)
+        return [round(top), round(end if end - top >= 120 else half)]
+    start = max((box[3] + AWAY for box in boxes), default=half)
+    return [round(start if bottom - start >= 120 else half), round(bottom)]
+
+
+def stage_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
     """What the page draws. The renderer and the Studio both take it from here, so they agree."""
-    stage: dict = {"font": FONT[0], "brand": PLAIN}
-    words = caption_words(reel) if reel.data["captions"].get("style", "plate") == "plate" else []
+    look = look or Look(project, reel.data.get("brand"))
+    layout = layout_of(project, reel, look)
+    stage: dict = {"brand": _colours(look), "fonts": _fonts(look)}
+    seen = framing.Faces(project, reel, layout)
+    logo = look.logo(look.colors["primary"])
+    high = HIGH
+    if layout == "framed":
+        stage["frame"] = {"window": framing.WINDOW, "radius": framing.ROUND}
+        if logo:
+            stage["frame"]["logo"] = logo
+            high = framing.WINDOW[1] + 20
+    style = reel.data["captions"].get("style") or look.data.get("style") or "plate"
+    words = caption_words(reel) if style == "plate" else []
+    top = CAPTIONS
+    if words:
+        chins = [box[3] for _, box in seen.between(0, reel.footage)]
+        if chins:  # one height for the whole reel; the few looks up of a jerked head do not count
+            chin = sorted(chins)[round(0.95 * (len(chins) - 1))]
+            top = round(min(CAPTIONS_LOWEST, max(CAPTIONS, chin + UNDER_CHIN)))
+    scenes = []
+    for scene in reel.data["scenes"]:
+        place = reel.scene_frames(scene)
+        if place is None or place[0] >= place[1] or _no_scene(scene):
+            continue
+        props = scene["props"]
+        row = {"id": scene["id"], "type": scene["type"], "from": place[0], "to": place[1]}
+        row |= {name: props[name] for name in ("text", "small") if props.get(name)}
+        if scene["type"] == "cta":
+            if logo and props.get("logo", True):
+                row["logo"] = logo
+        else:
+            low = LOW if scene["type"] == "hook" or not words else top - 20
+            boxes = [box for _, box in seen.between(*place)]
+            side = props.get("place")
+            row["zones"] = [_side(side, boxes, high, low)] if side else _free(boxes, high, low)
+        scenes.append(row)
+    if scenes:
+        stage["scenes"] = scenes
     if words:
         spans = [
             [round(reel.starts[clip["id"]] / FPS, 4), round((reel.starts[clip["id"]] + n) / FPS, 4)]
@@ -156,8 +280,17 @@ def stage_of(project: Project, reel: Reel) -> dict:
             for first, last in [reel.span(clip)]
             for n in [last - first]
         ]
-        stage["captions"] = {"words": words, "spans": spans}
+        stage["captions"] = {"words": words, "spans": spans, "top": top}
     return stage
+
+
+def _no_scene(scene: dict) -> str:
+    """Why a scene cannot be drawn. A file is not checked for it: older ones have to open."""
+    try:
+        check_scene(scene, scene["id"])
+        return ""
+    except Invalid as error:
+        return str(error)
 
 
 def caption_words(reel: Reel) -> list[dict]:
@@ -210,24 +343,34 @@ def to_sdr(curve: str) -> str:
     )
 
 
-def fitted(fit: str) -> str:
+def even(window: tuple) -> tuple[int, int, int, int]:
+    """4:2:0 knows even places only: the picture goes a pixel under the frame, never short of it."""
+    x, y, w, h = window
+    left, top = x // 2 * 2, y // 2 * 2
+    return left, top, math.ceil((x + w) / 2) * 2 - left, math.ceil((y + h) / 2) * 2 - top
+
+
+def fitted(item: dict) -> str:
+    fit, (_, _, wide, high) = item["fit"], even(item["window"])
     scale = "increase" if fit == "cover" else "decrease"
-    fill = f"crop={WIDTH}:{HEIGHT}"
+    fill = f"crop={wide}:{high}:(iw-ow)*{item['aim'][0]}:(ih-oh)*{item['aim'][1]}"
     if fit == "contain":
-        fill = f"pad={WIDTH}:{HEIGHT}:(ow-iw)/2:(oh-ih)/2"
+        fill = f"pad={wide}:{high}:(ow-iw)/2:(oh-ih)/2"
     return (
-        f"scale={WIDTH}:{HEIGHT}:force_original_aspect_ratio={scale}:force_divisible_by=2:"
+        f"scale={wide}:{high}:force_original_aspect_ratio={scale}:force_divisible_by=2:"
         "flags=bicubic+accurate_rnd+full_chroma_int:out_color_matrix=bt709:out_range=tv,"
         f"{fill},setsar=1,format=yuv420p,{BT709}"
     )
 
 
-def moving(camera: dict | None, done: int, total: int) -> str:
-    """A smooth zoom. `perspective` moves by fractions of a pixel, zoompan jumps by whole ones."""
+def moving(camera: dict | None, frame: int) -> str:
+    """A smooth zoom, from this frame of the source on; the same curve as `framing.zoom_at`.
+    `perspective` moves by fractions of a pixel, zoompan jumps by whole ones."""
     if not camera or camera["zoom"][0] == camera["zoom"][1] == 1:
         return ""
-    (a, b), (fx, fy) = camera["zoom"], camera["focus"]
-    p = f"min(1,(on+{done})/{max(1, total - 1)})"
+    (a, b), (fx, fy), (first, last) = camera["zoom"], camera["focus"], camera["over"]
+    # `on` counts the pictures of this run from 1.
+    p = f"min(1,max(0,on+{frame - first - 1})/{max(1, last - first - 1)})"
     z = f"({a}+({b - a})*({p})*({p})*(3-2*({p})))"
     x0, y0 = f"{fx}*(W-W/{z})", f"{fy}*(H-H/{z})"
     x1, y1 = f"{x0}+W/{z}", f"{y0}+H/{z}"
@@ -253,12 +396,24 @@ def pieces_of(job: dict) -> list[dict]:
             piece = {"clip": clip, "at": at, "n": count, "in": clip["in"] + done}
             out.append({**piece, "done": done, "total": total, "inserts": inserts})
         start += total
+    if job.get("card"):
+        card = {"id": "end", "kind": "card", "window": framing.WHOLE}
+        piece = {"clip": card, "at": start, "n": job["card"], "in": 0, "inserts": []}
+        out.append({**piece, "done": 0, "total": job["card"]})
+    for piece in out:
+        piece["field"] = job["field"]
     return out
 
 
-def command(piece: dict, box: tuple | None, outputs: list[tuple[str, dict, Path]]) -> list[str]:
+def command(
+    piece: dict,
+    box: tuple | None,
+    outputs: list[tuple[str, dict, Path]],
+    stills: tuple[Path, ...] = (),
+) -> list[str]:
     """One run of ffmpeg. An output is ("reel" or "base", its quality, its file); the base is the
-    same picture before the graphics are laid over it."""
+    same picture before the graphics are laid over it. `stills` are pictures of the whole screen
+    that lie over all of the piece, under the moving graphics: the frame around the window."""
     inputs: list[str] = []
     graph: list[str] = []
 
@@ -267,7 +422,14 @@ def command(piece: dict, box: tuple | None, outputs: list[tuple[str, dict, Path]
 
     def picture(item: dict, first: int, count: int, camera: str) -> str:
         i = number()
-        look = f"{fitted(item['fit'])}"
+        look = "" if item["kind"] == "card" else fitted(item)
+        if item["kind"] == "card":
+            colour = f"color=c={_field(piece)}:s={WIDTH}x{HEIGHT}:r={FPS}"
+            inputs.extend(["-f", "lavfi", "-t", str((count + 1) / FPS), "-i", colour])
+            return (
+                f"[{i}:V:0]format=gbrp,scale=out_color_matrix=bt709:out_range=tv,"
+                f"trim=end_frame={count},format=yuv444p,{BT709}"
+            )
         if item["kind"] == "photo":
             inputs.extend(["-i", item["file"]])
             still = f"loop=loop={count - 1}:size=1,settb=1/{FPS},setpts=N,fps={FPS}"
@@ -284,15 +446,19 @@ def command(piece: dict, box: tuple | None, outputs: list[tuple[str, dict, Path]
         )
 
     clip = piece["clip"]
-    camera = moving(clip.get("camera"), piece["done"], piece["total"])
-    graph.append(f"{picture(clip, piece['in'], piece['n'], camera)},format=yuv444p[v]")
+    camera = moving(clip.get("camera"), piece["in"])
+    left, top, wide, high = even(clip["window"])
+    around = ""
+    if (wide, high) != (WIDTH, HEIGHT):
+        around = f",format=yuv444p,pad={WIDTH}:{HEIGHT}:{left}:{top}:color={_field(piece)}"
+    graph.append(f"{picture(clip, piece['in'], piece['n'], camera)}{around},format=yuv444p[v]")
     for insert in piece["inserts"]:
         count = insert["to"] - insert["from"]
-        camera = moving(insert.get("camera"), insert["skip"], insert["n"])
+        camera = moving(insert.get("camera"), insert["in"] + insert["skip"])
         over = picture(insert, insert["in"] + insert["skip"], count, camera)
         graph.append(f"{over},format=yuv444p,setpts=PTS+{insert['from']}/({FPS}*TB)[i]")
         graph.append(
-            "[v][i]overlay=0:0:format=yuv444:eof_action=pass:"
+            f"[v][i]overlay={left}:{top}:format=yuv444:eof_action=pass:"
             f"enable='between(n,{insert['from']},{insert['to'] - 1})'[v]"
         )
     kinds = [kind for kind, _, _ in outputs]
@@ -300,16 +466,20 @@ def command(piece: dict, box: tuple | None, outputs: list[tuple[str, dict, Path]
         graph.append("[v]split[v][base]")
     elif kinds == ["base"]:
         graph.append("[v]null[base]")
+    # Blended in 4:4:4 and BT.709: in 4:2:0 the edge of a plate mixes with the transparent black
+    # around it, and without the matrix the scaler takes BT.601.
+    drawn = (
+        "scale=in_range=pc:out_range=tv:out_color_matrix=bt709:"
+        "flags=accurate_rnd+full_chroma_int,format=yuva444p"
+    )
+    for still in stills:
+        i = number()
+        inputs.extend(["-i", str(still)])
+        graph.append(f"[{i}:v]{drawn}[s];[v][s]overlay=0:0:format=yuv444[v]")
     if box:
-        # Blended in 4:4:4 and BT.709: in 4:2:0 the edge of a plate mixes with the transparent
-        # black around it, and without the matrix the scaler takes BT.601.
         i = number()
         inputs.extend(["-f", "image2pipe", "-framerate", str(FPS), "-c:v", "png", "-i", "pipe:0"])
-        graph.append(
-            f"[{i}:v]scale=in_range=pc:out_range=tv:out_color_matrix=bt709:"
-            "flags=accurate_rnd+full_chroma_int,format=yuva444p[g];"
-            f"[v][g]overlay={box[0]}:{box[1]}:format=yuv444[v]"
-        )
+        graph.append(f"[{i}:v]{drawn}[g];[v][g]overlay={box[0]}:{box[1]}:format=yuv444[v]")
     files: list[str] = []
     for kind, quality, out in outputs:
         small = f"scale={quality['width']}:-2:flags=bicubic," if quality["width"] != WIDTH else ""
@@ -324,6 +494,10 @@ def command(piece: dict, box: tuple | None, outputs: list[tuple[str, dict, Path]
             files += ["-g", str(quality["key"]), "-keyint_min", str(quality["key"])]
         files += ["-pix_fmt", "yuv420p", *MARKS, "-video_track_timescale", "15360", str(out)]
     return [*FFMPEG, *inputs, "-filter_complex", ";".join(graph), *files]
+
+
+def _field(piece: dict) -> str:
+    return f"0x{piece['field'][1:]}"
 
 
 def run(
@@ -351,8 +525,9 @@ def frames_in(path: Path, say: Say) -> int:
 class Stage:
     """The page that draws, opened when it is needed and again after any failure."""
 
-    def __init__(self, exe: Path, props: dict, folder: Path, extra: tuple = ()):
-        self.exe, self.props, self.folder, self.extra = exe, props, folder, extra
+    def __init__(self, exe: Path, props: dict, fonts: dict, folder: Path, extra: tuple = ()):
+        self.exe, self.props, self.fonts = exe, props, fonts
+        self.folder, self.extra = folder, extra
         self.chrome: Chrome | None = None
 
     def open(self) -> Chrome:
@@ -366,21 +541,26 @@ class Stage:
             chrome.call("Emulation.setDefaultBackgroundColorOverride", color=clear)
             chrome.js(
                 """document.head.innerHTML = '<meta http-equiv="Content-Security-Policy" '
-                + 'content="default-src \\'none\\'; style-src \\'unsafe-inline\\'">';
+                + 'content="default-src \\'none\\'; style-src \\'unsafe-inline\\'; '
+                + 'img-src data:">';
                 document.body.style.margin = 0;
                 document.body.appendChild(document.createElement('div')).id = 'stage'; 1"""
             )
             chrome.js((STAGE / "stage.js").read_text(encoding="utf-8") + ";1")
-            family, file = FONT
-            font = base64.b64encode(file.read_bytes()).decode()
-            chrome.js(f"ReelStage.loadFont({json.dumps(family)}, '{font}')", 30)
-            props = json.dumps(self.props)
-            chrome.js(f"globalThis.S = ReelStage.createStage(stage, {props}); 1", 60)
+            for name, file in self.fonts.items():
+                font = base64.b64encode(Path(file).read_bytes()).decode()
+                chrome.js(f"ReelStage.loadFont({json.dumps(name)}, '{font}')", 30)
+            self.draw(chrome, self.props)
         except BaseException:
             chrome.close()
             raise
         self.chrome = chrome
         return chrome
+
+    @staticmethod
+    def draw(chrome: Chrome, props: dict) -> None:
+        text = json.dumps(props)
+        chrome.js(f"globalThis.S = ReelStage.createStage(stage, {text}); S.ready", 60)
 
     def close(self) -> None:
         if self.chrome:
@@ -393,7 +573,7 @@ class Stage:
 
 def engine_version(exe: Path) -> str:
     """What the finished pieces were made with: a change of any of it makes them stale."""
-    parts = [Path(__file__), Path(__file__).with_name("chrome.py"), STAGE / "stage.js", FONT[1]]
+    parts = [Path(__file__), Path(__file__).with_name("chrome.py"), STAGE / "stage.js"]
     code = hashlib.sha256(b"".join(part.read_bytes() for part in parts)).hexdigest()
     browser = next((up.name for up in exe.parents if up.name.startswith("chromium-")), str(exe))
     version = subprocess.run(
@@ -410,10 +590,11 @@ def render(
     base: Path | None = None,
     say: Say = lambda **state: None,
     exe: Path | None = None,
+    cover: Path | None = None,
     hook: Callable | None = None,
     hung: float = 60,
 ) -> dict:
-    """Make the file, and with `base` the same reel without graphics beside it.
+    """Make the file, with `base` the same reel without graphics, with `cover` its cover.
 
     `say` hears the progress and may raise to stop the work; `hook` is called before every picture
     with the piece, ffmpeg and the page (the failure tests break them).
@@ -432,10 +613,10 @@ def render(
     exe = exe or find_chromium()
     plan = pieces_of(job)
     total = sum(piece["n"] for piece in plan)
-    stage = Stage(exe, job["stage"], own)
-    maker = _Maker(
-        stage, folder, own, QUALITY[quality], engine_version(exe), say, hook, hung, total
-    )
+    stage = Stage(exe, job["stage"], job["fonts"], own)
+    # A font of the brand is named by its content on the page already, so by the pieces too.
+    engine = f"{engine_version(exe)} {sorted(job['fonts'])}"
+    maker = _Maker(stage, folder, own, QUALITY[quality], engine, say, hook, hung, total)
     maker.with_base = base is not None
     ready: list[dict[str, Path]] = []
     clips: list[str] = []  # whose every piece is made: the Studio shows them as they come
@@ -451,9 +632,14 @@ def render(
                     maker.retries.append(f"piece {number}: {error}")
                     if attempt == 2:
                         raise RenderError(f"Piece {number} failed three times: {error}") from error
-            if piece["done"] + piece["n"] == piece["total"]:
+            if piece["done"] + piece["n"] == piece["total"] and piece["clip"]["kind"] != "card":
                 clips = [*clips, piece["clip"]["id"]]
                 say(ready=clips)
+        title = None
+        texts = _patient(stage, lambda page: page.js("S.texts()", 60))
+        if cover and "cover" in job:
+            words = _patient(stage, lambda page: _draw_cover(job, page, own, cover))
+            title = {"texts": words, "faces": job["cover"]["faces"]}
     finally:
         stage.close()
     say(percent=90, step="sound")
@@ -486,8 +672,43 @@ def render(
         "reused": maker.reused,
         "retries": maker.retries,
         "seconds": round(time.monotonic() - began, 1),
+        "texts": texts,
+        "title": title,
         "used": [path.name for made in ready for path in made.values()],
     }
+
+
+def _patient(stage: Stage, act: Callable[[Chrome], Any]) -> Any:
+    """Once more with a fresh browser when the first one breaks."""
+    try:
+        return act(stage.open())
+    except (ChromeError, RenderError):
+        stage.close()
+        return act(stage.open())
+
+
+def _draw_cover(job: dict, page: Chrome, own: Path, out: Path) -> list[dict]:
+    """The cover is a picture of its own: a frame without captions, and its title. Returns the
+    texts on it."""
+    cover = job["cover"]
+    piece = {"clip": cover["clip"], "at": 0, "n": 1, "in": cover["clip"]["in"], "inserts": []}
+    piece["field"] = job["field"]
+    stills: tuple[Path, ...] = ()
+    texts: list[dict] = []
+    if cover["stage"]["scenes"]:
+        Stage.draw(page, cover["stage"])
+        texts = page.js("S.texts()", 60)
+        page.js("S.seek(0, 'front'), 1")
+        stills = (own / "cover.png",)
+        stills[0].write_bytes(page.shot((0, 0, WIDTH, HEIGHT)))
+    film, part = own / "cover.mkv", own / "cover.jpg"
+    # Through the same filters as the reel, so its colours are those of the reel.
+    quality = {"width": WIDTH, "preset": "ultrafast", "crf": 1}
+    run(command(piece, None, [("reel", quality, film)], stills)[len(FFMPEG) :], 300, "the cover")
+    as_jpeg = "scale=out_color_matrix=bt601:out_range=pc,format=yuvj420p"
+    run(["-i", str(film), "-frames:v", "1", "-vf", as_jpeg, "-q:v", "2", str(part)], 60, "cover")
+    os.replace(part, out)
+    return texts
 
 
 class _Maker:
@@ -511,6 +732,18 @@ class _Maker:
         self.reused = 0
         self.with_base = False
         self.retries: list[str] = []
+        self.frame: dict[int, tuple[Path, ...]] = {}  # the still part of the page, by the browser
+
+    def _stills(self, piece: dict, page: Chrome) -> tuple[Path, ...]:
+        if piece["clip"]["window"] == framing.WHOLE:
+            return ()
+        if id(page) not in self.frame:
+            page.js("S.seek(0, 'back'), 1")
+            picture = page.shot((0, 0, WIDTH, HEIGHT))
+            path = self.own / f"frame-{hashlib.sha256(picture).hexdigest()[:16]}.png"
+            path.write_bytes(picture)
+            self.frame = {id(page): (path,)}
+        return self.frame[id(page)]
 
     def make(self, piece: dict) -> dict[str, Path]:
         self._progress(piece, 0)
@@ -525,7 +758,9 @@ class _Maker:
             )
             box = (x0, y0, x1 - x0, y1 - y0)
         drawn = [(run["at"] - piece["at"], run["n"], run["key"]) for run in graphics["runs"]]
-        made = {"reel": self.folder / f"{self._name(piece, self.quality, [box, drawn])}.mp4"}
+        stills = self._stills(piece, page)
+        graphics_name = [box, drawn, [still.name for still in stills]]
+        made = {"reel": self.folder / f"{self._name(piece, self.quality, graphics_name)}.mp4"}
         if self.with_base:  # knows nothing of the graphics: a corrected caption leaves it as it is
             made["base"] = self.folder / f"{self._name(piece, BASE, 'base')}.mp4"
         if made["reel"].exists():
@@ -538,8 +773,8 @@ class _Maker:
         ]
         if parts:
             if "reel" not in [kind for kind, _, _ in parts]:
-                box = None
-            self._encode(piece, graphics, box, page, parts)
+                box, stills = None, ()
+            self._encode(piece, graphics, box, page, parts, stills)
         for kind, _, part in parts:
             got = frames_in(part, self.say)
             if got != piece["n"]:
@@ -554,9 +789,11 @@ class _Maker:
             return {name: item[name] for name in item if name not in ("id", "src", "file", "at")}
 
         clip = {k: v for k, v in look(piece["clip"]).items() if k not in ("in", "out", "sound")}
+        # The colour of the field is seen only around a window and under the card.
+        bare = clip["window"] == framing.WHOLE and clip["kind"] != "card"
         facts = [
-            [clip, piece["in"], piece["n"], piece["done"], piece["total"]],
-            [look(insert) for insert in piece["inserts"]],
+            [clip, piece["in"], piece["n"], "" if bare else piece["field"]],
+            [{**look(insert), "sound": 0} for insert in piece["inserts"]],
             [graphics, quality, self.engine],
         ]
         return hashlib.sha256(json.dumps(facts, sort_keys=True).encode()).hexdigest()[:24]
@@ -565,17 +802,23 @@ class _Maker:
         self.say(percent=int(90 * (piece["at"] + done) / self.total), step="picture")
 
     def _encode(
-        self, piece: dict, graphics: dict, box: tuple | None, page: Chrome, parts: list
+        self,
+        piece: dict,
+        graphics: dict,
+        box: tuple | None,
+        page: Chrome,
+        parts: list,
+        stills: tuple[Path, ...],
     ) -> None:
         log = self.own / "ffmpeg.log"
         with open(log, "wb") as errors:
             ffmpeg = subprocess.Popen(
-                command(piece, box, parts),
+                command(piece, box, parts, stills),
                 stdin=subprocess.PIPE if box else subprocess.DEVNULL,
                 stdout=subprocess.DEVNULL,
                 stderr=errors,
             )
-            watch = _Watch(ffmpeg, self.hung)
+            watch = Watch(ffmpeg, self.hung)
             try:
                 if box:
                     for run_of in graphics["runs"]:
@@ -613,7 +856,7 @@ class _Maker:
             raise RenderError(f"ffmpeg exit code {code}: {reason or 'stopped from outside'}")
 
 
-class _Watch:
+class Watch:
     """Ends a hung ffmpeg: a write into it would wait for ever.
 
     Hung is not slow. A slow one uses the processor, a hung one does not.

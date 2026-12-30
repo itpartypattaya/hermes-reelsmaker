@@ -7,6 +7,7 @@ bottom for the checks (white is 1, the first block is the highest bit).
 from __future__ import annotations
 
 import hashlib
+import importlib
 import json
 import subprocess
 from pathlib import Path
@@ -73,6 +74,20 @@ def photo(path: Path) -> None:
         draw.ellipse((x - 16, y - 11, x + 16, y + 11), fill="#3b2414", outline="#8a6240")
         draw.line((x - 12, y, x + 12, y), fill="#8a6240", width=2)
     page.save(path)
+
+
+def brand(core_project, home: Path, material: Path) -> str:
+    """An invented coffee shop: its colours, and a logo that has to find its place on the card."""
+    logo = material / "logo.svg"
+    logo.write_text(
+        "<svg xmlns='http://www.w3.org/2000/svg' width='300' height='100'>"
+        "<rect width='300' height='100' rx='50' fill='#e8b04a'/></svg>"
+    )
+    module = importlib.import_module(core_project.__module__.replace(".project", ".brand"))
+    colours = {"primary": "#2f4858", "accent": "#e8b04a"}
+    fields = {"name": "Кофе рядом", "colors": colours, "logos": {"on_dark": str(logo)}}
+    module.save(home, "coffee", fields)
+    return "coffee"
 
 
 def build(core_project, edit, root: Path, material: Path, plain: bool = False) -> str:
@@ -142,6 +157,7 @@ def build(core_project, edit, root: Path, material: Path, plain: bool = False) -
         {**hook, "at": span(first, "Кофе дома горчит не из-за")},
         {"op": "add_scene", "type": "cta", "at": "end", "props": {"text": "Сохрани\nрецепт"}},
         {"op": "set", "music": {"file": "sources/guitar.mp3", "level": -22}},
+        {"op": "set", "brand": brand(core_project, root.parent, material)},
     )
     quotes = (
         ("В начале фото зёрен", "code", "done", {"by": [beans]}),

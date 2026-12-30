@@ -13,7 +13,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from ..reelsmaker import environment, jobs, media, render
+from ..reelsmaker import checks, environment, framing, jobs, media, render
+from ..reelsmaker.brand import Look, layout_of, stamp
 from ..reelsmaker.project import Project, ProjectError, Reel
 
 BUSY = jobs.BUSY
@@ -81,11 +82,35 @@ class Engine:
         """What to draw over the video, for `createStage`; None when there is nothing."""
         return render.stage_of(project, reel)
 
-    def font(self) -> bytes:
-        return render.FONT[1].read_bytes()
+    def look(self, project: Project, reel: Reel) -> Look:
+        return Look(project, reel.data.get("brand"))
+
+    def font(self, project: Project, role: str) -> bytes:
+        return self.look(project, project.load()).fonts[role].read_bytes()
+
+    def aim(self, project: Project, reel: Reel, item: dict, first: int, last: int) -> list[float]:
+        """Which part of a picture wider than the window is shown, as the renderer crops it."""
+        layout = layout_of(project, reel)
+        return framing.shot(project, reel, item, first, last, layout)["aim"]
+
+    def level(self, reel: Reel) -> float:
+        return render.music_level(reel)
+
+    def written(self, project: Project, reel: Reel) -> list[dict]:
+        """What the checks find in the edit alone, before anything is drawn."""
+        return checks.written(project, reel)
+
+    def found(self, project: Project, reel: Reel, written: list[dict]) -> dict:
+        """`findings`: what was `written` and what the render of this very edit has added, and its
+        `cover`, when it is there."""
+        return jobs.found(project, reel, written=written)
+
+    def brand(self, project: Project, reel: Reel) -> str:
+        """Changes when the brand of the reel does."""
+        return stamp(project, reel.data.get("brand"))
 
     def suffixes(self) -> set[str]:
-        return media.VIDEOS | media.PHOTOS
+        return media.VIDEOS | media.PHOTOS | media.MUSIC
 
     # The files of the person are opened by native decoders. A damaged one may bring such a decoder
     # down, so it happens in a process of its own and never in that of Hermes.

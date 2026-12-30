@@ -8,8 +8,9 @@ from conftest import word_frames, words
 from reelsmaker.ops import EditRefused
 
 
-def hook(at, **props) -> dict:
-    return {"op": "add_scene", "type": "hook", "at": at, "props": props}
+def hook(at, text="Три ошибки") -> dict:
+    kind = "cta" if at == "end" else "hook"
+    return {"op": "add_scene", "type": kind, "at": at, "props": {"text": text}}
 
 
 def test_phrase_plays_at_the_frames_of_its_words(talk):
@@ -82,7 +83,8 @@ def test_reel_without_any_speech(stock):
     layout = stock.reel.layout()
     assert [clip["end"] for clip in layout["clips"]] == [60, 150]
     assert layout["length"] == 150 + 60
-    assert stock.frames("g1") == (0, 0)
+    # Two words take 1.2 s to read, with the way in and out less than the 2.5 s of any first title.
+    assert stock.frames("g1") == (0, 75)
     assert stock.frames("g2") == (150, 210)
 
 

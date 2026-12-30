@@ -31,6 +31,11 @@ from .schema import REEL_FIELDS, SCHEMA, Invalid, montage, parts_of
 FPS = 30
 # A scene at "end" is a card of its own: it follows the last clip and makes the reel longer.
 FINAL_CARD = 2 * FPS
+# A title moves in, stands, moves out (`stage.ts` draws it so), and has to be read while it stands:
+# 0.3 s a word and never less than 1.2 s.
+ENTRANCE, EXIT = 20, 9
+PER_WORD, READ_LEAST = 9, 36
+START_LEAST, START_MOST = 75, 150  # a title at the start of the reel
 AUTHORS = ("agent", "person")
 LOCK_TIMEOUT = 10.0
 
@@ -104,6 +109,12 @@ class Transcript:
 
     def text(self, lo: int, hi: int) -> str:
         return " ".join(word.text for word in self.words[lo:hi])
+
+
+def reading_time(props: dict) -> int:
+    """Frames that the text of a scene has to stand still to be read."""
+    words = f"{props.get('small', '')} {props.get('text', '')}".split()
+    return max(READ_LEAST, PER_WORD * len(words))
 
 
 def read_transcript(path: Path) -> Transcript:
@@ -207,8 +218,8 @@ class Reel:
     def _check_source(self, source: dict) -> None:
         if source["kind"] == "photo" and ("frames" in source or "transcript" in source):
             raise Invalid(f"source {source['id']}: a photo has no length and no words")
-        if source["kind"] == "video" and not source.get("frames"):
-            raise Invalid(f"source {source['id']}: a video needs its length in frames")
+        if source["kind"] != "photo" and not source.get("frames"):
+            raise Invalid(f"source {source['id']}: a {source['kind']} needs its length in frames")
 
     def _check_clip(self, clip: dict) -> None:
         where = f"clip {clip['id']}"
@@ -240,6 +251,8 @@ class Reel:
     def _source(self, source_id: str, where: str) -> dict:
         if source_id not in self.sources:
             raise Invalid(f"{where}: there is no source {source_id}")
+        if self.sources[source_id]["kind"] == "music":
+            raise Invalid(f"{where}: source {source_id} is music, it has no picture")
         return self.sources[source_id]
 
     def _full_order(self) -> list[dict]:
@@ -382,8 +395,8 @@ class Reel:
     def frames(self, at: Any) -> tuple[int, int] | None:
         """Frames of the finished reel for an address; None when it is not in the reel.
 
-        "end" is the final card, the two seconds after the last clip. "start" is a point, (0, 0):
-        how long a scene at the start stays is not decided yet.
+        "end" is the final card, the two seconds after the last clip. "start" is a point, (0, 0);
+        how long a scene stays there depends on its words, see `scene_frames`.
         """
         if at == "start":
             return 0, 0
@@ -402,6 +415,13 @@ class Reel:
             hi = self.span(last)[1]
         start, end = self._in_reel(first, lo), self._in_reel(last, hi)
         return (start, end) if start < end else None
+
+    def scene_frames(self, scene: dict) -> tuple[int, int] | None:
+        """A scene lives as long as its phrase; at the start as long as it takes to read it."""
+        if scene["at"] == "start":
+            hold = reading_time(scene["props"]) + ENTRANCE + EXIT
+            return 0, min(max(hold, START_LEAST), START_MOST, self.footage)
+        return self.frames(scene["at"])
 
     def insert_frames(self, insert: dict) -> tuple[int, int] | None:
         """An insert follows its phrase but never outlasts the piece of source it was given."""
@@ -446,7 +466,7 @@ class Reel:
             "rev": self.rev,
             "length": self.length,
             "clips": clips,
-            "scenes": placed(self.data["scenes"], lambda scene: self.frames(scene["at"])),
+            "scenes": placed(self.data["scenes"], self.scene_frames),
             "inserts": placed(self.data["inserts"], self.insert_frames),
             "cover": self.cover_frame(),
             "off": off,

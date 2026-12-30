@@ -27,7 +27,7 @@ export function Studio({ ctx, net, news }) {
   const [offline, setOffline] = useState(false), [trouble, setTrouble] = useState(''), [message, setMessage] = useState(null)
   const [mode, setMode] = useState(() => ctx.storage.get('mode', 'auto')), [tab, setTab] = useState('edit'), [menu, setMenu] = useState(false)
   const [selected, select] = useState(null), [word, setWord] = useState(''), [zoom, setZoom] = useState(1)
-  const [video, setVideo] = useState(null), [loading, setLoading] = useState(null), [fontReady, setFontReady] = useState(false), [attempt, setAttempt] = useState(0), [fontTry, setFontTry] = useState(0)
+  const [video, setVideo] = useState(null), [loading, setLoading] = useState(null), [fontReady, setFontReady] = useState(''), [attempt, setAttempt] = useState(0), [fontTry, setFontTry] = useState(0)
   const [saving, setSaving] = useState(false), [saved, setSaved] = useState(null), [uploads, setUploads] = useState([]), [touch, setTouch] = useState(Boolean(coarse?.matches))
   const clock = useMemo(() => new Clock(), []), box = useRef(null), opener = useRef(null), body = useRef(null), stamp = useRef(''), look = useRef(() => {}), marked = useRef(''), controls = useRef(new Map()), leaving = useRef([])
   const phase = reel?.phase ?? 'empty', say = (text, tone, act) => setMessage({ text, tone, act })
@@ -100,7 +100,7 @@ export function Studio({ ctx, net, news }) {
     net.video(reel.id, 'base', wanted, setLoading, stop.signal).then(blob => {
       if (stop.signal.aborted) return
       url = URL.createObjectURL(blob)
-      setVideo({ address, url, blob, pieces: wanted.pieces, length: wanted.length })
+      setVideo({ address, url, blob, pieces: wanted.pieces, length: wanted.length, footage: wanted.footage })
       setLoading(null)
     }, error => {
       if (stop.signal.aborted) return
@@ -110,7 +110,15 @@ export function Studio({ ctx, net, news }) {
     })
     return () => { clearTimeout(again); stop.abort(new Error('another video')); if (url) setTimeout(() => URL.revokeObjectURL(url), 2000) }
   }, [address, net, attempt])
-  useEffect(() => { if (reel?.stage && !fontReady) net.font(data => loadFont(reel.stage.font, data)).then(() => setFontReady(true), () => ctx.setTimeout(() => setFontTry(count => count + 1), SLOW)) }, [reel?.stage?.font, fontReady, fontTry])
+  // Nothing is drawn before its fonts are here: with others the lines would break elsewhere.
+  const fonts = reel?.stage ? Object.entries(reel.stage.fonts).map(pair => pair.join('=')).join() : ''
+  useEffect(() => {
+    if (!fonts) return
+    let live = true
+    Promise.all(fonts.split(',').map(pair => pair.split('=')).map(([role, name]) => net.font(id, role, name, loadFont)))
+      .then(() => live && setFontReady(fonts), () => live && ctx.setTimeout(() => setFontTry(count => count + 1), SLOW))
+    return () => { live = false }
+  }, [id, fonts, fontTry])
   // "after" shows the same moment as "before"; on the tracks the person chooses the moment
   useEffect(() => { if (reel?.last?.frame != null && mode === 'auto' && !clock.playing) clock.seek(reel.last.frame) }, [reel?.id, reel?.last?.rev, mode])
   useEffect(() => { if (reel && clock.frame > reel.length) clock.seek(reel.length - 1) }, [reel?.length])
@@ -206,7 +214,7 @@ export function Studio({ ctx, net, news }) {
 
   const editable = Boolean(reel?.clips.length) && !offline && !agentBusy && !saving && !BUSY.includes(phase)
   const title = reel ? reel.title || t('reel', reel.id) : t('studio')
-  const studio = { t, lang, reel, phase, net, clock, video: video?.address.startsWith(`${id}/`) ? video : null, loading, fontReady, editable, offline, agentBusy, saving }
+  const studio = { t, lang, reel, phase, net, clock, video: video?.address.startsWith(`${id}/`) ? video : null, loading, fontReady: Boolean(fonts) && fontReady === fonts, editable, offline, agentBusy, saving }
   const turn = value => { setMode(value); ctx.storage.set('mode', value); setTab('edit') }
   const open = value => { setTab(value); if (value === 'brief' || value === 'files') clock.play(false); if (body.current) body.current.scrollTop = 0 }
 
@@ -281,7 +289,7 @@ function noteOf({ t, lang, reel, phase, offline, make, install, saving, retry, a
   const work = reel.work
   if (phase === 'render') return <div className="note" role="status"><b>{t(work.kind === 'final' ? 'renderFinal' : 'renderDraft')}: {t('percent', work.percent ?? 0)}</b><Bar value={work.percent ?? 0} /><span className="dim">{t('renderNote')}</span></div>
   if (phase === 'final') return <div className="note" role="status"><b>{t('final')}</b><span className="mono">{t('finalSize', t('seconds', Math.round(reel.length / 30)), t('mb', megabytes(reel.final.size, lang)))}</span><span className="dim">{t('finalNote')}</span></div>
-  if (phase === 'error') return <div className="note" data-tone="bad" role="alert"><b>{errorOf(t, work.code)}</b>{work.kind === 'setup' && <span>{t('refused.no_libraries')}</span>}{work.error && <span className="why" lang="en">{work.error}</span>}<div className="row">{work.kind === 'setup' && <button className="btn sm" data-act="install" disabled={saving} onClick={install}>{t('install')}</button>}{['draft', 'final'].includes(work.kind) && <button className="btn sm" data-act="retry" disabled={saving} onClick={() => make(work.kind)}>{t('again')}</button>}<button className="link" onClick={() => ask(`${errorOf(t, work.code)}. `)}>{t('askAgent')}</button></div></div>
+  if (phase === 'error') return <div className="note" data-tone="bad" role="alert"><b>{errorOf(t, work.code)}</b>{work.kind === 'setup' && <span>{t('refused.no_libraries')}</span>}{work.code === 'little_memory' ? <span>{t('littleMemory')}</span> : work.error && <span className="why" lang="en">{work.error}</span>}<div className="row">{work.kind === 'setup' && <button className="btn sm" data-act="install" disabled={saving} onClick={install}>{t('install')}</button>}{['draft', 'final'].includes(work.kind) && <button className="btn sm" data-act="retry" disabled={saving} onClick={() => make(work.kind)}>{t('again')}</button>}<button className="link" onClick={() => ask(`${errorOf(t, work.code)}. `)}>{t('askAgent')}</button></div></div>
   if (phase === 'stale') return <div className="note" role="status"><span>{t('staleNote')}</span><div className="row"><button className="btn sm" data-act="update" disabled={saving} onClick={() => make('draft')}>{t('update')}</button></div></div>
   if (phase === 'waiting' && reel.clips.length) return <div className="note" role="status"><span>{t('assembledText')}</span></div>
   return null

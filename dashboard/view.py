@@ -5,6 +5,8 @@ The Studio keeps no description of the edit. It draws this answer and sends edit
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from pathlib import Path
 from typing import Any
 
 from ..reelsmaker import ops
@@ -24,6 +26,7 @@ def describe(project: Project, engine: Engine, seen: dict) -> dict:
     heard = sum(path.stat().st_mtime_ns for path in (project.folder / "analysis").glob("*.json"))
     # Not the number alone: after a recovery it may stand for another edit.
     written = f"{(project.folder / 'reel.json').stat().st_mtime_ns}.{heard}"
+    written += f".{engine.brand(project, reel)}"
     key = (str(project.folder), reel.rev, written)
     still = seen.get(key)
     if still is None:
@@ -34,9 +37,13 @@ def describe(project: Project, engine: Engine, seen: dict) -> dict:
     out = {**still, "written": written}
     edit = _origin(project, reel.rev)
     bases, finals = engine.videos(project, "base"), engine.videos(project, "final")
-    out["video"] = _video(project, reel.rev, edit, bases)
-    out["final"] = _video(project, reel.rev, edit, finals)
+    out["video"] = _video(project, reel.rev, edit, bases, engine)
+    out["final"] = _video(project, reel.rev, edit, finals, engine)
     out["work"] = _work(work)
+    found = engine.found(project, reel, still["findings"])
+    out["findings"] = found["findings"]
+    cover = found.get("cover")
+    out["cover"] = {"rev": reel.rev, "size": Path(cover).stat().st_size} if cover else None
     # Its own video is there a moment before the work ends: that is not yet an update of a draft.
     again = bool(bases)
     if work and work["state"] in BUSY and work.get("rev", reel.rev + 1) <= reel.rev:
@@ -81,7 +88,7 @@ def _origin(project: Project, rev: int) -> int:
     return rev
 
 
-def _video(project: Project, rev: int, edit: int, files: dict) -> dict | None:
+def _video(project: Project, rev: int, edit: int, files: dict, engine: Engine) -> dict | None:
     if not files:
         return None
     shown = edit if edit in files else max(files)
@@ -94,16 +101,17 @@ def _video(project: Project, rev: int, edit: int, files: dict) -> dict | None:
         "size": files[shown].stat().st_size,
         "footage": reel.footage,
         "length": reel.length,
-        "pieces": _pieces(reel),
+        "pieces": _pieces(project, reel, engine),
     }
 
 
-def _pieces(reel: Reel) -> list[dict]:
+def _pieces(project: Project, reel: Reel, engine: Engine) -> list[dict]:
     out = []
     for clip in reel.data["clips"]:
         first, last = reel.span(clip)
         piece = {"clip": clip["id"], "at": reel.starts[clip["id"]], "n": last - first}
         piece |= {"src": clip["src"], "kind": reel.sources[clip["src"]]["kind"], "first": first}
+        piece["aim"] = engine.aim(project, reel, clip, first, last)
         out.append({**piece, "fit": clip.get("fit", "cover")})
     return out
 
@@ -122,9 +130,10 @@ def _still_part(project: Project, reel: Reel, engine: Engine) -> dict:
         "footage": reel.footage,
         "clips": _clips(project, reel, engine),
         "cuts": _cuts(reel),
-        "scenes": _over(reel, "scenes", layout),
-        "inserts": _over(reel, "inserts", layout),
-        "music": _music(reel),
+        "scenes": _over(project, reel, "scenes", layout, engine),
+        "inserts": _over(project, reel, "inserts", layout, engine),
+        "music": _music(reel, engine),
+        "findings": engine.written(project, reel),
         "brief": _brief(reel, layout),
         "sources": _sources(project, reel, engine),
         "stage": engine.stage(project, reel),
@@ -160,7 +169,7 @@ def _text_of(scene: dict) -> str:
 def _clips(project: Project, reel: Reel, engine: Engine) -> list[dict]:
     doubts = {source: engine.doubts(project, source) for source in reel.sources}
     out = []
-    for piece, clip in zip(_pieces(reel), reel.data["clips"], strict=True):
+    for piece, clip in zip(_pieces(project, reel, engine), reel.data["clips"], strict=True):
         row = {**piece, "trim": clip["trim"]}
         # None: a photo stays for as long as one likes
         row["limit"] = reel.sources[clip["src"]].get("frames")
@@ -224,7 +233,7 @@ def _pause_between(reel: Reel, a: dict, b: dict) -> bool:
     return reel.units(a)[1] == reel.units(b)[0] and reel.span(b)[0] > reel.span(a)[1]
 
 
-def _over(reel: Reel, kind: str, layout: dict) -> list[dict]:
+def _over(project: Project, reel: Reel, kind: str, layout: dict, engine: Engine) -> list[dict]:
     """Scenes or inserts that are in the reel, with the phrase each one holds on to."""
     items = {item["id"]: item for item in reel.data[kind]}
     out = []
@@ -236,6 +245,8 @@ def _over(reel: Reel, kind: str, layout: dict) -> list[dict]:
         else:
             row |= {"src": item["src"], "in": item["in"], "fit": item.get("fit", "cover")}
             row["kind"] = reel.sources[item["src"]]["kind"]
+            last = item["in"] + place["end"] - place["start"]
+            row["aim"] = engine.aim(project, reel, item, item["in"], last)
         if isinstance(item["at"], str):
             row["fixed"] = item["at"]
         else:
@@ -244,11 +255,15 @@ def _over(reel: Reel, kind: str, layout: dict) -> list[dict]:
     return out
 
 
-def _music(reel: Reel) -> dict | None:
+def _music(reel: Reel, engine: Engine) -> dict | None:
     music = reel.data.get("music")
     if music is None:
         return None
-    return {"name": music["file"].rsplit("/", 1)[-1], "level": music.get("level", -22)}
+    out = {"level": engine.level(reel), "at": min(music.get("at", 0), reel.length)}
+    for number, source in enumerate(reel.data["sources"], 1):
+        if source["file"] == music["file"]:
+            out["number"] = number  # the files have no names of their own in a project
+    return out
 
 
 def _brief(reel: Reel, layout: dict) -> dict:
@@ -311,12 +326,12 @@ def _last_change(project: Project, reel: Reel, engine: Engine) -> dict | None:
         return out
     if max(before.length, reel.length) > LONGEST:
         return out
-    moment = _first_difference(before, reel)
+    moment = _first_difference(before, reel, lambda each: _pieces(project, each, engine))
     if moment is not None:
         out["frame"] = moment
         out["before"] = {
-            "pieces": _pieces(before),
-            "inserts": _over(before, "inserts", before.layout()),
+            "pieces": _pieces(project, before, engine),
+            "inserts": _over(project, before, "inserts", before.layout(), engine),
             "length": before.length,
             "stage": engine.stage(project, before),
         }
@@ -345,14 +360,17 @@ def _change(args: dict, change: dict) -> dict:
     if args["op"] == "undo":
         return {"op": "undo", "to": change["to"]}
     if args["op"] == "set":
-        row["fields"] = {k: v for k, v in args.items() if k in ("music", "layout", "style")}
+        names = ("music", "layout", "style", "brand", "cover")
+        row["fields"] = {k: v for k, v in args.items() if k in names}
     if "“" in change["text"]:  # the words that were cut, returned or shown instead
         row["said"] = change["text"].split("“", 1)[1].rsplit("”", 1)[0]
     return row
 
 
-def _first_difference(before: Reel, after: Reel) -> int | None:
-    old, new = _frames(before), _frames(after)
+def _first_difference(
+    before: Reel, after: Reel, pieces: Callable[[Reel], list[dict]]
+) -> int | None:
+    old, new = _frames(before, pieces(before)), _frames(after, pieces(after))
     for frame, (a, b) in enumerate(zip(old, new, strict=False)):
         if a != b:
             # A few frames further a title that slides in can be read already.
@@ -361,12 +379,15 @@ def _first_difference(before: Reel, after: Reel) -> int | None:
     return None
 
 
-def _frames(reel: Reel) -> list[tuple]:
+def _frames(reel: Reel, pieces: list[dict]) -> list[tuple]:
     """What is seen in every frame: the picture under the graphics, the scenes, the caption."""
     out: list[list] = []
-    for piece in _pieces(reel):
-        out += [[piece["src"], piece["first"] + i] for i in range(piece["n"])]
-    out += [["", 0] for _ in range(reel.length - reel.footage)]
+    everywhere = [reel.data.get(name) for name in ("layout", "brand")]
+    everywhere.append(reel.data["captions"].get("style"))
+    for piece, clip in zip(pieces, reel.data["clips"], strict=True):
+        look = repr([clip.get(name) for name in ("camera", "fit", "move")] + everywhere)
+        out += [[piece["src"], piece["first"] + i, look] for i in range(piece["n"])]
+    out += [["", 0, repr(everywhere)] for _ in range(reel.length - reel.footage)]
     layout = reel.layout()
     items = {item["id"]: item for item in reel.data["scenes"] + reel.data["inserts"]}
     for place in layout["inserts"]:

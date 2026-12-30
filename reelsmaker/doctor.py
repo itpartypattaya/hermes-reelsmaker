@@ -7,14 +7,15 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import chrome
+from . import chrome, faces
 from .media import SPARE
 
 SYSTEMS = {("Windows", "AMD64"), ("Linux", "x86_64"), ("Darwin", "arm64")}
 
 
 def check(folder: Path) -> list[tuple[bool, str]]:
-    """(is it all right, what to tell the person) for every need. `folder` holds the projects."""
+    """(is it all right, what to tell the person) for every need. `folder`: the data of the
+    plugin."""
     out = []
     machine = (platform.system(), platform.machine())
     known = machine in SYSTEMS
@@ -52,6 +53,12 @@ def check(folder: Path) -> list[tuple[bool, str]]:
             out.append((False, f"No speech model yet: {best}, {size:.1f} GB, is offered in chat"))
     except ImportError as error:
         out.append((False, f"The speech library is not installed: {error.name}"))
+
+    if faces.model_in(folder).exists():
+        out.append((True, "Face model"))
+    else:
+        lacks = "No face model yet, 0.2 MB: the camera does not follow the face"
+        out.append((False, f"{lacks}. The setup in the chat brings it"))
 
     while not folder.exists():
         folder = folder.parent

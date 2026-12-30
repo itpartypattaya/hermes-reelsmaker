@@ -346,6 +346,10 @@ def test_nothing_is_edited_while_work_is_going_on(screen, talk):
         {"op": "set", "lang": "en"},
         {"op": "set", "music": {"level": 40}},
         {"op": "set", "music": {"level": False}},
+        {"op": "set", "music": {"at": -5}},
+        {"op": "set", "music": {"at": 5, "level": -20}},
+        {"op": "set", "music": {"src": "s1"}},
+        {"op": "set"},
         {"op": "change_scene", "scene": "g1", "props": {"text": "x"}},
         {"op": "undo", "to": 1},
         {"op": ["cut"]},
@@ -685,3 +689,127 @@ def test_the_plugin_finds_the_python_with_the_libraries_as_the_tools_do(screen, 
         (("draft", "/opt/media/python"), {"wait": 0, "rev": 7}),
         (("setup", sys.executable), {"wait": 0, "home": home}),
     ]
+
+
+# --- the look ---
+
+
+@pytest.fixture
+def song(talk):
+    track = {"op": "add_source", "file": "sources/m.mp3", "sha256": "d" * 64, "kind": "music"}
+    talk.edit({**track, "frames": 900}, {"op": "set", "music": {"src": "s4", "level": -20}})
+    return talk
+
+
+def test_the_music_is_moved_by_hand_undone_and_taken_out(screen, song):
+    answer = by_hand(screen, song, {"op": "set", "music": {"at": 60}})
+    assert answer["reel"]["music"] == {"level": -20, "at": 60, "number": 4}
+    entry = song.project.entry(song.reel.rev)
+    assert entry["by"] == "person", "the agent sees who did it"
+    assert by_hand(screen, song, {"op": "undo"})["reel"]["music"]["at"] == 0
+    assert by_hand(screen, song, {"op": "set", "music": None})["reel"]["music"] is None
+
+
+def test_music_dropped_into_a_silent_reel_is_its_music(screen, talk):
+    send(screen, talk, b"a song" * 100, "song.mp3")
+    assert talk.reel.data["music"]["file"].endswith(".mp3")
+    first = talk.reel.data["music"]
+    send(screen, talk, b"another" * 100, "other.mp3")
+    assert talk.reel.data["music"] == first, "the second one waits for a word of the person"
+
+
+def test_music_that_the_agent_chose_at_that_moment_stays(screen, talk, monkeypatch):
+    """The reel had no music when the upload looked, and has some when it writes."""
+    song = {"op": "add_source", "file": "sources/m.mp3", "sha256": "d" * 64, "kind": "music"}
+    talk.edit({**song, "frames": 900})
+    real, tried = screen.backend.ops.edit, []
+
+    def edit(project, rev, by, edits):
+        if edits[0]["op"] == "set" and not tried:
+            tried.append(talk.edit({"op": "set", "music": {"src": "s4", "level": -30}}))
+        return real(project, rev, by, edits)
+
+    monkeypatch.setattr(screen.backend.ops, "edit", edit)
+    send(screen, talk, b"a song" * 100, "song.mp3")
+    assert tried and talk.reel.data["music"] == {"file": "sources/m.mp3", "level": -30}
+
+
+def test_music_is_set_when_the_end_is_said_again(screen, talk, monkeypatch):
+    """The file was taken in, then the program was closed: the page says the end once more."""
+    content = b"a song" * 100
+    path = f"/reel/{talk.project.id}/upload"
+    facts = {"name": "song.mp3", "size": len(content), "mark": mark_of(content)}
+    number = screen.post(path, facts)["upload"]
+    screen.post(f"{path}/{number}", {"at": 0, "data": base64.b64encode(content).decode()})
+    with monkeypatch.context() as patch:
+        closed = screen.backend.ProjectError("closed")
+        patch.setattr(screen.backend.ops, "edit", lambda *args: (_ for _ in ()).throw(closed))
+        patch.setattr(screen.engine, "take", taking(screen, talk))
+        screen.post(f"{path}/{number}/end")
+    assert "music" not in talk.reel.data
+    screen.post(f"{path}/{number}/end")
+    assert talk.reel.data["music"]["file"].endswith(".mp3")
+
+
+def taking(screen, talk):
+    """The engine takes a file in by itself, whatever has happened to the edits of the page."""
+    from reelsmaker.ops import edit
+
+    def take(project, path):
+        song = {"op": "add_source", "file": "sources/m.mp3", "sha256": "d" * 64, "kind": "music"}
+        edit(project, project.load().rev, "person", [{**song, "frames": 900}])
+        return {**project.load().sources["s4"], "new": True}
+
+    return take
+
+
+def test_a_brand_that_changed_is_seen_without_an_edit(screen, talk):
+    """The agent has changed a colour: the page would draw the old one over the new video."""
+    from reelsmaker import brand
+
+    home = talk.project.folder.parent.parent
+    brand.save(home, "tea", {"name": "Tea", "colors": {"accent": "#111111"}})
+    talk.edit({"op": "set", "brand": "tea"})
+    path = f"/reel/{talk.project.id}"
+    before = screen.get(path)
+    assert screen.get(path, have=before["stamp"]) == {"same": True}
+    time.sleep(0.02)
+    brand.save(home, "tea", {"colors": {"accent": "#F4C95D"}, "forbidden_words": ["Чай"]})
+    after = screen.get(path, have=before["stamp"])
+    assert after["reel"]["stage"]["brand"]["accent"] == "#F4C95D"
+
+
+def test_the_screen_gets_the_fonts_of_the_reel_and_no_others(screen, talk):
+    stage = screen.get(f"/reel/{talk.project.id}")["reel"]["stage"]
+    assert stage["fonts"] == {"heading": "Inter", "body": "Inter"}
+    font = base64.b64decode(screen.get(f"/reel/{talk.project.id}/font/body")["data"])
+    assert font[:4] == b"\x00\x01\x00\x00"
+    assert screen.client.get(f"/reel/{talk.project.id}/font/..%2F..").status_code in (404, 422)
+
+
+def test_the_cover_and_the_findings_belong_to_the_edit_that_was_drawn(screen, talk):
+    scene = {"op": "add_scene", "type": "hook", "at": "start", "props": {"text": "Всего 90 бат"}}
+    talk.edit(scene, {"op": "set", "cover": {"text": "Чай"}})
+    path = f"/reel/{talk.project.id}"
+    seen = screen.get(path)["reel"]
+    assert ([each["code"] for each in seen["findings"]], seen["cover"]) == (["number"], None)
+    assert screen.get(f"{path}/cover")["refused"]["code"] == "gone"
+    out = result_path(talk.project, "cover", talk.reel)
+    out.parent.mkdir(exist_ok=True)
+    out.write_bytes(b"jpeg")
+    drawn = {"drawn": [{"code": "on_face", "text": "", "at": 3, "ids": [], "what": ""}]}
+    note = result_path(talk.project, "base", talk.reel).with_suffix(".json")
+    note.write_text(json.dumps(drawn), encoding="utf-8")
+    seen = screen.get(path)["reel"]
+    assert [each["code"] for each in seen["findings"]] == ["number", "on_face"]
+    assert base64.b64decode(screen.get(f"{path}/cover")["data"]) == b"jpeg"
+    talk.edit({"op": "remove_scene", "scene": "g1"})
+    seen = screen.get(path)["reel"]
+    assert (seen["findings"], seen["cover"]) == ([], None)
+
+
+def test_a_new_camera_is_shown_as_the_place_that_changed(screen, cut):
+    clip = cut.reel.data["clips"][1]["id"]
+    cut.edit({"op": "look", "clip": clip, "camera": {"zoom": [1.1, 1.1]}})
+    last = screen.get(f"/reel/{cut.project.id}")["reel"]["last"]
+    assert last["frame"] >= cut.reel.starts[clip]

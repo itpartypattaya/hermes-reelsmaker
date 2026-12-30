@@ -30,7 +30,8 @@ export function connect(ctx) {
   }
   const post = (path, body, timeoutMs) => ask(path, { method: 'POST', body: body ?? {}, ...(timeoutMs ? { timeoutMs } : {}) })
   const pictures = new Map(), wanted = []
-  let font, drawing = false
+  const fonts = new Map()
+  let drawing = false
 
   // Pictures are asked for together: on the other side each question starts a process, half a second
   // by itself, and a picture takes a third of one. Eight at a time come in some two seconds. The last
@@ -56,7 +57,12 @@ export function connect(ctx) {
     edit: (reel, rev, edit) => post(`/reel/${reel}/edit`, { base_rev: rev, edits: [edit] }),
     make: (reel, what, rev) => post(`/reel/${reel}/make`, { what, rev }),
     stop: reel => post(`/reel/${reel}/stop`),
-    font: load => (font ??= ask('/font', { timeoutMs: 120000 }).then(answer => load(answer.data)).catch(error => { font = undefined; throw error })),
+    // A font has a name of its own content, so what was loaded once serves every reel.
+    font(reel, role, name, load) {
+      if (!fonts.has(name)) fonts.set(name, ask(`/reel/${reel}/font/${role}`, { timeoutMs: 120000 }).then(answer => load(name, answer.data)).catch(error => { fonts.delete(name); throw error }))
+      return fonts.get(name)
+    },
+    cover: reel => ask(`/reel/${reel}/cover`, { timeoutMs: 60000 }).then(answer => `data:image/jpeg;base64,${answer.data}`),
 
     // A picture of a source. The address is kept as long as the Studio lives: sources never change.
     still(reel, source, frame) {

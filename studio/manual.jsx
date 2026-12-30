@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { describe, Icon, nameOf, said } from './bits.jsx'
-import { allWords, clock as clockText, dropClip, find, hasCard, marks, moveOver, plan, restoring, shiftClip, shots, stepOver, tenths, trimClip } from './model.js'
+import { allWords, clock as clockText, dropClip, find, hasCard, marks, moveOver, plan, restoring, shiftClip, shiftMusic, shots, stepOver, tenths, trimClip } from './model.js'
 import { Player, seekKeys, useClock, useSeekBar, useStill } from './player.jsx'
 import { Read } from './tabs.jsx'
 
@@ -81,12 +81,12 @@ export function Manual({ studio, note, selected, select, zoom, setZoom, edit, ma
 
   const pick = id => { select(id); const found = find(reel, id); if (found) { clock.play(false); clock.seek(found.start) } }
   const saidIn = id => { const clip = reel.clips.find(each => each.clip === id); return clip.words.slice(0, 3).map(word => word.text).join(' ') || nameOf(t, find(reel, id)) }
-  const nudge = (id, step) => { const what = find(reel, id); return !what || what.fixed ? null : what.type === 'clip' ? shiftClip(reel, id, step) : what.type === 'music' ? null : stepOver(reel, what, step) }
+  const nudge = (id, step) => { const what = find(reel, id); return !what || what.fixed ? null : what.type === 'clip' ? shiftClip(reel, id, step) : what.type === 'music' ? shiftMusic(reel, step * 15).edit : stepOver(reel, what, step) }
 
   const down = (event, what, id) => {
     if (event.button) return
     const box = event.currentTarget, grip = event.target.closest('.grip'), start = event.clientX, perPixel = length / lanes.current.getBoundingClientRect().width
-    const movable = editable && what && !what.fixed && what.type !== 'music'
+    const movable = editable && what && !what.fixed
     let moved = false, plan = null
     box.setPointerCapture(event.pointerId)
     const drop = lanes.current.querySelector('.drop')
@@ -111,6 +111,12 @@ export function Manual({ studio, note, selected, select, zoom, setZoom, edit, ma
         drop.style.left = `${(plan.at / length) * 100}%`
         drop.style.display = 'block'
         setHint(plan.after === 'start' ? t('hintFirst', nameOf(t, what)) : t('hintAfter', nameOf(t, what), saidIn(plan.after)))
+      } else if (what.type === 'music') {
+        plan = shiftMusic(reel, by * perPixel) // its end is the end of the reel: only the beginning moves
+        box.style.transform = ''
+        box.style.left = `${(plan.at / length) * 100}%`
+        box.style.width = `${((length - plan.at) / length) * 100}%`
+        setHint(t('hintTime', nameOf(t, what), clockText(plan.at)))
       } else {
         plan = moveOver(reel, what, at)
         setHint(plan.said ? t('hintWord', nameOf(t, what), plan.said) : t('hintTime', nameOf(t, what), clockText(plan.start)))
@@ -197,7 +203,8 @@ function Inspector({ studio, item, edit, nudge, mark }) {
   }
   if (item.type === 'cut') return <div className="insp">{reel.cuts.filter(cut => cut.at === item.at).map(cut => <div className="piece" key={cut.id}><h3>{t(cut.clip ? 'pausePiece' : 'cutPiece', tenths(cut.n, lang))}</h3>{cut.why && <span className="mono">{said(t, 'why', cut.why)}</span>}{cut.text && <p>«{cut.text}»</p>}
     <div><button className="btn sm" data-act="restore" disabled={!editable} onClick={() => edit(restoring(cut))}>{t('restore')}</button></div></div>)}{write}</div>
-  if (item.type === 'music') return <div className="insp"><h3>{name}</h3><span className="mono">{t('db', item.level)}</span><Level t={t} level={item.level} editable={editable} edit={edit} />{write}</div>
+  if (item.type === 'music') return <div className="insp"><h3>{name}</h3><span className="mono">{[item.number && t('fileNumber', item.number), t('comesIn', clockText(item.start))].filter(Boolean).join(' · ')}</span><Level t={t} level={item.level} editable={editable} edit={edit} />
+    <div className="row">{step(-1, 'startEarlier', 'left')}{step(1, 'startLater', 'right')}<button className="btn sm" data-act="mute" disabled={!editable} onClick={() => edit({ op: 'set', music: null })}>{t('noMusic')}</button></div>{write}</div>
   if (item.fixed) return <div className="insp"><h3>{name}</h3><span className="mono">{t('seconds', long)} {item.fixed === 'end' ? t('afterReel') : ''}</span>{item.text && <p>«{item.text.replace(/\n/g, ' ')}»</p>}{write}</div>
   const words = allWords(reel).filter(word => word.start >= item.start - 1 && word.start < item.end).map(word => word.text).join(' ')
   return <div className="insp"><h3>{name}</h3><span className="mono">{span}</span>{item.text && <p>«{item.text.replace(/\n/g, ' ')}»</p>}<p>{words ? t('holds', words) : t('holdsFrames')}</p><div className="row">{step(-1, 'earlier', 'left')}{step(1, 'later', 'right')}</div>{write}</div>
@@ -221,5 +228,5 @@ function Level({ t, level, editable, edit }) {
   last.current = save
   const later = () => { clearTimeout(timer.current); timer.current = setTimeout(() => last.current(), 600) }
   useEffect(() => () => clearTimeout(timer.current), [])
-  return <label>{t('level')}: {t('db', now)}<input type="range" min={-40} max={-8} value={now} disabled={!editable && !sent.current} onChange={event => setNow(+event.target.value)} onPointerUp={save} onKeyUp={later} onBlur={save} /></label>
+  return <label>{t('level')}: {t('db', now)}<input type="range" min={-40} max={-4} value={now} disabled={!editable && !sent.current} onChange={event => setNow(+event.target.value)} onPointerUp={save} onKeyUp={later} onBlur={save} /></label>
 }

@@ -2,7 +2,7 @@
 
 A plugin for [Hermes Agent](https://github.com/NousResearch/hermes-agent) that edits vertical short videos (Reels, Shorts, TikTok) in a conversation. The idea: send your clips, photos and a few words about what you want, get a finished reel back, and correct it in plain language.
 
-> **Status: early development, not installable yet.** The way from footage to a captioned video works inside Hermes, from the command line and from Telegram, and has been tried there on generated footage. The Studio has been tried in Hermes Desktop on Windows. Titles and brands are not written. This page says which is which.
+> **Status: early development, not installable yet.** The way from footage to a captioned video works inside Hermes, from the command line and from Telegram, and has been tried there on generated footage. The Studio has been tried in Hermes Desktop on Windows. Titles, the camera, music, covers and brands are written and have been tried on Windows on real footage, in Hermes Desktop too, though not in a conversation with a live model. This page says which is which.
 
 ## What it is going to be
 
@@ -23,7 +23,11 @@ Not planned: publishing to social networks, stock footage, generated video.
 | Taking in videos and photos, transcription, the offered cut, edges by sound | works, tested on generated films and one real voice |
 | Rendering: captions, photos and video over speech, even loudness, draft and final | works on Windows and Linux; on macOS not tried yet |
 | Chat tools and the skill for Hermes | a live agent has made a draft, three corrections and a final; Hermes Desktop not tried yet |
-| Titles, final card, cover, framing by face, brand | not yet |
+| Hook, titles, final card, cover, a frame around the video | works on Windows on two real recordings |
+| The crop and the camera follow the face, two people included | works; the agent or the person says who speaks when only one fits |
+| Music of the person, quieter under speech | works |
+| Brand: colours, fonts, logo, closing words, rules, import from `it-reelsmaker` | works |
+| Checks before you see the reel: a text on a face, numbers nobody said, words said twice, too little time to read, missing letters | works |
 | Studio: progress, storyboard, tracks to edit by hand, uploads, download | works in Hermes Desktop on Windows: edits by hand and beside the agent, a draft, a final, the download; the web app and a remote agent not tried yet |
 
 ## What works today: the core
@@ -33,6 +37,16 @@ Not planned: publishing to social networks, stock footage, generated video.
 - **Every edit is a revision with an author.** Undo takes back the last change of the edit and leaves files, the instruction and its task marks alone.
 - **It survives accidents.** A crash in the middle of saving leaves the previous revision. Two editors at once: the second one gets a clear refusal. A damaged file is recovered from the last good revision.
 - **It speaks up.** Each answer says what else changed: a scene that left, a caption fix that was lost, a phrase that is still said elsewhere.
+
+## What works today: the look
+
+- **Titles are drawn by the page the Studio shows.** The hook, the card and the captions break into the same lines in the panel and in the file.
+- **The camera is counted once.** A slow move closer goes on over a cut inside the phrase instead of starting again. Faces are found by a small model (YuNet, 230 KB, MIT) that is downloaded together with the media libraries, after the same yes.
+- **The brand is given once**, for everybody who uses this Hermes. `brand.json`, copies of the fonts and the logo, and rules in the person's own words. Rules that come with an imported folder wait until the person has read them.
+- **It looks before you do.** What it finds is told to the agent and shown in the Studio. It stops nothing: maybe you want exactly that.
+- **Little memory is a question.** On a machine with 8 GB the larger speech model may not fit beside a browser. The plugin says so and lets the person choose.
+
+Not there yet: other kinds of scenes, highlighted words in captions, colour correction, a faster voice.
 
 ## Example
 
@@ -74,14 +88,17 @@ All edits and their fields are listed in `OPS` at the end of [`reelsmaker/ops.py
 | `reelsmaker/media.py` | files of the person coming into a project |
 | `reelsmaker/speech.py` | words by Whisper, edges of words by the sound |
 | `reelsmaker/repeats.py`, `cutting.py` | repeated takes, phrases, the offered cut |
-| `reelsmaker/render.py`, `chrome.py`, `sound.py` | the picture, the captions, the sound |
+| `reelsmaker/faces.py`, `framing.py` | where the faces are, what part of the film is shown and how the camera moves |
+| `reelsmaker/brand.py`, `fonts.py` | brands and their rules, the letters a font has |
+| `reelsmaker/checks.py` | what a person would point a finger at |
+| `reelsmaker/render.py`, `chrome.py`, `sound.py` | the picture, the titles and captions, the sound |
 | `reelsmaker/jobs.py`, `wait.py` | long work in its own process |
-| `stage/` | the page that draws captions; `reelsmaker/stage/stage.js` is built from it |
+| `stage/` | the page that draws titles, captions, the frame and the card; `reelsmaker/stage/stage.js` is built from it |
 | `__init__.py`, `skills/` | the tools and the skill for Hermes |
 | `dashboard/` | the backend of the Studio: numbers of reels and files only |
-| `studio/`, `desktop/plugin.js` | the screen beside the chat; the second is built from the first and `stage/` by `python tools/build_studio.py` |
+| `studio/`, `desktop/plugin.js` | the screen beside the chat; the second is built from the first and `stage/` |
 
-The first three files use only the standard library, and only `__init__.py` knows about Hermes. After a change in `stage/` run `bun build stage/stage.ts --outfile reelsmaker/stage/stage.js --format iife --target browser`.
+The first three files use only the standard library, and only `__init__.py` knows about Hermes. After a change in `stage/` or `studio/` run `python tools/build_studio.py`: it writes both `stage.js` and `plugin.js`.
 
 ## Tests
 
@@ -98,4 +115,4 @@ The speech in the tests is made up. The project never contains anyone's recordin
 
 ## License
 
-[MIT](LICENSE). The Inter font has its own licence, [OFL 1.1](reelsmaker/stage/fonts/OFL.txt).
+[MIT](LICENSE). The Inter font has its own licence, [OFL 1.1](reelsmaker/stage/fonts/OFL.txt). The face model is not in this repository; its licence is MIT too.
