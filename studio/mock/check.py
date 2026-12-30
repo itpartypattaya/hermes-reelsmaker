@@ -43,6 +43,11 @@ SHOWN = """()=>{const v=document.querySelector('.pl[data-live] video');if(!v||ge
 const c=document.createElement('canvas');c.width=270;c.height=480;const x=c.getContext('2d');x.drawImage(v,0,0,270,480);let n=0
 for(let i=0;i<12;i++)n=n*2+(x.getImageData(45+i*15+7,447,1,1).data[1]>128?1:0);return n}"""
 
+# the logo on the final card (top, bottom, left, width) and the words there (top, bottom)
+CARD = """()=>{const g=document.querySelector('.pl[data-live] .gr'),r=e=>e.getBoundingClientRect()
+const l=r(g.querySelector('img')),w=document.createTreeWalker(g,4),t=[];while(w.nextNode())if(/Сохрани|рецепт/.test(w.currentNode.data))t.push(r(w.currentNode.parentElement))
+return [[l.top,l.bottom,l.left,l.width],[Math.min(...t.map(b=>b.top)),Math.max(...t.map(b=>b.bottom))]]}"""
+
 failed: list[str] = []
 
 
@@ -233,6 +238,30 @@ def hand(bench: Bench) -> None:
     now = raw("music")["level"]
     ok("the music is quieter, by one edit", now == -25 and raw("rev") == rev + 1, str(now))
 
+    said = drag(page, ".lane[data-l=music] .blk", 160, at=0.02)
+    began = raw("music").get("at", 0)
+    ok(
+        "the music comes in where it was dragged to",
+        began > 0 and "0:" in said,
+        f"{began} | {said}",
+    )
+    page.click(".insp [data-act=mute]")
+    page.wait_for_timeout(300)
+    ok("the music is taken out", not bench.look(reel)["music"])
+    page.click("[data-act=undo]")
+    page.wait_for_timeout(300)
+    ok("and is back with its place", raw("music").get("at") == began, str(raw("music")))
+
+    ruler = page.locator(".ruler").bounding_box()
+    page.mouse.click(ruler["x"] + ruler["width"] * 0.985, ruler["y"] + 6)
+    page.wait_for_timeout(300)
+    logo, words = page.evaluate(CARD)
+    ok(
+        "on the card the logo stands above the words",
+        logo[3] and logo[1] <= words[0],
+        f"{logo} {words}",
+    )
+
     page.click(".snip[data-id=c2]")
     page.click("[data-act=restore]")
     page.wait_for_timeout(300)
@@ -338,12 +367,21 @@ def hand(bench: Bench) -> None:
     captions = bench.reel()
     page = bench.page(captions, "panel")
     page.wait_for_selector(".pl[data-live] video")
-    fix = [{"op": "caption", "clip": "c1", "words": ["w1"], "text": "Чай"}]
+    # A word after the hook: under a hook there are no captions.
+    clips = bench.look(captions)["clips"]
+    clip = next(c["clip"] for c in clips if any(w["id"] == "w12" for w in c["words"]))
+    fix = [{"op": "caption", "clip": clip, "words": ["w12"], "text": "Раз:"}]
     bench.ask(f"/mock/agent/{captions}", fix)
     poke(page)
+    page.click("[data-mode=manual]")
+    ruler, now = page.locator(".ruler").bounding_box(), bench.look(captions)
+    word = next(w for c in now["clips"] for w in c["words"] if w["id"] == "w12")
+    there = ruler["x"] + ruler["width"] * (word["start"] + 3) / now["length"]
+    page.mouse.click(there, ruler["y"] + 6)
+    page.click("[data-mode=auto]")
     page.wait_for_timeout(500)
     seen = page.evaluate("[...document.querySelectorAll('.top2 .pl')].map(e=>e.innerText)")
-    ok("a caption before and after", "Кофе" in seen[0] and "Чай" in seen[1], str(seen))
+    ok("a caption before and after", "Первая:" in seen[0] and "Раз:" in seen[1], str(seen))
     page.context.close()
 
     page = bench.page(bench.reel(), "panel")

@@ -4825,7 +4825,7 @@ var studio_default = `/* The Studio. The colours, faces and corners are the role
 .pl{container-type:inline-size;position:relative;aspect-ratio:9/16;border-radius:var(--portal-radius-surface);overflow:hidden;background:#15151b;isolation:isolate}
 .pl::after{content:"";position:absolute;inset:0;border-radius:inherit;box-shadow:inset 0 0 0 1px rgb(0 0 0/.1);pointer-events:none}
 :root.dark :scope .pl::after{box-shadow:inset 0 0 0 1px rgb(255 255 255/.1)}
-.pl img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
+.pl>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block}
 .pl .g{position:absolute;left:6%;right:6%;text-align:center;color:#fff;text-shadow:0 .02em .22em rgb(0 0 0/.55)}
 .pl .hook{top:7%;font:600 14.5cqi/1.08 var(--portal-font-display);text-wrap:balance}
 .pl .hook.old{top:44%;font-size:13cqi}
