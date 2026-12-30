@@ -1407,6 +1407,8 @@ import { jsx as jsx3, jsxs as jsxs3, Fragment as Fragment2 } from "react/jsx-run
 var STEPS = 6;
 function stepOf(reel, phase) {
   const step = reel.work?.step ?? "";
+  if (phase === "fetch")
+    return 0;
   if (phase === "transcribe")
     return 1;
   if (!reel.clips.length)
@@ -1702,7 +1704,7 @@ function Auto({ studio, note, onPick }) {
         ]
       })
     });
-  const working = phase === "transcribe" || phase === "work" || phase === "waiting" && agentBusy;
+  const working = phase === "fetch" || phase === "transcribe" || phase === "work" || phase === "waiting" && agentBusy;
   if (working) {
     const now = stepOf(reel, phase), percent = reel.work && phase !== "waiting" ? reel.work.percent ?? 0 : 0;
     const list = shots(reel), limit = phase === "work" ? readyShots(reel, list) : list.length;
@@ -3335,7 +3337,7 @@ function connect(ctx) {
 // studio/studio.jsx
 import { jsx as jsx6, jsxs as jsxs6, Fragment as Fragment5 } from "react/jsx-runtime";
 var ID = "hermes-reelsmaker";
-var BUSY = ["setup", "transcribe", "work", "render"];
+var BUSY = ["setup", "fetch", "transcribe", "work", "render"];
 var QUICK = 1000;
 var SLOW = 5000;
 var asked = { reel: "", heard: new Set };
@@ -3756,7 +3758,7 @@ function Studio({ ctx, net, news }) {
         mark(shot.start, `${nameOf(t, find(reel, shot.id))}: `);
       }
     });
-  const working = phase === "transcribe" || phase === "work";
+  const working = phase === "fetch" || phase === "transcribe" || phase === "work";
   const foot = !reel || phase === "empty" ? null : working || phase === "setup" || phase === "render" ? /* @__PURE__ */ jsx6("button", {
     className: "btn grow",
     disabled: offline || saving,
@@ -4007,7 +4009,7 @@ function status(t, { reel, phase, offline, trouble, agentBusy, list }) {
     return [grey, list ? t("empty") : t("loading")];
   if (phase === "render")
     return [blue, t(reel.work.kind === "final" ? "renderFinal" : "renderDraft"), true];
-  if (phase === "setup" || phase === "transcribe" || phase === "work")
+  if (phase === "setup" || phase === "fetch" || phase === "transcribe" || phase === "work")
     return [blue, t(phase), true];
   if (agentBusy)
     return [blue, t("thinking"), true];
@@ -4255,6 +4257,7 @@ var STRINGS = {
     noFiles: "Waiting for files",
     waiting: "Waiting for the instruction",
     assembled: "Cut chosen, no draft yet",
+    fetch: "Downloading by the link",
     transcribe: "Listening to the speech",
     work: "The agent is editing",
     thinking: "The agent is working",
@@ -4291,7 +4294,7 @@ var STRINGS = {
     setupNote: "This happens once. You can close the Studio.",
     install: "Install",
     brokenText: "Its versions are kept. Ask the agent to recover the reel.",
-    phases: { empty: "waits for files", setup: "in work", waiting: "waits", transcribe: "in work", work: "in work", render: "in work", draft: "draft", stale: "draft", final: "final", error: "stopped", broken: "damaged" },
+    phases: { empty: "waits for files", setup: "in work", fetch: "in work", waiting: "waits", transcribe: "in work", work: "in work", render: "in work", draft: "draft", stale: "draft", final: "final", error: "stopped", broken: "damaged" },
     stepOf: (n, of) => `step ${n} of ${of}`,
     steps: { ...["Files taken", "Speech to text", "Choosing the cut", "Drawing the picture", "Sound", "Draft"] },
     now: { ...["Taking the files", "Listening to the speech", "Choosing what stays", "Drawing the picture", "Levelling the sound", "Finishing the draft"] },
@@ -4506,6 +4509,7 @@ var STRINGS = {
     noFiles: "Жду файлы",
     waiting: "Жду инструкцию",
     assembled: "Монтаж выбран, черновика ещё нет",
+    fetch: "Скачиваю по ссылке",
     transcribe: "Расшифровываю речь",
     work: "Агент монтирует",
     thinking: "Агент работает",
@@ -4541,7 +4545,7 @@ var STRINGS = {
     setupModel: "Модель, которая превращает речь в текст, до 1,6 ГБ. Это самое долгое, цифра в это время стоит на месте.",
     setupNote: "Это делается один раз. Студию можно закрыть.",
     install: "Поставить",
-    phases: { empty: "ждёт файлы", setup: "в работе", waiting: "ждёт", transcribe: "в работе", work: "в работе", render: "в работе", draft: "черновик", stale: "черновик", final: "финал", error: "остановлен", broken: "повреждён" },
+    phases: { empty: "ждёт файлы", setup: "в работе", fetch: "в работе", waiting: "ждёт", transcribe: "в работе", work: "в работе", render: "в работе", draft: "черновик", stale: "черновик", final: "финал", error: "остановлен", broken: "повреждён" },
     brokenText: "Его версии сохранены. Попроси агента восстановить ролик.",
     stepOf: (n, of) => `шаг ${n} из ${of}`,
     steps: { ...["Файлы приняты", "Речь в текст", "Выбор кусков", "Картинка", "Звук", "Черновик"] },

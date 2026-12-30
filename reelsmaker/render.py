@@ -46,6 +46,9 @@ QUALITY = {
 # For the player of the Studio: the picture without graphics, which it draws over it by itself.
 # Light enough to travel from a server, with a key picture every second to jump to.
 BASE = {"width": WIDTH // 2, "preset": "veryfast", "crf": 26, "most": "1200k", "key": FPS}
+# Of a copy for Telegram, bits a second: the sound with its wrapping, below what a picture is made
+# smaller, and below what no copy is made.
+SOUND_RATE, FULL_RATE, LEAST_RATE = 200_000, 2_000_000, 300_000
 # Where texts stand, in px from the top: between the interface of the apps above and below. The
 # captions begin at CAPTIONS, or lower when a chin comes there, and end at LOW.
 HIGH, LOW, CAPTIONS, CAPTIONS_LOWEST = 250, 1500, 1290, 1390
@@ -517,6 +520,42 @@ def frames_in(path: Path, say: Say) -> int:
     """Counted by decoding: ffmpeg can lose frames and still end with code 0."""
     count = ["-i", str(path), "-map", "0:v:0", "-progress", "pipe:1", "-nostats", "-f", "null", "-"]
     return int(re.findall(rb"frame=\s*(\d+)", run(count, 900, "check", say).stdout)[-1])
+
+
+def lighten(file: Path, out: Path, most: int, work: Path, say: Say) -> bool:
+    """A copy of a finished video of at most `most` bytes; False when the video is too long for one
+    that can still be looked at. The bitrate is what the size and the length leave, and two passes
+    give it to the moments that need it. The sound is copied: its loudness has been measured."""
+    total = frames_in(file, say)
+    own = work / f"run-{os.getpid()}-{time.time_ns()}"
+    own.mkdir(parents=True)
+    try:
+        for share in (0.94, 0.85, 0.7):  # the second and the third are for a miss
+            rate = int(most * 8 * share * FPS / total) - SOUND_RATE
+            if rate < LEAST_RATE:
+                return False
+            wide = "iw" if rate >= FULL_RATE else "min(iw,720)"
+            picture = ["-map", "0:v", "-vf", f"scale='{wide}':-2", "-pix_fmt", "yuv420p"]
+            picture += ["-c:v", "libx264", "-preset", "medium", "-b:v", str(rate), *MARKS]
+            picture += ["-maxrate", str(2 * rate), "-bufsize", str(4 * rate)]
+            picture += ["-passlogfile", str(own / "pass")]
+            first = ["-i", str(file), *picture, "-pass", "1", "-f", "null", "-"]
+            run(first, 3600, "copy for Telegram", say)
+            part = own / "copy.mp4"
+            second = ["-i", str(file), *picture, "-pass", "2", "-map", "0:a", "-c:a", "copy"]
+            second += ["-movflags", "+faststart", str(part)]
+            run(second, 3600, "copy for Telegram", say)
+            if part.stat().st_size <= most:
+                break
+        else:
+            return False
+        got = frames_in(part, say)
+        if got != total:
+            raise RenderError(f"The copy for Telegram has {got} frames instead of {total}")
+        os.replace(part, out)
+        return True
+    finally:
+        shutil.rmtree(own, ignore_errors=True)
 
 
 # --- the page with the graphics ---------------------------------------------------------------

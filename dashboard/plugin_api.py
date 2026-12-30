@@ -405,14 +405,18 @@ class Panel:
                 name = hashlib.sha256(f"{body.size}|{body.mark}|{suffix}".encode()).hexdigest()
                 path = inbox / f"u-{name[:16]}"
                 with self.sending(project, path.name):
+                    names = [body.name]  # one file may be offered under two
                     if path.with_suffix(".json").exists():
                         _, facts = upload(project, path.name)
-                        if finished(project, facts):
+                        names = list(dict.fromkeys([*facts.get("names", []), body.name]))
+                        if source := finished(project, facts):
+                            engine().name(project, source, names)
                             return {"upload": path.name, "have": body.size}
                     have = path.stat().st_size if path.exists() else 0
                     if 2 * body.size - have + SPARE > shutil.disk_usage(inbox).free:
                         raise Refused("no_space", "There is not enough free space for this file.")
-                    note(path, {"size": body.size, "mark": body.mark, "suffix": suffix})
+                    facts = {"size": body.size, "mark": body.mark, "suffix": suffix}
+                    note(path, {**facts, "names": names})
                 return {"upload": path.name, "have": have}
 
             return answer(act)
@@ -459,6 +463,7 @@ class Panel:
                             raise Refused("bad_file", "The file came damaged, send it again.")
                         path.replace(named)
                         source = engine().take(project, named)
+                        engine().name(project, source["id"], facts.get("names", []))
                         note(path, {**facts, "source": source["id"]})
                     except ProjectError as error:
                         if error.code == "busy":  # somebody writes into the project right now

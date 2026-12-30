@@ -10,7 +10,7 @@ import { loadFont } from '../stage/stage.ts'
 import { BriefTab, Drop, FilesTab, TextTab } from './tabs.jsx'
 
 export const ID = 'hermes-reelsmaker'
-const BUSY = ['setup', 'transcribe', 'work', 'render']
+const BUSY = ['setup', 'fetch', 'transcribe', 'work', 'render']
 const QUICK = 1000, SLOW = 5000 // ms between looks: while work goes on, and in peace
 
 // Which reel to show, asked from outside: by the card in the chat. Every open Studio hears it.
@@ -235,7 +235,7 @@ export function Studio({ ctx, net, news }) {
   else if (mode === 'manual') content = <Manual studio={studio} note={note} selected={selected} select={select} zoom={zoom} setZoom={setZoom} edit={edit} mark={mark} dirty={saved === reel.rev || phase === 'stale'} goText={clip => { setTab('text'); setWord(`${clip.clip}/${clip.words[0].id}`); clock.seek(clip.words[0].start); requestAnimationFrame(() => box.current?.querySelector(`[data-word="${clip.clip}/${clip.words[0].id}"]`)?.scrollIntoView({ block: 'center' })) }} />
   else content = <Auto studio={studio} note={note} onPick={shot => { select(shot.id); mark(shot.start, `${nameOf(t, find(reel, shot.id))}: `) }} />
 
-  const working = phase === 'transcribe' || phase === 'work'
+  const working = phase === 'fetch' || phase === 'transcribe' || phase === 'work'
   const foot = !reel || phase === 'empty' ? null
     : working || phase === 'setup' || phase === 'render' ? <button className="btn grow" disabled={offline || saving} onClick={() => act(() => net.stop(reel.id))}>{t(phase === 'render' ? 'cancel' : 'stop')}</button>
       : !reel.clips.length ? null : <><button className="btn" data-act="undo" disabled={!editable || !reel.can_undo} onClick={() => edit({ op: 'undo' })}>{t(phase === 'final' ? 'undoEdit' : 'undo')}</button>
@@ -276,7 +276,7 @@ function status(t, { reel, phase, offline, trouble, agentBusy, list }) {
   if (trouble) return [red, errorOf(t, trouble)]
   if (!reel) return [grey, list ? t('empty') : t('loading')]
   if (phase === 'render') return [blue, t(reel.work.kind === 'final' ? 'renderFinal' : 'renderDraft'), true]
-  if (phase === 'setup' || phase === 'transcribe' || phase === 'work') return [blue, t(phase), true]
+  if (phase === 'setup' || phase === 'fetch' || phase === 'transcribe' || phase === 'work') return [blue, t(phase), true]
   if (agentBusy) return [blue, t('thinking'), true]
   if (phase === 'empty') return [grey, t('noFiles')]
   if (phase === 'waiting') return [grey, t(reel.clips.length ? 'assembled' : 'waiting')]

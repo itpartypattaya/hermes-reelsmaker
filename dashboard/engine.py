@@ -118,6 +118,12 @@ class Engine:
     def take(self, project: Project, path: Path) -> dict:
         return jobs.helper(self.python(), "take", project.folder, path, "person")
 
+    def name(self, project: Project, source_id: str, names: list[str]) -> None:
+        """What the person calls the file: in a project it is named by its content."""
+        source = project.load().sources[source_id]
+        for name in names:
+            jobs.add_name(project, source, name)
+
     def stills(self, project: Project, wanted: list[tuple[Path, int, Path]]) -> None:
         """Write small pictures: (source, its frame, the JPEG to write) for each."""
         facts = [each for one in wanted for each in one]

@@ -19,20 +19,21 @@ import secrets
 import subprocess
 import sys
 import time
-from collections.abc import Iterator
+from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
-from . import environment, faces
+from . import environment, faces, fetch
 from .brand import Look
 from .ops import edit_now
 from .project import Project, ProjectError, Reel, _patiently, _try_lock, _unlock, _write
 from .schema import montage
 
-KINDS = ("setup", "prepare", "draft", "final")
+KINDS = ("setup", "fetch", "prepare", "draft", "final")
 BUSY = ("start", "wait", "run")
 TRIES = 3  # starts of one work that keeps dying; after that the person has to know
 SLOW_START = 20  # s a worker may take to appear on a loaded machine
+TELEGRAM = 48_000_000  # bytes; a bot may send 50 MB, and it is not said which megabytes
 
 
 class Stopped(Exception):
@@ -141,7 +142,8 @@ def start(
         rev = reel.rev
         if kind in ("draft", "final"):
             ready = result_path(project, kind, reel)
-            if ready.exists() and _is_whole(project, reel):
+            copied = not options.get("telegram") or not _too_large(ready) or light(ready).exists()
+            if ready.exists() and _is_whole(project, reel) and copied:
                 done = {"state": "done", "percent": 100, "file": str(ready)}
                 done["ready"] = [clip["id"] for clip in reel.data["clips"]]
                 done |= found(project, reel)
@@ -163,6 +165,15 @@ def start(
             break
         time.sleep(0.2)
     return status(project) or {}
+
+
+def light(file: Path) -> Path:
+    """Where the copy for Telegram of a video lies when there is one."""
+    return file.with_name(f"{file.stem}-telegram.mp4")
+
+
+def _too_large(file: Path) -> bool:
+    return file.exists() and file.stat().st_size > TELEGRAM
 
 
 def _is_whole(project: Project, reel: Reel) -> bool:
@@ -196,6 +207,37 @@ def found(
     if cover.exists():
         out["cover"] = str(cover)
     return out
+
+
+def waiting(project: Project) -> list[str]:
+    """Files and links the person has sent and nobody could take yet, in the order they came."""
+    return (_read(_file(project, "waiting.json")) or {"files": []})["files"]
+
+
+def keep_waiting(project: Project, add: Iterable[str] = (), drop: Iterable[str] = ()) -> None:
+    """Add files and links to those that wait, or let go of those that have got their answer."""
+    # A messenger brings files in separate messages, and the calls may overlap.
+    with hold(_file(project, "waiting.lock"), wait=10):
+        before = waiting(project)
+        now = [name for name in dict.fromkeys([*before, *add]) if name not in set(drop)]
+        if now != before:
+            _write(_file(project, "waiting.json"), {"files": now})
+
+
+def names(project: Project) -> dict[str, list[str]]:
+    """The sources as the person calls them: names of the files by their sha256. In a project a
+    file is named by its content, and one file may have been sent under two names."""
+    return _read(_file(project, "names.json")) or {}
+
+
+def add_name(project: Project, source: dict, name: str) -> None:
+    name = " ".join(name.split())[:200]
+    with hold(_file(project, "names.lock"), wait=10):
+        known = names(project)
+        same = known.setdefault(source["sha256"], [])
+        if name not in same:
+            same.append(name)
+            _write(_file(project, "names.json"), known)
 
 
 def go_on(project: Project, python: str = sys.executable) -> dict:
@@ -265,7 +307,7 @@ def _spawn(project: Project, python: str, state: dict) -> None:
     # -P: not a package of the same name from the folder Hermes happened to be started in.
     command = [python, "-P", "-m", "reelsmaker", "work", str(project.folder), state["launch"]]
     settings = _environment(python)
-    if state["kind"] != "setup" and not state["options"].get("download"):
+    if state["kind"] not in ("setup", "fetch") and not state["options"].get("download"):
         settings["HF_HUB_OFFLINE"] = "1"  # nothing under us may go to the network by itself
     apart: dict = {"start_new_session": True}
     if os.name == "nt":
@@ -316,11 +358,13 @@ def work(folder: Path, launch: str) -> None:
         try:
             while True:
                 # One heavy work on the machine at a time: two would run out of memory together.
-                with hold(folder.parent / "heavy.lock", wait=1) as free:
+                # A download takes no memory and may last for an hour: nobody waits for it.
+                turn = hold(folder.parent / "heavy.lock", wait=1)
+                with contextlib.nullcontext(True) if state["kind"] == "fetch" else turn as free:
                     if free:
                         reporter(state="run", percent=0)
-                        make = {"setup": _setup, "prepare": _prepare}.get(state["kind"], _render)
-                        done = make(project, state, reporter)
+                        make = {"setup": _setup, "fetch": _fetch, "prepare": _prepare}
+                        done = make.get(state["kind"], _render)(project, state, reporter)
                         break
                 reporter(state="wait")
             reporter.last(state="done", percent=100, **done)
@@ -367,20 +411,77 @@ def _setup(project: Project, state: dict, say: _Reporter) -> dict:
     return {"model": helper(python, "model", project.folder, limit=3 * 3600, say=say)}
 
 
+def _fetch(project: Project, state: dict, say: _Reporter) -> dict:
+    """Bring the files by the links, one after another, each into the project as it comes."""
+    folder = project.folder / "downloads"
+    links = state["options"]["links"]
+    total = sum(found["size"] for found in links)
+    before = 0
+    taken, refused = [], []
+    for found in links:
+
+        def tick(have: int, before: int = before) -> None:
+            say(percent=int(100 * (before + have) / total), step="downloading")
+
+        had = fetch.kept(found, folder)
+        tick(had)
+        whole = None
+        try:
+            whole = fetch.download(found, folder, tick)
+            say(step="taking the file in")
+            source = helper(sys.executable, "take", project.folder, whole, limit=1800, say=say)
+            add_name(project, source, found["name"])
+            taken.append(source["id"])
+            whole.unlink()
+        except fetch.Stale as error:
+            # Its address has to be checked by Hermes again, so the next call takes the link up.
+            # One that goes stale at once would go round for ever.
+            if fetch.kept(found, folder) > had or time.time() - found["at"] > 60:
+                keep_waiting(project, add=[found["link"]])
+            else:
+                refused.append(f"{found['name']}: {error}")
+        except ProjectError as error:
+            text = str(error)
+            if whole:
+                text = text.replace(whole.name, found["name"])
+                if error.code == "bad_file":
+                    whole.unlink()
+            refused.append(text if found["name"] in text else f"{found['name']}: {text}")
+        before += found["size"]
+    return {"taken": taken, "refused": refused}
+
+
 def _render(project: Project, state: dict, say: _Reporter) -> dict:
-    from . import checks, render
+    """The video, unless it is here already, and a copy of it that Telegram takes when asked."""
+    from . import render
 
     reel = project.revision(state["rev"])
+    file = result_path(project, state["kind"], reel)
+    if file.exists() and _is_whole(project, reel):  # it was cut off at the copy
+        done = {"file": str(file), "ready": [clip["id"] for clip in reel.data["clips"]]}
+        done |= found(project, reel)
+    else:
+        done = _draw(project, reel, state["kind"], say)
+        file = Path(done["file"])
+    if state["options"].get("telegram") and _too_large(file) and not light(file).exists():
+        say(percent=98, step="making a copy for Telegram")
+        done["copied"] = render.lighten(file, light(file), TELEGRAM, project.folder / "work", say)
+    return done
+
+
+def _draw(project: Project, reel: Reel, kind: str, say: _Reporter) -> dict:
+    from . import checks, render
+
     _find_faces(project, reel, say)
     look = Look(project, reel.data.get("brand"))  # one for all: it may be changed meanwhile
-    out = result_path(project, state["kind"], reel, look)
+    out = result_path(project, kind, reel, look)
     out.parent.mkdir(exist_ok=True)
     folder = project.folder / "work"
     folder.mkdir(exist_ok=True)
     job = render.job_of(project, reel, look)
     base = result_path(project, "base", reel, look)
     cover = result_path(project, "cover", reel, look)
-    made = render.render(job, folder, out, state["kind"], base, say, cover=cover)
+    made = render.render(job, folder, out, kind, base, say, cover=cover)
     render.tidy(folder, made.pop("used"))
     texts, title = made.pop("texts"), made.pop("title")
     drawn = checks.drawn(project, reel, texts, title, look, job.get("silent", ()))

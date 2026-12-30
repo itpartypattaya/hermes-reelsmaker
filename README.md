@@ -13,7 +13,7 @@ It is made for people who film themselves on a phone and do not want to open a v
 - **At your desk or from your phone.** The same conversation works in Hermes Desktop and in Telegram.
 - **You can see the edit and move it by hand.** A Studio panel next to the chat shows the work as it goes, the frames and the tracks, and plays most changes without a new render.
 - **Your brand is remembered.** Colours, fonts, logo and rules are set once.
-- **Rendering happens on the machine Hermes runs on**, with the Chromium and ffmpeg that Hermes uses. The plugin itself uploads nothing. The transcript and the frames the agent looks at do go to whichever model you use.
+- **Rendering happens on the machine Hermes runs on**, with the Chromium and ffmpeg that Hermes uses. The plugin itself uploads nothing. It downloads its libraries and models once, after your yes, and files by the links you send. The transcript and the frames the agent looks at do go to whichever model you use.
 
 Not planned: publishing to social networks, stock footage, generated video.
 
@@ -22,6 +22,8 @@ Not planned: publishing to social networks, stock footage, generated video.
 | Project file, edits, undo, the instruction and its tasks | done |
 | Taking in videos and photos, transcription, the offered cut, edges by sound | works, tested on generated films and one real voice |
 | Rendering: captions, photos and video over speech, even loudness, draft and final | works on Windows and Linux; on macOS not tried yet |
+| Large files from a phone: a link to Yandex Disk, Dropbox or Google Drive, or a folder on the machine | written and tested on a stand-in and on small pieces of real files; a whole file from a real phone not tried yet |
+| A lighter copy of a finished video for Telegram, when it is over 48 MB | works on generated films; not sent to Telegram yet |
 | Chat tools and the skill for Hermes | a live agent has made a draft, three corrections and a final; Hermes Desktop not tried yet |
 | Hook, titles, final card, cover, a frame around the video | works on Windows on two real recordings |
 | The crop and the camera follow the face, two people included | works; the agent or the person says who speaks when only one fits |
@@ -45,6 +47,26 @@ Not planned: publishing to social networks, stock footage, generated video.
 - **The brand is given once**, for everybody who uses this Hermes. `brand.json`, copies of the fonts and the logo, and rules in the person's own words. Rules that come with an imported folder wait until the person has read them.
 - **It looks before you do.** What it finds is told to the agent and shown in the Studio. It stops nothing: maybe you want exactly that.
 - **Little memory is a question.** On a machine with 8 GB the larger speech model may not fit beside a browser. The plugin says so and lets the person choose.
+
+## What works today: large files
+
+A Telegram bot is given files up to 20 MB, and a minute from a phone is usually larger. The original
+gets to the machine of the agent another way, without compression:
+
+- **A link.** Upload the video to a cloud disk, open the access by link, send the link. Yandex Disk,
+  Dropbox and Google Drive; links of iCloud and Mail.ru go through addresses their owners have not
+  described and may stop working any day. No keys and no sign-in. The download is a work of its own:
+  it shows its progress, can be stopped, and goes on after a break from the same byte.
+- **A folder.** Every reel has an `inbox`: copy files there by SFTP, `scp` or the panel of your
+  hosting and write "done". They are copied, not moved, and stay when the reel is removed.
+- **The Studio.** Drop the files into the panel.
+
+The plugin goes only to links you give it, only by https and only to public addresses. The link and
+every redirect are first shown to the rules of Hermes. A file on its way takes twice its size on the
+disk, and 1 GB has to stay free.
+
+A finished video over 48 MB does not fit through the bot either. Asked for in Telegram, it gets a
+lighter copy with a bitrate worked out from its length; the full file stays in the project.
 
 Not there yet: other kinds of scenes, highlighted words in captions, colour correction, a faster voice.
 
@@ -86,6 +108,7 @@ All edits and their fields are listed in `OPS` at the end of [`reelsmaker/ops.py
 | `reelsmaker/project.py` | the project folder, revisions, the lock, recovery, addresses to frames |
 | `reelsmaker/ops.py` | the edits, undo and the messages for the person |
 | `reelsmaker/media.py` | files of the person coming into a project |
+| `reelsmaker/fetch.py`, `inbox.py` | large files: by a link of a cloud disk, from the folder of a reel |
 | `reelsmaker/speech.py` | words by Whisper, edges of words by the sound |
 | `reelsmaker/repeats.py`, `cutting.py` | repeated takes, phrases, the offered cut |
 | `reelsmaker/faces.py`, `framing.py` | where the faces are, what part of the film is shown and how the camera moves |
