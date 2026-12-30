@@ -11,7 +11,6 @@ Pinterest		social	pinterest
 Snapchat		social	snapchat,snap chat	
 CapCut		service	capcut,cap cut	
 App Store		service	app store,appstore	
-Google		it	google	
 Google Docs		service	google docs	
 Google Drive		service	google drive	
 Google Play		service	google play	
@@ -20,8 +19,8 @@ WordPress		service	wordpress	word press
 GitHub		service	github,git hub	
 Canva		service	canva	canvas
 Figma		service	figma	
-Photoshop		service	photoshop,photo shop	
-PowerPoint		service	powerpoint,power point	
+Photoshop		service	photoshop	photo shop
+PowerPoint		service	powerpoint	power point
 DaVinci Resolve		service	davinci resolve,da vinci resolve	
 Netflix		brand	netflix	
 Spotify		brand	spotify	
@@ -51,7 +50,7 @@ DeepSeek		ai	deepseek,deep seek	deep seat
 Perplexity		ai		perplexity
 Copilot		ai		copilot
 Hugging Face		ai	hugging face,huggingface	
-ElevenLabs		ai	elevenlabs,eleven labs	
+ElevenLabs		ai	elevenlabs	eleven labs
 HeyGen		ai	heygen,hey gen	
 NotebookLM		ai	notebooklm,notebook lm,notebook l m	
 Nano Banana		ai	nano banana	
@@ -65,7 +64,7 @@ API		term	api,a p i
 A/B test		term	a b test,ab test	
 JavaScript		term	javascript,java script	
 Wi-Fi		term	wi fi,wifi	
-Bluetooth		term	bluetooth,blue tooth	
+Bluetooth		term	bluetooth	blue tooth
 Elon Musk		person	elon musk,elan musk,elon mask	
 Steve Jobs		person	steve jobs	
 Bill Gates		person	bill gates	

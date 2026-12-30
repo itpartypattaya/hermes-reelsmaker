@@ -9,7 +9,7 @@ YouTube Shorts	Ютуб Шортс	social	ютуб шортс,ютюб шорт�
 Shorts	Шортс	social	шортс	
 Reels	Рилс	social	рилс,рилз	
 TikTok	Тикток	social	тикток,тик ток	
-ВКонтакте		social	вконтакте,в контакте	
+ВКонтакте		social	вконтакте	в контакте
 VK	ВК	social	=вк	
 Threads	Тредс	social	тредс,трэдс	
 LinkedIn	Линкедин	social	линкедин,линкдин	
@@ -33,18 +33,18 @@ Trello	Трелло	service	трелло
 Slack	Слак	service	слак,слэк	
 Tilda	Тильда	service		тильда
 Canva	Канва	service		канва
-Canva Pro	Канва Про	service	канва про	
+Canva Pro	Канва Про	service		канва про
 Figma	Фигма	service	фигма	
 Photoshop	Фотошоп	service	фотошоп	
 Blender	Блендер	service		блендер
 CapCut	Капкат	service	капкат,кэпкат,кап кат,кэп кат	
-Premiere Pro	Премьер Про	service	премьер про	
+Premiere Pro	Премьер Про	service		премьер про
 DaVinci Resolve	Давинчи Резолв	service	давинчи резолв,да винчи резолв	
 WordPress	Вордпресс	service	вордпресс,вордпрес	
 Битрикс24		service	битрикс двадцать четыре,битрикс 24	
 amoCRM	амоСРМ	service	амо срм,амо си эр эм,амоцрм,амосрм	
 GitHub	Гитхаб	service	гитхаб,гит хаб	
-Docker	Докер	service	докер	
+Docker	Докер	service		докер
 Word	Ворд	service	ворд	
 Excel	Эксель	service	эксель	
 PowerPoint	Пауэрпоинт	service	пауэрпоинт,павер поинт,пауэр поинт,паверпоинт	
@@ -54,7 +54,7 @@ Netflix	Нетфликс	brand	нетфликс
 Spotify	Спотифай	brand	спотифай	
 Uber	Убер	brand	=убер,=убера,=убером,=убере	
 Airbnb	Эйрбиэнби	brand	эйрбиэнби,эйр би эн би	
-Booking.com	Букинг	brand	букинг ком,букинг точка ком,букинг	
+Booking.com	Букинг	brand	букинг ком,букинг точка ком	букинг
 AliExpress	Алиэкспресс	brand	алиэкспресс,али экспресс	
 Amazon	Амазон	brand		амазон
 Wildberries	Вайлдберриз	brand	вайлдберриз,вайлдберрис,валдберис,вайлдберис,валдберриз	=вб

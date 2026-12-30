@@ -19,7 +19,7 @@ from __future__ import annotations
 import copy
 import json
 import math
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from typing import Any
 
 from . import brand, schema, spelling
@@ -744,8 +744,9 @@ def names_in(project: Project, data: dict, words: list[Word]) -> list[tuple[Foun
     return [(name, words[name.lo : name.hi]) for name in found]
 
 
-def _write_names(draft: _Draft, clips: list[dict]) -> None:
-    """Caption fixes for the names that mean nothing else. What a hand has fixed stays."""
+def _write_names(draft: _Draft, clips: list[dict], before: Iterable[dict] = ()) -> None:
+    """Caption fixes for the names that mean nothing else. What a hand has fixed stays, and what
+    was so `before` is not told again."""
     fixes = draft.data["captions"]["edits"]
     taken = {(fix["clip"], word) for fix in fixes for word in fix["words"]}
     told: dict[str, list[str]] = {}
@@ -759,6 +760,8 @@ def _write_names(draft: _Draft, clips: list[dict]) -> None:
             if not name.sure or taken & {(clip["id"], word) for word in words}:
                 continue
             fixes.append({"clip": clip["id"], "words": words, "text": name.text, "auto": True})
+            if fixes[-1] in before:
+                continue
             said = " ".join(word.text for word in run)
             told.setdefault(f"“{said}” → “{name.text}”", []).append(f"{clip['id']} {words[0]}")
     if told:
@@ -881,15 +884,11 @@ def _set(draft: _Draft, args: dict) -> dict:
     fields = _without(args, "op")
     if not fields:
         raise Invalid("name at least one field to set")
+    fields.pop("names", None)
     if "style" in fields:
         draft.data["captions"] = _merged(draft.data["captions"], {"style": fields.pop("style")})
     if "highlight" in fields:  # null is the ordinary, and that is on
         draft.data["captions"]["highlight"] = fields.pop("highlight") is not False
-    if "names" in fields:
-        captions = draft.data["captions"]
-        captions["names"] = fields.pop("names") or "official"
-        captions["edits"] = [fix for fix in captions["edits"] if not fix.get("auto")]
-        _write_names(draft, draft.order)
     for name in ("cover", "music"):
         if isinstance(fields.get(name), dict):
             if name == "music" and "src" in fields[name]:
@@ -904,6 +903,13 @@ def _set(draft: _Draft, args: dict) -> dict:
     for name, value in fields.items():
         if value is None:
             draft.data.pop(name, None)
+    captions = draft.data["captions"]
+    if "names" in args:
+        captions["names"] = args["names"] or "official"
+    if {"names", "brand", "lang"} & set(args):  # all three have a say
+        before = [fix for fix in captions["edits"] if fix.get("auto")]
+        captions["edits"] = [fix for fix in captions["edits"] if not fix.get("auto")]
+        _write_names(draft, draft.order, before)
     if (args.get("cover") or {}).get("at"):
         at = args["cover"]["at"]
         clip = draft.playing(at["clip"])

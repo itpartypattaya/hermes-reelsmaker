@@ -42,7 +42,6 @@ def asked(text: str, lang: str = "ru", **more) -> list[str]:
         ("битрикс двадцать четыре", "Битрикс24"),
         ("эй би тест", "A/B-тест"),
         ("пишу в клод коде и в Claude Code", "пишу в Claude Code и в Claude Code"),
-        ("купил канву про", "купил Canva Pro"),
         ("You tube уже открыт", "YouTube уже открыт"),
     ],
 )
@@ -68,6 +67,9 @@ def test_a_name_is_written_as_its_owner_writes_it(said, shown):
         "Вишу на телефоне, слаще мёда, вордовский файл",
         "Мета-анализ и метафора",
         "В контактах телефона",
+        "Остаёмся в контакте с клиентами",
+        "Премьер про реформы, а канва про любовь",
+        "Докер в порту и букинг артистов",
     ],
 )
 def test_ordinary_words_are_left_alone(said):
@@ -76,6 +78,7 @@ def test_ordinary_words_are_left_alone(said):
 
 def test_a_word_with_two_meanings_is_a_question():
     assert asked("Созвон в зуме, сайт на тильде.") == ["Zoom,", "Tilda."]
+    assert asked("Пишите нам в контакте") == ["ВКонтакте"]
     assert asked("The clouds are linked in a chain", "en") == ["LinkedIn"]
 
 
@@ -124,6 +127,8 @@ def test_all_names_in_russian_or_as_they_are_heard():
         ("I phone my mother every day", "I phone my mother every day"),
         ("The link is linked in the description", "The link is linked in the description"),
         ("A cloud over the canvas", "A cloud over the canvas"),
+        ("Get to the power point in the photo shop", "Get to the power point in the photo shop"),
+        ("I google the eleven labs", "I google the eleven labs"),
     ],
 )
 def test_english(said, shown):

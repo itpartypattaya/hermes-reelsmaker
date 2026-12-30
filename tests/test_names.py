@@ -139,6 +139,13 @@ def test_the_words_of_the_person_are_kept_with_the_brand(named):
     assert brand.load(home, "kettle")["words"] == {"Стор": ["эпстор"]}
     named.edit({"op": "set", "names": None})
     assert "нас в Telegram, скачай из Стора и" in shown(named)
+    brand.save(home, "tea", {"words": {"Телеграф": ["телеграм"]}})
+    answer = named.edit({"op": "set", "brand": "tea"})
+    assert "нас в Телеграфе, скачай из App Store и" in shown(named), "a brand brings its words"
+    (note,) = [note for note in answer["notes"] if note["code"] == "names"]
+    assert "Телеграфе" in note["text"] and "ChatGPT" not in note["text"], "only what has changed"
+    named.edit({"op": "set", "names": None, "lang": "de"})
+    assert "нас в Телеграфе, скачай из эпстора и" in shown(named), "and its language"
     for wrong in ({"Стор": "эпстор"}, {"  ": []}, ["эпстор"]):
         with pytest.raises(brand.BadBrand):
             brand.save(home, "kettle", {"words": wrong})
