@@ -53,8 +53,12 @@ class Subject(NamedTuple):
 
 def model_path(project: Project) -> Path:
     """`projects` stands in the data folder of the plugin, and the model beside it."""
+    return model_in(project.folder.parent.parent)
+
+
+def model_in(home: Path) -> Path:
     named = os.environ.get("REELSMAKER_FACE_MODEL")
-    return Path(named) if named else project.folder.parent.parent / "models" / MODEL
+    return Path(named) if named else home / "models" / MODEL
 
 
 def download(path: Path) -> None:

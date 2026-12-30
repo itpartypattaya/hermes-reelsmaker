@@ -41,7 +41,7 @@ export const STRINGS = {
     stop: 'Stop', cancel: 'Cancel', undo: 'Undo', undoEdit: 'Undo the edit', makeFinal: 'Make the final', download: 'Download the reel', downloading: n => `Downloading ${n} %`,
     // manual
     tracks: { clips: 'Clips', scenes: 'Titles', inserts: 'Inserts', text: 'Captions', voice: 'Sound', music: 'Music' }, clip: n => `Clip ${n}`, insert: n => `Insert ${n}`, card: 'Final card',
-    scenes: { hook: 'Hook', cta: 'Final card', title: 'Title' }, scene: 'Title', music: 'Music', cutPiece: n => `Cut out ${n} s`, pausePiece: n => `Pause ${n} s`,
+    scenes: { hook: 'Hook', cta: 'Card', title: 'Title' }, scene: 'Title', music: 'Music', cutPiece: n => `Cut out ${n} s`, pausePiece: n => `Pause ${n} s`,
     move: 'Edit it yourself', moveText: 'Drag clips and inserts along the tracks. Press one to trim or cut it. A dotted line with a point: something was cut here and can be returned.',
     lookOnly: 'View only', lockedWork: 'While work goes on, the tracks only show the reel.', lockedOffline: 'Without the agent you can look, but not edit.', lockedEmpty: 'The tracks fill when the agent has chosen the clips.',
     begin: 'Beginning', end: 'End', startLater: 'Start later', startEarlier: 'Start earlier', endEarlier: 'End earlier', endLater: 'End later', earlier: 'Move earlier', later: 'Move later',
@@ -114,7 +114,7 @@ export const STRINGS = {
     noChanges: 'Первая версия',
     stop: 'Остановить', cancel: 'Отменить сборку', undo: 'Отменить', undoEdit: 'Отменить правку', makeFinal: 'Сделать финал', download: 'Скачать ролик', downloading: n => `Скачиваю ${n} %`,
     tracks: { clips: 'Куски', scenes: 'Сцены', inserts: 'Вставки', text: 'Субтитры', voice: 'Звук', music: 'Музыка' }, clip: n => `Кусок ${n}`, insert: n => `Вставка ${n}`, card: 'Финальная карточка',
-    scenes: { hook: 'Хук', cta: 'Финальная карточка', title: 'Подпись' }, scene: 'Сцена', music: 'Музыка', cutPiece: n => `Вырезано ${n} с`, pausePiece: n => `Пауза ${n} с`,
+    scenes: { hook: 'Хук', cta: 'Карточка', title: 'Подпись' }, scene: 'Сцена', music: 'Музыка', cutPiece: n => `Вырезано ${n} с`, pausePiece: n => `Пауза ${n} с`,
     move: 'Двигай сам', moveText: 'Тяни куски и вставки по дорожкам. Нажми на любой, чтобы подрезать или вырезать. Точка с пунктиром: здесь вырезано, можно вернуть.',
     lookOnly: 'Только просмотр', lockedWork: 'Пока идёт работа, дорожки только показывают монтаж.', lockedOffline: 'Без связи с агентом править нельзя, но посмотреть можно.', lockedEmpty: 'Дорожки заполнятся, когда агент выберет куски.',
     begin: 'Начало', end: 'Конец', startLater: 'Начать позже', startEarlier: 'Начать раньше', endEarlier: 'Закончить раньше', endLater: 'Закончить позже', earlier: 'Переставить раньше', later: 'Переставить позже',

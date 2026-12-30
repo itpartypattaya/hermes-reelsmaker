@@ -206,8 +206,15 @@ def test_a_reel_is_removed_while_its_watcher_still_looks(host, photo):
 
 def test_doctor_names_everything_a_reel_needs(host):
     said = str(host.run_command("reelsmaker"))
-    for need in ("System", "ffmpeg", "Chromium", "peech", "Free disk"):
+    for need in ("System", "ffmpeg", "Chromium", "peech", "ace model", "Free disk"):
         assert need in said
+
+
+def test_hermes_finds_the_tools_by_what_a_person_asks_for(plugin):
+    """Hermes shows tools of plugins to the model only when a search by words finds them."""
+    for tool in ("open", "edit", "make"):
+        said = getattr(plugin, f"reelsmaker_{tool}").__doc__
+        assert "vertical video" in said, tool
 
 
 def test_a_decoder_that_crashes_does_not_take_hermes_with_it(host, photo, monkeypatch, plugin):

@@ -101,7 +101,8 @@ def reelsmaker_open(
         bool, Field(description="Delete the project with its copies. Only after a yes.")
     ] = False,
 ) -> dict | ToolError:
-    """Open a reel or start a new one, take in files and the instruction, see what to do next.
+    """Open a reel, a vertical video, or start a new one: take in files and the instruction, see
+    what to do next.
 
     Call it first, call it when a notice about a reel arrives and when the person asks whether it
     is ready. `next` in the answer says what to do."""
@@ -456,8 +457,8 @@ def reelsmaker_edit(
     ],
     project: PROJECT = "",
 ) -> dict | ToolError:
-    """Change the reel: cut, restore, move, tighten pauses, fix captions, add clips and inserts,
-    titles and the final card, the camera, the frame, music, the cover, tasks of the instruction,
+    """Edit the vertical video: cut, restore, move, tighten pauses, fix captions, add clips,
+    inserts, titles and the final card, the camera, the frame, music, the cover, tasks of the instruction,
     undo. Tell the person what `notes` say."""
     try:
         opened = _project(ctx, project)
@@ -554,7 +555,8 @@ def reelsmaker_make(
         bool, Field(description="The person agreed to listen although memory is short.")
     ] = False,
 ) -> dict | ToolError:
-    """Do the long work in its own process: listen to the speech, make a draft or the final video.
+    """Do the long work in its own process: listen to the speech, render a draft or the final
+    vertical video (Reels, Shorts, TikTok).
 
     Returns within seconds. A notice starts a new turn at the end; then call reelsmaker_open."""
     try:
