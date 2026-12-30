@@ -215,6 +215,15 @@ def complete(given: dict) -> dict:
     return out
 
 
+def mark_of(colors: dict) -> tuple[str, str]:
+    """What the word that is said now and the accent of a hook stand on, and their letters: the
+    other pair of the brand. When it is hardly seen on the plate or hard to read, dark or light."""
+    field, ink = colors["primary"], colors["text_on_primary"]
+    if contrast(field, ink) >= 4.5 and contrast(field, colors["accent"]) >= 2:
+        return field, ink
+    return max((INK, PAPER), (PAPER, INK), key=lambda pair: contrast(pair[0], colors["accent"]))
+
+
 def pale(colors: dict) -> list[str]:
     """Pairs of colours that are hard to read."""
     return [

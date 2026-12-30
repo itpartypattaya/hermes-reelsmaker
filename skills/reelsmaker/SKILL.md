@@ -54,9 +54,9 @@ its `next` says. The instruction is kept in the project: never ask the person to
 - `little_memory`: the machine is short of memory for the speech model. Pass on the choice: close
   other programs, a browser first; the smaller model; or go on all the same (`anyway=true`), slower.
   The person chooses, not you.
-- What this version cannot do: other scenes than the three below, highlighted words in captions,
-  colour correction, another speed, pictures and music from the internet, publishing. Say it when
-  it is asked for, never leave it out silently.
+- What this version cannot do: other scenes than the three below, colour correction, another speed,
+  pictures and music from the internet, publishing. Say it when it is asked for, never leave it out
+  silently.
 
 ## Large files
 
@@ -95,7 +95,7 @@ Words are named by their ids, both ends included. Frames are 30 a second.
 | Correct a caption | `{"op":"caption","clip":"c1","words":["w7"],"text":"Bangkok"}` |
 | Photo or video over the speech | `{"op":"add_insert","src":"s3","in":0,"out":90,"at":{"clip":"c1","from":"w5","to":"w9"}}` |
 | Change or remove it | `{"op":"change_insert","insert":"i1","sound":"on"}`, `{"op":"remove_insert","insert":"i1"}` |
-| Hook, title, final card | `{"op":"add_scene","type":"hook","at":"start","props":{"text":"Three mistakes\nin one offer"}}` |
+| Hook, title, final card | `{"op":"add_scene","type":"hook","at":"start","props":{"text":"Three mistakes\nin one offer","accent":"mistakes"}}` |
 | Change or remove it | `{"op":"change_scene","scene":"g1","props":{"text":"Three mistakes"}}`, `{"op":"remove_scene","scene":"g1"}` |
 | Camera of a clip | `{"op":"look","clip":"c1","camera":{"zoom":[1,1.08],"focus":"face"}}` |
 | Music | `{"op":"set","music":{"src":"s2"}}` |
@@ -103,6 +103,8 @@ Words are named by their ids, both ends included. Frames are 30 a second.
 | Frame around the video | `{"op":"set","layout":"framed"}`, or `full` |
 | Brand of this reel | `{"op":"set","brand":"tea-house"}` |
 | No captions | `{"op":"set","style":"none"}` |
+| No mark on the spoken word | `{"op":"set","highlight":false}`, or `true` |
+| No accent in the hook and cover | `{"op":"set","accent":false}`, or `true` |
 | Point of the instruction | `{"op":"add_task","quote":"photo of the sign first","check":"look"}` |
 | Its result | `{"op":"change_task","task":"b1","state":"done","by":["c2"]}`, or `failed` with `why` |
 | Undo | `{"op":"undo"}`, alone in its batch |
@@ -125,7 +127,9 @@ shows what you have not turned into a task.
 person's own meaning. At `start` it stays as long as it takes to read; on a phrase
 (`"at":{"clip":"c1","from":"w5","to":"w9"}`) as long as the phrase. Captions are hidden meanwhile.
 `small` is a short line above, `place` is `top` or `bottom`,
-only when the person asks: without it the title finds room beside the face.
+only when the person asks: without it the title finds room beside the face. `accent` is one word of
+the text that stands out: the one the promise hangs on, or the one the person names. `accent_lost`:
+its word is gone, choose another. The cover marks the same word, or an `accent` of its own.
 **Title** (`title`): a note over a phrase, up to 2 lines; captions go on. For a name, a price, a
 list point the person really says. One or two in a reel, not one in every phrase.
 **Final card** (`cta`, always `"at":"end"`): one action, up to 4 lines, with `small` for a contact

@@ -6,6 +6,7 @@ checks, so a test never leaves the machine and never skips a protection.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
 import random
@@ -69,6 +70,23 @@ def spawner(port: int, started: list):
             )
 
     return spawn
+
+
+def close(started: list) -> None:
+    """End the workers and wait until they are really gone. A Python of uv or of a venv on Windows
+    is a small program that has started the real one: waiting for the first is not enough, the
+    second still holds the files of the test for a moment."""
+    import psutil
+
+    for process in started:
+        with contextlib.suppress(psutil.NoSuchProcess):
+            whole = psutil.Process(process.pid)
+            family = [*whole.children(recursive=True), whole]
+            for each in family:
+                with contextlib.suppress(psutil.NoSuchProcess):
+                    each.kill()
+            psutil.wait_procs(family, timeout=10)
+        process.wait()
 
 
 def etag(data: bytes) -> tuple[str, str]:
