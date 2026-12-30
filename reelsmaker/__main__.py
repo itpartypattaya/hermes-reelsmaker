@@ -7,6 +7,7 @@
     python -m reelsmaker model <project folder>              download the speech and face models
     python -m reelsmaker brand <data folder> import <folder>           take a brand in
     python -m reelsmaker brand <data folder> save <slug> <json>        make or change a brand
+    python -m reelsmaker entrance <project folder> <minutes> [local]   the page, see `entrance`
     python -m reelsmaker doctor <folder of projects>
 
 Files from outside are opened by native decoders. A damaged file may bring such a decoder down,
@@ -79,6 +80,11 @@ def main() -> None:
         from .jobs import work
 
         work(place, *rest)
+        return
+    if command == "entrance":
+        from .entrance import serve
+
+        serve(Project.open(place.parent, place.name), float(rest[0]), "local" in rest)
         return
     try:
         said = {"answer": answer(command, place, rest)}

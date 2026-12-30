@@ -13,7 +13,18 @@ from typing import Annotated, Literal
 from hermes_sdk import CliContext, Plugin, ToolCall, ToolError
 from pydantic import Field
 
-from .reelsmaker import brand, checks, cutting, environment, faces, fetch, framing, inbox, jobs
+from .reelsmaker import (
+    brand,
+    checks,
+    cutting,
+    entrance,
+    environment,
+    faces,
+    fetch,
+    framing,
+    inbox,
+    jobs,
+)
 from .reelsmaker.ops import edit, edit_now
 from .reelsmaker.project import FPS, NotFound, Project, ProjectError, Reel, _write
 
@@ -192,6 +203,7 @@ def _remove(ctx: ToolCall, project: str) -> dict:
     if not project:
         raise NotFound("Name the project to remove.")
     gone = _project(ctx, project)
+    entrance.close(gone)
     jobs.stop(gone)
     if jobs.held(gone.folder / "jobs" / "worker.lock"):
         raise ProjectError("The reel is still being made and has not stopped yet, try again.")
@@ -242,6 +254,8 @@ def _overview(ctx: ToolCall, project: Project) -> dict:
         "other_projects": others,
         "inbox": str(inbox.folder(project)),
     }
+    if page := _page(project):
+        out["page"] = page
     out["next"] = _next(project, reel, state, _in_telegram(ctx))
     if state and state.get("refused"):
         first = "First tell the person which files did not come and why (`work.refused`). "
@@ -252,6 +266,16 @@ def _overview(ctx: ToolCall, project: Project) -> dict:
             take = "Call reelsmaker_open with files=files_waiting."
             out["next"] = _lacks(ctx) or take
     return out
+
+
+def _page(project: Project) -> dict | None:
+    """The page for uploads from a phone while it is open, and what has come through it."""
+    state = entrance.status(project)
+    if state is None or state["state"] != "open":
+        return None
+    left = max(0, round((state["ends"] - time.time()) / 60))
+    files = [{name: note[name] for name in ("name", "state")} for note in entrance.coming(project)]
+    return {"address": state["url"], "minutes_left": left, "files": files}
 
 
 def _faces(project: Project, source: dict) -> str:
@@ -597,11 +621,12 @@ def reelsmaker_look(
 def reelsmaker_make(
     ctx: ToolCall,
     what: Annotated[
-        Literal["setup", "prepare", "draft", "final", "stop"],
+        Literal["setup", "prepare", "draft", "final", "stop", "page", "close_page"],
         Field(
             description="setup: install the media libraries and the models of speech and faces, "
             "once, only after the person's yes. "
-            "prepare: speech to words. draft: quick video. final: full quality."
+            "prepare: speech to words. draft: quick video. final: full quality. "
+            "page: a page where the person puts large files from a phone. close_page: shut it."
         ),
     ],
     project: PROJECT = "",
@@ -613,6 +638,9 @@ def reelsmaker_make(
     anyway: Annotated[
         bool, Field(description="The person agreed to listen although memory is short.")
     ] = False,
+    open_to_internet: Annotated[
+        bool, Field(description="For page: the person has said yes to the question it gives.")
+    ] = False,
 ) -> dict | ToolError:
     """Do the long work in its own process: listen to the speech, render a draft or the final
     vertical video (Reels, Shorts, TikTok).
@@ -622,6 +650,11 @@ def reelsmaker_make(
         opened = _project(ctx, project)
         if what == "stop":
             return {"project": opened.id, "work": _state(ctx, opened, jobs.stop(opened))}
+        if what == "page":
+            return _open_page(ctx, opened, open_to_internet)
+        if what == "close_page":
+            entrance.close(opened)
+            return {"project": opened.id, "page": "closed"}
         options: dict = {}
         python = sys.executable
         if what == "setup":
@@ -641,6 +674,28 @@ def reelsmaker_make(
         return out
     except ProjectError as error:
         return _refused(error)
+
+
+def _open_page(ctx: ToolCall, project: Project, agreed: bool) -> dict:
+    python = _python(ctx)
+    entrance.tunnel_program()
+    if not agreed and entrance.status(project) is None:
+        return {
+            "project": project.id,
+            "ask": f"For {entrance.MINUTES} minutes, longer while files are coming, this computer "
+            "opens a page to the internet through a temporary tunnel of Cloudflare. The files pass "
+            "through Cloudflare. Whoever has the address can send files into this reel and see the "
+            "names of those that have come. Open it?",
+            "next": "Put this question to the person. Only after a yes to it call again with "
+            "open_to_internet=true.",
+        }
+    entrance.start(project, python)
+    return {
+        "project": project.id,
+        "page": _page(project),
+        "next": "Send the address to this person only. When they write that the files are there, "
+        "call reelsmaker_open, then reelsmaker_make what=close_page.",
+    }
 
 
 # --- brand ------------------------------------------------------------------------------------

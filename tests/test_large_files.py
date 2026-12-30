@@ -330,3 +330,37 @@ def test_a_large_final_asked_for_in_telegram_gets_a_lighter_copy(host, finished,
     assert "Send `work.file_for_telegram`" in answer["next"]
     assert "the full file lies at `work.file`" in answer["next"]
     assert file.stat().st_size == 3 << 20
+
+
+# --- the page ---------------------------------------------------------------------------------
+
+
+def test_the_page_is_opened_only_after_a_yes_to_its_own_question(host, monkeypatch):
+    entrance = sys.modules["reel_plugin.reelsmaker.entrance"]
+    begun = []
+    monkeypatch.setattr(entrance, "tunnel_program", lambda: "cloudflared")
+    monkeypatch.setattr(entrance, "start", lambda project, python: begun.append(project.id))
+    project = ask(host, new=True)["project"]
+    said = host.call_tool("reelsmaker_make", {"what": "page"})
+    assert begun == []
+    assert "to the internet" in said["ask"]
+    host.call_tool("reelsmaker_make", {"what": "page", "open_to_internet": True})
+    assert begun == [project]
+
+
+def test_an_open_page_is_seen_with_its_files_and_goes_with_the_reel(host, ours):
+    from test_entrance import opened
+
+    jobs, _ = ours
+    answer = ask(host, new=True)
+    assert "page" not in answer
+    process, phone = opened(jobs.Project(folder_of(host, answer)))
+    phone.send(b"x" * 100, "a.mov", upto=100)
+    end = time.monotonic() + 10  # five minutes, and longer since a file is coming
+    while (page := ask(host)["page"])["minutes_left"] not in (14, 15):
+        assert time.monotonic() < end, page
+        time.sleep(0.05)
+    assert page["files"] == [{"name": "a.mov", "state": "coming"}]
+    assert page["address"] == phone.at.geturl()
+    ask(host, project=answer["project"], remove=True)
+    process.wait(20)

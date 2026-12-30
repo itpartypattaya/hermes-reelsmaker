@@ -1,0 +1,125 @@
+<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Files for the reel</title>
+<style>
+:root{color-scheme:light dark;--paper:#fff;--ink:#16181d;--box:#f1f2f5;--dim:#4b505c;--bad:#a3190d;--good:#0b6b33}
+@media (prefers-color-scheme:dark){:root{--paper:#16181d;--ink:#f1f2f5;--box:#262a32;--dim:#b3b8c4;--bad:#ff9d92;--good:#7ddba3}}
+body{font:17px/1.45 system-ui;margin:0 auto;padding:24px 20px 60px;max-width:520px;background:var(--paper);color:var(--ink)}
+h1{font-size:24px;margin:0 0 8px}p{margin:8px 0}
+label{display:block;margin:20px 0;padding:18px;border-radius:14px;background:var(--ink);color:var(--paper);text-align:center;font-weight:600}
+input{position:absolute;opacity:0;width:1px;height:1px}label:focus-within{outline:3px solid #6aa0ff;outline-offset:3px}
+.f{margin:14px 0;padding:14px;border-radius:14px;background:var(--box);overflow-wrap:anywhere}
+.s{color:var(--dim)}.bad .s{color:var(--bad);font-weight:600}.ok .s{color:var(--good);font-weight:600}
+progress{width:100%;height:10px}#total{font-weight:600}
+</style>
+<h1></h1><p id="about"></p>
+<label><input id="files" type="file" multiple accept="video/*,image/*,audio/*"><span id="choose"></span></label>
+<p id="total" role="status"></p><div id="list"></div>
+<script>
+const WORDS = {
+  en: {
+    title: 'Files for the reel', choose: 'Choose videos and photos',
+    about: 'The files go straight to the computer where your agent works, without compression. Keep this page open and the screen on until they are there.',
+    queued: mb => `Waiting, ${mb} MB`, start: 'Beginning…', going: (a, b) => `${a} of ${b} MB`, left: n => `, about ${n} min left`,
+    broken: mb => `The connection is lost at ${mb} MB, I will go on by myself…`, taking: 'It is there, checking…', done: mb => `Ready, ${mb} MB`,
+    paused: (a, b) => `Stopped at ${a} of ${b} MB. Choose this file again and it goes on from there`,
+    file: (n, of) => `File ${n} of ${of}`, all: n => `Everything is there, files: ${n}. Go back to the chat and write “done”.`,
+    some: (n, of, names) => `${n} of ${of} are there. Did not come: ${names}`,
+    closed: 'This page is closed or its time is over. Ask for a new link.', locked: 'The phone does not give this file. Open it in the gallery, wait until it has come from the cloud, and choose it again',
+    not_media: 'this is no video, photo or music', empty: 'the file is empty', too_big: 'the file is larger than 4 GB', no_space: 'there is not enough room on the computer of the agent', damaged: 'It came, but it cannot be opened: the file is damaged or of an unknown kind', other: 'it did not work, try again'
+  },
+  ru: {
+    title: 'Файлы для ролика', choose: 'Выбрать видео и фото',
+    about: 'Файлы уйдут прямо на компьютер, где работает твой агент, без сжатия. Не закрывай страницу и не гаси экран, пока они не дойдут.',
+    queued: mb => `В очереди, ${mb} МБ`, start: 'Начинаю…', going: (a, b) => `${a} из ${b} МБ`, left: n => `, осталось около ${n} мин`,
+    broken: mb => `Связь пропала на ${mb} МБ, продолжу сам…`, taking: 'Дошёл, проверяю…', done: mb => `Готово, ${mb} МБ`,
+    paused: (a, b) => `Остановился на ${a} из ${b} МБ. Выбери этот файл ещё раз, продолжу с этого места`,
+    file: (n, of) => `Файл ${n} из ${of}`, all: n => `Всё на месте, файлов: ${n}. Вернись в чат и напиши «готово».`,
+    some: (n, of, names) => `Дошло ${n} из ${of}. Не получилось: ${names}`,
+    closed: 'Страница закрыта или её время вышло. Попроси новую ссылку.', locked: 'Телефон не отдаёт этот файл. Открой его в галерее, дождись загрузки из облака и выбери снова',
+    not_media: 'это не видео, не фото и не музыка', empty: 'файл пустой', too_big: 'файл больше 4 ГБ', no_space: 'на компьютере агента мало места', damaged: 'Дошёл, но не открывается: файл повреждён или такой вид не подходит', other: 'не получилось, попробуй ещё раз'
+  }
+}
+const lang = (navigator.language || '').startsWith('ru') ? 'ru' : 'en', t = WORDS[lang], PIECE = PIECE_SIZE
+const $ = id => document.getElementById(id), list = $('list'), total = $('total'), input = $('files')
+document.documentElement.lang = lang; document.title = t.title; document.querySelector('h1').textContent = t.title
+$('about').textContent = t.about; $('choose').textContent = t.choose
+const base = location.pathname.replace(/\/?$/, '/'), sleep = ms => new Promise(done => setTimeout(done, ms))
+const mb = bytes => (bytes / 1e6).toFixed(bytes < 1e7 ? 1 : 0), cards = new Map(), queue = []
+const hex = async bytes => [...new Uint8Array(await crypto.subtle.digest('SHA-256', bytes))].map(x => x.toString(16).padStart(2, '0')).join('')
+class Final extends Error {}
+async function ask(path, body, ms = 30000) {
+  const answer = await fetch(base + path, { method: body === undefined ? 'GET' : 'POST', body, signal: AbortSignal.timeout(ms) })
+  const said = await answer.json().catch(() => ({}))
+  if (answer.ok) return said
+  if (answer.status === 404) throw new Final(t.closed)
+  if ([413, 415, 507].includes(answer.status)) throw new Final(t[said.code] ?? t.other)
+  throw new Error(said.code ?? answer.status)
+}
+// A phone may lose access to a chosen file, still in the cloud or deleted: waiting will not help.
+const read = async part => { try { return await part.arrayBuffer() } catch { throw new Final(t.locked) } }
+function card(name) {
+  const el = document.createElement('div'), title = document.createElement('b'), bar = document.createElement('progress'), state = document.createElement('div')
+  el.className = 'f'; state.className = 's'; title.textContent = name; bar.value = 0; el.append(title, bar, state)
+  const own = {
+    el, say(text, look = '') { state.textContent = text; el.className = `f ${look}` },
+    bar(have, size) { bar.max = size || 1; bar.value = have },
+    fail(text) { own.failed = text; bar.remove(); own.say(text, 'bad') },
+    show(file) {
+      own.state = file.state; own.bar(file.have, file.size)
+      if (file.state === 'bad') return own.fail(t.damaged)
+      if (file.state === 'done') { bar.remove(); own.say(t.done(mb(file.size)), 'ok') } else own.say(file.state === 'taking' ? t.taking : t.paused(mb(file.have), mb(file.size)))
+    }
+  }
+  return own
+}
+async function send(file, own) {
+  try {
+    own.say(t.start)
+    // Known by its size and both ends: Safari gives another date each time a file is chosen.
+    const mark = await hex(await read(new Blob([file.slice(0, 65536), file.slice(-65536)])))
+    let fails = 0, have = 0, id = null, began = 0, from = 0
+    while (true) try {
+      if (!id) {
+        const said = await ask('begin', JSON.stringify({ name: file.name, size: file.size, mark })); id = said.upload; have = from = said.have; began = Date.now()
+        const old = cards.get(id); if (old && old !== own) old.el.remove()
+        cards.set(id, own)
+      }
+      if (have >= file.size) { await ask(`${id}/end`, ''); own.bar(1, 1); return own.say(t.taking) }
+      const piece = await read(file.slice(have, have + PIECE))
+      have = (await ask(`${id}?at=${have}&sha=${await hex(piece)}`, piece, 120000)).have; fails = 0
+      const speed = (have - from) / (Date.now() - began); own.bar(have, file.size)
+      own.say(t.going(mb(have), mb(file.size)) + (speed > 0 && have < file.size ? t.left(Math.ceil((file.size - have) / speed / 60000)) : ''))
+    } catch (error) {
+      if (error instanceof Final || ++fails > 60) throw error
+      id = null; own.say(t.broken(mb(have))); await sleep(Math.min(10000, 1000 * fails))
+    }
+  } catch (error) { own.fail(error instanceof Final ? error.message : t.other) }
+}
+async function results() { // each file is opened after it has come: wait for the answers
+  for (let k = 0; k < 600 && !queue.length; k++) {
+    let open = 0
+    try { for (const file of await ask('report')) { const own = cards.get(file.upload); if (own && !own.failed && file.state !== 'coming') { own.show(file); open += file.state === 'taking' } } } catch (error) { if (error instanceof Final) return; open = 1 }
+    if (!open) return
+    await sleep(1000)
+  }
+}
+let light = null, running = false
+const awake = async on => { try { if (on) light = await navigator.wakeLock?.request('screen'); else { await light?.release(); light = null } } catch {} }
+document.addEventListener('visibilitychange', () => { if (!document.hidden && running) awake(true) })
+input.onchange = async () => {
+  const chosen = [...input.files].map(file => { const own = card(file.name); own.say(t.queued(mb(file.size))); return [file, own] })
+  queue.push(...chosen); list.prepend(...chosen.map(([, own]) => own.el)); input.value = ''
+  if (running) return
+  running = true; await awake(true)
+  const sent = []
+  while (queue.length) {
+    const [file, own] = queue.shift(); sent.push([file, own])
+    total.textContent = t.file(sent.length, sent.length + queue.length)
+    await send(file, own)
+    if (!queue.length) await results()
+  }
+  running = false; awake(false)
+  const bad = sent.filter(([, own]) => own.failed).map(([file]) => file.name)
+  total.textContent = bad.length ? t.some(sent.length - bad.length, sent.length, bad.join(', ')) : t.all(sent.length)
+}
+ask('report').then(files => { for (const file of files) if (!cards.has(file.upload)) { const own = card(file.name); cards.set(file.upload, own); list.append(own.el); own.show(file) } }).catch(error => { if (error instanceof Final) total.textContent = error.message })
+</script></html>

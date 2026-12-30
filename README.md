@@ -23,6 +23,7 @@ Not planned: publishing to social networks, stock footage, generated video.
 | Taking in videos and photos, transcription, the offered cut, edges by sound | works, tested on generated films and one real voice |
 | Rendering: captions, photos and video over speech, even loudness, draft and final | works on Windows and Linux; on macOS not tried yet |
 | Large files from a phone: a link to Yandex Disk, Dropbox or Google Drive, or a folder on the machine | written and tested on a stand-in and on small pieces of real files; a whole file from a real phone not tried yet |
+| A page for uploads from a phone, opened for half an hour through a tunnel | works in a browser on the same machine; through a real tunnel and from a real phone not tried yet |
 | A lighter copy of a finished video for Telegram, when it is over 48 MB | works on generated films; not sent to Telegram yet |
 | Chat tools and the skill for Hermes | a live agent has made a draft, three corrections and a final; Hermes Desktop not tried yet |
 | Hook, titles, final card, cover, a frame around the video | works on Windows on two real recordings |
@@ -60,6 +61,11 @@ gets to the machine of the agent another way, without compression:
 - **A folder.** Every reel has an `inbox`: copy files there by SFTP, `scp` or the panel of your
   hosting and write "done". They are copied, not moved, and stay when the reel is removed.
 - **The Studio.** Drop the files into the panel.
+- **A page for once,** when there is no cloud disk at hand. The agent asks first, because the page is
+  open to the internet for half an hour: a temporary tunnel of Cloudflare leads to it, and the files
+  pass through Cloudflare. The address holds a random key, and only this reel can be reached. Pieces
+  go on after a lost connection and a reloaded page. It needs the program `cloudflared`, which the
+  plugin does not install.
 
 The plugin goes only to links you give it, only by https and only to public addresses. The link and
 every redirect are first shown to the rules of Hermes. A file on its way takes twice its size on the
@@ -109,6 +115,7 @@ All edits and their fields are listed in `OPS` at the end of [`reelsmaker/ops.py
 | `reelsmaker/ops.py` | the edits, undo and the messages for the person |
 | `reelsmaker/media.py` | files of the person coming into a project |
 | `reelsmaker/fetch.py`, `inbox.py` | large files: by a link of a cloud disk, from the folder of a reel |
+| `reelsmaker/entrance.py`, `entrance.html` | the page for uploads from a phone |
 | `reelsmaker/speech.py` | words by Whisper, edges of words by the sound |
 | `reelsmaker/repeats.py`, `cutting.py` | repeated takes, phrases, the offered cut |
 | `reelsmaker/faces.py`, `framing.py` | where the faces are, what part of the film is shown and how the camera moves |

@@ -288,24 +288,29 @@ def helper(python: str, *arguments: object, limit: float = 390, say: Any = None)
 
 
 def _spawn(project: Project, python: str, state: dict) -> None:
-    # -P: not a package of the same name from the folder Hermes happened to be started in.
-    command = [python, "-P", "-m", "reelsmaker", "work", str(project.folder), state["launch"]]
-    settings = _environment(python)
+    more = {}
     if state["kind"] not in ("setup", "fetch") and not state["options"].get("download"):
-        settings["HF_HUB_OFFLINE"] = "1"  # nothing under us may go to the network by itself
+        more["HF_HUB_OFFLINE"] = "1"  # nothing under us may go to the network by itself
+    detach(project, python, "worker.log", "work", project.folder, state["launch"], **more)
+
+
+def detach(project: Project, python: str, log: str, *arguments: object, **settings: str) -> None:
+    """Start a command of `__main__` that outlives Hermes."""
+    # -P: not a package of the same name from the folder Hermes happened to be started in.
+    command = [python, "-P", "-m", "reelsmaker", *map(str, arguments)]
     apart: dict = {"start_new_session": True}
     if os.name == "nt":
         apart_flags = subprocess.CREATE_NO_WINDOW | subprocess.CREATE_NEW_PROCESS_GROUP
         apart = {"creationflags": apart_flags}
     else:  # on a server the agent itself goes first
         command = ["nice", "-n", "15", *command]
-    with open(_file(project, "worker.log"), "ab") as log:
+    with open(_file(project, log), "ab") as said:
         subprocess.Popen(
             command,
-            env=settings,
+            env={**_environment(python), **settings},
             stdin=subprocess.DEVNULL,
-            stdout=log,
-            stderr=log,
+            stdout=said,
+            stderr=said,
             **apart,
         )
 
