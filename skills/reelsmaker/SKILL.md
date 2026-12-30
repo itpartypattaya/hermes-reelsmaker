@@ -103,7 +103,8 @@ Words are named by their ids, both ends included. Frames are 30 a second.
 | Frame around the video | `{"op":"set","layout":"framed"}`, or `full` |
 | Brand of this reel | `{"op":"set","brand":"tea-house"}` |
 | No captions | `{"op":"set","style":"none"}` |
-| No mark on the word that is said | `{"op":"set","highlight":false}`, or `true` |
+| No mark on the spoken word | `{"op":"set","highlight":false}`, or `true` |
+| No accent in the hook and cover | `{"op":"set","accent":false}`, or `true` |
 | Point of the instruction | `{"op":"add_task","quote":"photo of the sign first","check":"look"}` |
 | Its result | `{"op":"change_task","task":"b1","state":"done","by":["c2"]}`, or `failed` with `why` |
 | Undo | `{"op":"undo"}`, alone in its batch |
@@ -127,8 +128,8 @@ person's own meaning. At `start` it stays as long as it takes to read; on a phra
 (`"at":{"clip":"c1","from":"w5","to":"w9"}`) as long as the phrase. Captions are hidden meanwhile.
 `small` is a short line above, `place` is `top` or `bottom`,
 only when the person asks: without it the title finds room beside the face. `accent` is one word of
-the text that stands out: the one the promise hangs on, or the one the person names. New words
-without it: `accent_lost`, choose another. The cover marks the same word, or an `accent` of its own.
+the text that stands out: the one the promise hangs on, or the one the person names. `accent_lost`:
+its word is gone, choose another. The cover marks the same word, or an `accent` of its own.
 **Title** (`title`): a note over a phrase, up to 2 lines; captions go on. For a name, a price, a
 list point the person really says. One or two in a reel, not one in every phrase.
 **Final card** (`cta`, always `"at":"end"`): one action, up to 4 lines, with `small` for a contact

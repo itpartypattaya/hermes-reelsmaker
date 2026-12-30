@@ -274,3 +274,29 @@ def test_a_title_has_no_accent(talk):
                 "props": {"text": "Анна", "accent": "Анна"},
             }
         )
+
+
+def test_accents_are_turned_off_for_the_reel_and_the_word_is_remembered(talk):
+    talk.edit(hook("Три ошибки", accent="ошибки"), {"op": "set", "cover": {"text": "Мои ошибки"}})
+    assert (accents(talk), cover_accent(talk)) == ([1], 1)
+    answer = talk.edit({"op": "set", "accent": False})
+    assert (accents(talk), cover_accent(talk)) == ([None], None)
+    assert answer["notes"] == [], "it was asked for, nothing was lost"
+    talk.edit({"op": "set", "cover": {"accent": "мои"}})
+    assert cover_accent(talk) is None, "a word chosen meanwhile does not turn them on"
+    talk.edit({"op": "set", "accent": True})
+    assert (accents(talk), cover_accent(talk)) == ([1], 0)
+    talk.edit({"op": "set", "accent": False})
+    talk.edit({"op": "set", "accent": None})
+    assert accents(talk) == [1], "null is the ordinary"
+    with pytest.raises(EditRefused):
+        talk.edit({"op": "set", "accent": "ошибки"})
+
+
+def test_while_accents_are_off_nobody_is_asked_to_choose_another_word(talk):
+    talk.edit(hook("Три ошибки", accent="ошибки"), {"op": "set", "cover": {"text": "Мои ошибки"}})
+    talk.edit({"op": "set", "accent": False})
+    props = {"text": "Две неудачи"}
+    assert talk.edit({"op": "change_scene", "scene": "g1", "props": props})["notes"] == []
+    talk.edit({"op": "set", "accent": True})
+    assert accents(talk) == [None]

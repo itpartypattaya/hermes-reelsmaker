@@ -44,7 +44,7 @@ Not planned: publishing to social networks, stock footage, generated video.
 ## What works today: the look
 
 - **Titles are drawn by the page the Studio shows.** The hook, the card and the captions break into the same lines in the panel and in the file.
-- **The word that is said is marked.** The phrase stands still and the mark goes with the voice; in a pause it goes out. Correct a word and the others keep their time. One word of the hook stands out too, on the cover as well. Both take the colours of the brand, and dark or light ones when those could not be read. "No highlighting" turns it off, and reels made before it look as they did.
+- **The word that is said is marked.** The phrase stands still and the mark goes with the voice; in a pause it goes out. Correct a word and the others keep their time. One word of the hook stands out too, on the cover as well. Both take the colours of the brand, and dark or light ones when those could not be read. "No highlighting" and "no accent" turn them off, and reels made before it look as they did.
 - **The camera is counted once.** A slow move closer goes on over a cut inside the phrase instead of starting again. Faces are found by a small model (YuNet, 230 KB, MIT) that is downloaded together with the media libraries, after the same yes.
 - **The brand is given once**, for everybody who uses this Hermes. `brand.json`, copies of the fonts and the logo, and rules in the person's own words. Rules that come with an imported folder wait until the person has read them.
 - **It looks before you do.** What it finds is told to the agent and shown in the Studio. It stops nothing: maybe you want exactly that.

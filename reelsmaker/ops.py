@@ -771,7 +771,7 @@ def _change_scene(draft: _Draft, args: dict) -> dict:
     if "props" in args:
         scene["props"] = _merged(scene["props"], args["props"])
         lost = _drop_accent(scene["props"], args["props"])
-        if lost:
+        if lost and draft.data.get("accent") is not False:
             text = f"“{lost}” is no longer in the text of {scene['id']}, no word stands out there"
             draft.notes.append(_note("accent_lost", [scene["id"]], f"{text} now; choose another"))
     scene.update(_without(args, "op", "scene", "props"))
@@ -981,7 +981,8 @@ def _what_moved(before: Reel, after: Reel, explicit: set[str]) -> list[dict]:
             notes.append(
                 _note("returned", ["cover"], "The frame of the cover is in the reel again")
             )
-    if after.data.get("cover", {}).get("text") and schema.cover_accent(before.data) is not None:
+    wanted = after.data.get("cover", {}).get("text") and after.data.get("accent") is not False
+    if wanted and schema.cover_accent(before.data) is not None:
         if schema.cover_accent(after.data) is None:
             text = "No word stands out on the cover now: the one that did is no longer in the text"
             notes.append(_note("accent_lost", ["cover"], text))
@@ -1014,7 +1015,7 @@ def _mark_for_recheck(before: Reel, after: Reel) -> list[str]:
 def _signatures(reel: Reel) -> dict[str, Any]:
     """For everything a task may point at: what a viewer sees of it, except its time."""
     data = reel.data
-    everywhere = [data.get(name) for name in ("lang", "brand", "layout")]
+    everywhere = [data.get(name) for name in ("lang", "brand", "layout", "accent")]
     everywhere += [data["captions"].get(name) for name in ("style", "highlight")]
     signatures: dict[str, Any] = {name: data.get(name) for name in REEL_FIELDS}
     signatures["cover"] = [data.get("cover"), reel.cover_frame() is None]
@@ -1186,6 +1187,7 @@ OPS: dict[str, tuple[Callable[[_Draft, dict], dict], Callable]] = {
                 "max_frames": _or_null(schema.frame),
                 "style": _or_null(schema.name),
                 "highlight": _or_null(schema.flag),
+                "accent": _or_null(schema.flag),
                 "cover": _or_null(
                     schema.shape({}, {k: _or_null(v) for k, v in _COVER_FIELDS.items()})
                 ),

@@ -278,7 +278,8 @@ def stage_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
             boxes = [box for _, box in seen.between(*place)]
             side = props.get("place")
             row["zones"] = [_side(side, boxes, high, low)] if side else _free(boxes, high, low)
-            if (accent := accent_at(props)) is not None:
+            accent = accent_at(props)
+            if accent is not None and reel.data.get("accent") is not False:
                 row["accent"] = accent
         scenes.append(row)
     if scenes:

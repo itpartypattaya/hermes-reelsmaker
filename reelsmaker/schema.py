@@ -257,6 +257,8 @@ REEL = shape(
         "max_frames": frame,
         "cover": COVER,
         "music": MUSIC,
+        # false: no word stands out in the hook and on the cover, whatever has been chosen there.
+        "accent": flag,
     },
 )
 
@@ -303,6 +305,8 @@ def accented(props: dict, where: str) -> None:
 def cover_accent(data: dict) -> int | None:
     """The word of the cover that stands out: its own, or the one of the hook when the cover says
     it too."""
+    if data.get("accent") is False:
+        return None
     cover = data.get("cover", {})
     hooks = [scene["props"] for scene in data["scenes"] if scene["type"] == "hook"]
     for props in (cover, *hooks):

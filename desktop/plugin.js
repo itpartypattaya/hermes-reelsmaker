@@ -388,6 +388,8 @@ function describe(t, changes) {
       return t(fields.music ? "musicAdded" : "musicGone");
     if ("cover" in fields)
       return t("coverChanged");
+    if ("accent" in fields)
+      return t(fields.accent === false ? "accentOff" : "accentOn");
     if ("highlight" in fields)
       return t(fields.highlight === false ? "markOff" : "markOn");
     if ("brand" in fields || "layout" in fields)
@@ -4465,6 +4467,8 @@ var STRINGS = {
     coverChanged: "Cover changed",
     markOn: "The spoken word is marked",
     markOff: "The spoken word is not marked",
+    accentOn: "Accent in the hook is on",
+    accentOff: "Accent in the hook is off",
     brandChanged: "Look of the reel changed",
     musicLevel: (n) => `Music: ${n} dB`,
     notes: {
@@ -4719,6 +4723,8 @@ var STRINGS = {
     coverChanged: "Изменена обложка",
     markOn: "Подсветка слова включена",
     markOff: "Подсветка слова выключена",
+    accentOn: "Акцент в хуке включён",
+    accentOff: "Акцент в хуке выключен",
     brandChanged: "Изменён вид ролика",
     musicLevel: (n) => `Музыка: ${n} дБ`,
     notes: {

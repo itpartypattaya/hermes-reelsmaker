@@ -238,6 +238,17 @@ def test_the_mark_on_the_spoken_word_goes_to_the_screen_and_is_named_when_it_cha
     assert reel["last"]["frame"] is not None, "before and after can be compared"
 
 
+def test_accents_turned_off_are_named_and_shown_as_a_change(screen, talk):
+    hook = {"op": "add_scene", "type": "hook", "at": "start"}
+    talk.edit({**hook, "props": {"text": "Три ошибки", "accent": "ошибки"}})
+    assert look(screen, talk)["stage"]["scenes"][0]["accent"] == 1
+    talk.edit({"op": "set", "accent": False})
+    reel = look(screen, talk)
+    assert "accent" not in reel["stage"]["scenes"][0]
+    assert reel["last"]["changes"] == [{"op": "set", "fields": {"accent": False}}]
+    assert reel["last"]["frame"] is not None
+
+
 def test_paperwork_of_the_agent_does_not_hide_the_last_edit(screen, talk):
     talk.edit({"op": "cut", "clip": "c1", "from": "w6", "to": "w9"})
     rev = talk.reel.rev
