@@ -54,7 +54,7 @@ jobs:
       - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
-      - run: sudo apt-get update && sudo apt-get install -y ffmpeg espeak-ng
+      - run: sudo apt-get update && sudo apt-get install -y ffmpeg flite
       # The version is named in tools/build_studio.py: another one writes the screen in other words.
       - uses: oven-sh/setup-bun@v2
         with:
@@ -65,6 +65,22 @@ jobs:
       - run: python tools/build_studio.py --check
       - run: node --test studio/tests/*.test.js
       - run: python -m pytest tests -rs
+
+  # A Mac has voices of its own in both languages.
+  hears:
+    runs-on: macos-latest
+    timeout-minutes: 15
+    env:
+      REELSMAKER_DATA: ${{ github.workspace }}/speech-data
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.14"
+      - run: brew install --quiet ffmpeg
+      - run: python -m pip install pytest==9.1.1 -r reelsmaker/requirements.txt
+      - run: python -c "import os, pathlib, reelsmaker.tinyasr as t; t.download(pathlib.Path(os.environ['REELSMAKER_DATA']))"
+      - run: python -m pytest tests/test_tinyasr_heard.py -rs
 
   lint:
     runs-on: ubuntu-latest

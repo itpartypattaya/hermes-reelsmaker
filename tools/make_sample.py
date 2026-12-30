@@ -3,7 +3,7 @@
     python tools/make_sample.py <folder> [en|ru]
 
 Everything is made up here and nobody is filmed: the figure is drawn, the voice is the one your
-system reads aloud with (Windows, macOS, or espeak-ng on Linux). The takes have what real ones
+system reads aloud with (Windows, macOS, or flite and espeak-ng on Linux). The takes have what real ones
 have: a phrase said twice, a long pause, words that do not belong. Needs ffmpeg and Pillow.
 """
 
@@ -96,6 +96,8 @@ def speak(text: str, lang: str, out: Path) -> None:
         spoken = out.with_suffix(".aiff")
         run("say", "-v", MAC[lang], "-f", written, "-o", spoken)
         ffmpeg("-i", spoken, out)
+    elif lang == "en" and shutil.which("flite"):  # made of a human voice, espeak-ng is not
+        run("flite", "-voice", "slt", "-f", written, "-o", out)
     elif shutil.which("espeak-ng"):
         run("espeak-ng", "-v", lang, "-s", "150", "-f", written, "-w", out)
     else:
