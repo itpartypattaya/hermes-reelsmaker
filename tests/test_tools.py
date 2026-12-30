@@ -1,6 +1,7 @@
 """The tools as Hermes calls them. Needs the SDK of Hermes: PYTHONPATH=<folder of hermes-agent>."""
 
 import importlib.util
+import json
 import sys
 from pathlib import Path
 
@@ -310,6 +311,13 @@ def test_names_are_told_when_the_speech_is_read_and_when_it_is_cut(host, plugin,
     read = host.call_tool("reelsmaker_read", {"source": "s2"})
     assert read["names"] == [{"words": ["w2"], "heard": "ютуб.", "written": "YouTube."}]
     assert read["names_to_ask"] == [{"words": ["w4"], "heard": "зум.", "written": "Zoom."}]
+    assert "heard_otherwise" not in read
+    note = {"sha256": "9" * 64, "words": 4, "unsure": [["w1", 0.3]], "other": [["w1", 1, "Ваш"]]}
+    folder = project.folder / "analysis"
+    folder.mkdir(exist_ok=True)
+    (folder / "s2.json").write_text(json.dumps(note), encoding="utf-8")
+    read = host.call_tool("reelsmaker_read", {"source": "s2"})
+    assert read["heard_otherwise"] == [{"words": ["w1"], "heard": "Наш", "other": "Ваш"}]
     clip = {"op": "add_clip", "src": "s2", "from": "w1", "to": "w4", "after": "end"}
     answer = host.call_tool("reelsmaker_edit", {"rev": rev, "edits": [clip]})
     assert any("“ютуб.” → “YouTube.”" in note["text"] for note in answer["notes"])

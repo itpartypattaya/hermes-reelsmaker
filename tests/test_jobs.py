@@ -3,6 +3,7 @@
 import json
 import subprocess
 import sys
+import threading
 import time
 from pathlib import Path
 
@@ -125,13 +126,39 @@ def test_a_work_that_keeps_dying_is_not_started_for_ever(slow):
 
 
 def test_stop_stops_and_says_so(slow):
-    jobs.start(slow.project, "prepare", wait=1)
+    jobs.start(slow.project, "prepare", wait=0)
+    end = time.monotonic() + 15  # a loaded machine needs more than a second for a new process
+    while not (slow.project.folder / "count").exists() and time.monotonic() < end:
+        time.sleep(0.05)
     assert jobs.stop(slow.project)["state"] == "stopped"
     counted = (slow.project.folder / "count").read_text()
     time.sleep(0.3)
     assert (slow.project.folder / "count").read_text() == counted
     # And a new start is not stopped by the old request.
     assert jobs.start(slow.project, "prepare", steps=int(counted) + 2)["state"] == "done"
+
+
+def test_a_state_that_is_being_replaced_is_not_a_missing_one(empty):
+    """Now and then Windows takes the old file away some 20 to 40 ms before it puts the new one in
+    its place. A stop then said nothing, and a second start could write over the work going on."""
+    folder = empty.project.folder / "jobs"
+    folder.mkdir()
+    file, draft = folder / "state.json", folder / "state.json.4242.tmp"
+    assert jobs.status(empty.project) is None  # nobody has asked for anything yet
+    draft.write_text(json.dumps({"kind": "prepare", "state": "done"}), encoding="utf-8")
+    putting = threading.Timer(0.1, draft.replace, [file])
+    putting.start()
+    assert jobs.status(empty.project) == {"kind": "prepare", "state": "done"}
+    putting.join()
+
+
+def test_a_draft_left_by_a_crash_is_no_state(empty):
+    folder = empty.project.folder / "jobs"
+    folder.mkdir()
+    (folder / "state.json.4242.tmp").write_text("{", encoding="utf-8")
+    began = time.monotonic()
+    assert jobs.status(empty.project) is None
+    assert time.monotonic() - began < 5
 
 
 def test_a_failure_is_told_in_words(slow):

@@ -896,3 +896,70 @@ def test_a_word_that_may_be_a_name_is_marked_until_somebody_decides(screen, empt
     assert shown()[-1]["text"] == "WhatsApp", "this one is no question"
     empty.edit({"op": "caption", "clip": "c1", "words": ["w3"], "text": "Zoom."})
     assert not any(word.get("doubt") for word in shown())
+
+
+def test_the_words_of_a_second_model_are_shown_and_taken_by_hand(screen, talk):
+    folder = talk.project.folder / "analysis"
+    folder.mkdir(exist_ok=True)
+    note = {"sha256": "a" * 64, "unsure": [["w2", 0.3], ["w3", 0.3]], "other": [["w2", 2, "Две"]]}
+    (folder / "s1.json").write_text(json.dumps(note), encoding="utf-8")
+    words = look(screen, talk)["clips"][0]["words"]
+    offered = words[1]["other"]
+    assert (offered["words"], offered["other"]) == (["w2", "w3"], "Две")
+    assert words[2]["other"] == offered and "other" not in words[0] | words[3]
+
+    path = f"/reel/{talk.project.id}/edit"
+    take = {"op": "caption", "clip": "c1", "words": offered["words"], "text": offered["other"]}
+    for wrong in ({**take, "text": "Моё"}, {**take, "words": ["w2"]}, {**take, "clip": "c9"}):
+        answer = screen.post(path, {"base_rev": talk.reel.rev, "edits": [wrong]})
+        assert "refused" in answer
+    screen.post(path, {"base_rev": talk.reel.rev, "edits": [take]})
+    row = look(screen, talk)["clips"][0]["words"][1]
+    assert (row["text"], row["id"], row["to"]) == ("Две", "w2", "w3")
+    assert "other" not in row and "doubt" not in row
+    back = {"op": "caption", "clip": "c1", "words": ["w2", "w3"], "text": None}
+    screen.post(path, {"base_rev": talk.reel.rev, "edits": [back]})
+    assert look(screen, talk)["clips"][0]["words"][1]["other"] == offered
+
+
+def test_a_clip_that_begins_inside_the_words_of_a_second_model_does_not_offer_them(screen, talk):
+    folder = talk.project.folder / "analysis"
+    folder.mkdir(exist_ok=True)
+    note = {"sha256": "a" * 64, "unsure": [["w2", 0.3]], "other": [["w2", 2, "Две"]]}
+    (folder / "s1.json").write_text(json.dumps(note), encoding="utf-8")
+    talk.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w2"})
+    clips = look(screen, talk)["clips"]
+    assert not any("other" in word for clip in clips for word in clip["words"])
+
+
+def test_the_words_of_a_second_model_wait_for_the_transcript(screen, empty):
+    """They are written a moment before it, and a work may be cut off between the two."""
+    file = {"file": "sources/s1.mp4", "sha256": "a" * 64, "kind": "video", "frames": 60}
+    empty.edit({"op": "add_source", **file})
+    folder = empty.project.folder / "analysis"
+    folder.mkdir(exist_ok=True)
+    note = {"sha256": "a" * 64, "words": 3, "unsure": [["w2", 0.3]], "other": [["w2", 1, "Две"]]}
+    (folder / "s1.json").write_text(json.dumps(note), encoding="utf-8")
+    assert look(screen, empty)["clips"] == []
+
+
+def test_the_words_of_a_second_model_are_for_their_own_file_only(screen, talk):
+    """Words are numbered from w1 in every file."""
+    folder = talk.project.folder / "analysis"
+    folder.mkdir(exist_ok=True)
+    note = {"sha256": "a" * 64, "unsure": [["w2", 0.3]], "other": [["w2", 1, "Две"]]}
+    (folder / "s1.json").write_text(json.dumps(note), encoding="utf-8")
+    words = [("Да", 0, 0.3), ("конечно", 0.4, 0.9), ("можно", 1, 1.4)]
+    file = {"file": "sources/s2.mp4", "sha256": "b" * 64, "kind": "video", "frames": 60}
+    second = {"op": "add_source", **file, "transcript": talk.project.write_transcript(words)}
+    talk.edit(second)
+    source = talk.reel.data["sources"][-1]["id"]
+    talk.edit({"op": "add_clip", "src": source, "from": "w1", "to": "w3", "after": "end"})
+    clip = talk.reel.data["clips"][-1]["id"]
+    take = {"op": "caption", "clip": clip, "words": ["w2"], "text": "Две"}
+    path = f"/reel/{talk.project.id}/edit"
+    own = {**take, "clip": "c1"}
+    for edits in ([take], [own, take]):
+        answer = screen.post(path, {"base_rev": talk.reel.rev, "edits": edits})
+        assert answer["refused"]["code"] == "refused"
+    assert "refused" not in screen.post(path, {"base_rev": talk.reel.rev, "edits": [own]})

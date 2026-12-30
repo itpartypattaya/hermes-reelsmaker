@@ -182,7 +182,13 @@ def build(core_project, edit, root: Path, material: Path, plain: bool = False) -
     unsure = [find("помол.")[0], find("обжарки,")[0]]
     path = project.folder / "analysis" / "s1.json"
     path.write_text(
-        json.dumps({"sha256": sources[0]["sha256"], "unsure": [[word, 0.4] for word in unsure]}),
+        json.dumps(
+            {
+                "sha256": sources[0]["sha256"],
+                "unsure": [[word, 0.4] for word in unsure],
+                "other": [[unsure[0], 1, "помолы."]],
+            }
+        ),
         encoding="utf-8",
     )
     unclear = {"sha256": sources[1]["sha256"], "words": 0, "speech": [[0.5, 2.0]]}

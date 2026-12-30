@@ -170,12 +170,18 @@ def _text_of(scene: dict) -> str:
 
 def _clips(project: Project, reel: Reel, engine: Engine) -> list[dict]:
     doubts = {source: engine.doubts(project, source) for source in reel.sources}
+    others = {source: engine.otherwise(project, reel, source) for source in reel.sources}
     out = []
     for piece, clip in zip(_pieces(project, reel, engine), reel.data["clips"], strict=True):
         row = {**piece, "trim": clip["trim"]}
         # None: a photo stays for as long as one likes
         row["limit"] = reel.sources[clip["src"]].get("frames")
         row["words"] = _words(reel, clip, piece["at"], doubts[clip["src"]])
+        shown = {word["id"]: word for word in row["words"]}
+        for other in others[clip["src"]]:
+            if all(word in shown for word in other["words"]):  # not where the clip begins inside it
+                for word in other["words"]:
+                    shown[word]["other"] = other
         out.append(row)
     return out
 

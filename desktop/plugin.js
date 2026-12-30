@@ -2109,7 +2109,10 @@ function Read({ studio, side, word, setWord, cuts = true, onCut, mark, edit }) {
                   className: "dim",
                   children: t("heardAs", picked.heard)
                 }),
-                picked.doubt && /* @__PURE__ */ jsx4("span", {
+                picked.other ? /* @__PURE__ */ jsx4("span", {
+                  className: "dim",
+                  children: t("otherwise", picked.other)
+                }) : picked.doubt && /* @__PURE__ */ jsx4("span", {
                   className: "dim",
                   children: t("unsure")
                 }),
@@ -2133,6 +2136,13 @@ function Read({ studio, side, word, setWord, cuts = true, onCut, mark, edit }) {
                       className: "btn sm",
                       onClick: () => mark(picked.start, t("fixWord", picked.text), true),
                       children: t("fixInChat")
+                    }),
+                    picked.other && edit && /* @__PURE__ */ jsx4("button", {
+                      className: "btn sm",
+                      "data-act": "takeOther",
+                      disabled: !editable,
+                      onClick: () => edit({ op: "caption", clip: clip.clip, words: picked.other.words, text: picked.other.other }),
+                      children: t("takeOther")
                     }),
                     picked.heard && edit && /* @__PURE__ */ jsx4("button", {
                       className: "btn sm",
@@ -4525,6 +4535,8 @@ var STRINGS = {
     hideCuts: "Hide what was cut",
     showCuts: "Show what was cut",
     unsure: "This may be another word. Listen to it.",
+    otherwise: (said) => `Instead of “${said.heard}” a second model heard “${said.other}”. Listen who is right.`,
+    takeOther: "Take the second one",
     listen: "Listen",
     fixInChat: "Fix it in the chat",
     noWords: "no words",
@@ -4787,6 +4799,8 @@ var STRINGS = {
     hideCuts: "Скрыть вырезанное",
     showCuts: "Показать вырезанное",
     unsure: "Возможно, здесь другое слово. Послушай.",
+    otherwise: (said) => `Вместо «${said.heard}» вторая модель услышала «${said.other}». Послушай, кто прав.`,
+    takeOther: "Взять второе",
     listen: "Послушать",
     fixInChat: "Исправить в чате",
     noWords: "без слов",

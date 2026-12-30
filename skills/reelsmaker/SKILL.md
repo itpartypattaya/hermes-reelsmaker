@@ -45,15 +45,16 @@ its `next` says. The instruction is kept in the project: never ask the person to
 - Every item of `notes` in an answer of `reelsmaker_edit`.
 - Pairs in `offer.ask`: two takes that differ in a price, a date, a "not". Both stay until the
   person decides. Show both and name the difference, also when the instruction made you cut one.
-- Words in `unsure` and places in `sound_without_words`: ask to check them. About one word in ten is
-  wrong and most of those are not marked: the person reads all captions before the final.
-- `names_to_ask`: a word that may be a name, "зум" and Zoom. Clear from the sense: write it with
-  `caption`, else ask. A name that `notes` tell of goes back to what was heard with `"text":null`.
-- `refused_files` and `work.refused`: which file did not get through and why.
+- Words in `unsure` and places in `sound_without_words`: ask to check them. One word in ten is
+  wrong, mostly unmarked: the person reads all captions before the final.
+- `names_to_ask`: a word that may be a name, "зум" and Zoom. `heard_otherwise`: a second model heard
+  `other` there. Clear from the sense: write it with `caption` and say so, else ask.
+  A name that `notes` tell of goes back to what was heard with `"text":null`.
+- `refused_files` and `work.refused`: which file failed and why.
 - What is left in `findings` after your corrections: a text on a face, a number nobody says, words
   said twice at a joint, too little time to read, a letter the font does not have.
-- `little_memory`: the machine is short of memory for the speech model. Pass on the choice: close
-  other programs, a browser first; another model it names; or go on all the same (`anyway=true`), slower.
+- `little_memory`: too little memory for the speech model. Pass on the choice: close
+  other programs, a browser first; another model it names; or go on (`anyway=true`), slower.
 - What this version cannot do, when it is asked for: other scenes than the three below, colour
   correction, another speed, pictures and music from the internet, publishing.
 

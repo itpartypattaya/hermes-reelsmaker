@@ -97,13 +97,19 @@ class Refused(ProjectError):
         self.code = code
 
 
-def _check_by_hand(edits: list[dict]) -> None:
+def _check_by_hand(edits: list[dict], offered: dict[str, list[dict]]) -> None:
+    """`offered` is what a second model has heard in each clip: the only words that a hand may put
+    into captions here."""
     for each in edits:
         allowed = BY_HAND.get(str(each.get("op")))
         if allowed is None or not set(each) <= allowed | {"op"}:
             raise Refused("refused", "The Studio cannot make this edit, write it in the chat.")
         if each["op"] == "caption" and each.get("text", "") is not None:
-            raise Refused("refused", "Here a caption only goes back to what was heard.")
+            told = [
+                (other["words"], other["other"]) for other in offered.get(str(each.get("clip")), [])
+            ]
+            if (each.get("words"), each.get("text")) not in told:
+                raise Refused("refused", "Here a caption only goes back to what was heard.")
         if each["op"] == "trim":
             trim = each.get("trim")
             if isinstance(trim, list) and any(isinstance(v, int) and abs(v) > SHIFT for v in trim):
@@ -227,9 +233,16 @@ class Panel:
         @router.post("/reel/{reel}/edit")
         def edit(reel: str, body: Edits) -> dict:
             def act() -> dict:
-                _check_by_hand(body.edits)
                 project = opened(reel)
-                music = project.load().data.get("music")
+                now = project.load()
+                fixed = {str(each.get("clip")) for each in body.edits if each.get("text")}
+                others = {
+                    clip["id"]: engine().otherwise(project, now, clip["src"])
+                    for clip in now.data["clips"]
+                    if clip["id"] in fixed
+                }
+                _check_by_hand(body.edits, others)
+                music = now.data.get("music")
                 for each in body.edits:
                     if each["op"] == "set":
                         if not music:
