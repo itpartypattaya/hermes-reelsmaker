@@ -14,7 +14,7 @@ pytest.importorskip("hermes_sdk", reason="the SDK comes with Hermes")
 Image = pytest.importorskip("PIL.Image", reason="photos are read with Pillow")
 psutil = pytest.importorskip("psutil", reason="the tests kill processes through psutil")
 
-from disk import LINK, YANDEX, Disk, lead, spawner  # noqa: E402
+from disk import LINK, YANDEX, Disk, close, lead, spawner  # noqa: E402
 from hermes_sdk.services import SessionOrigin  # noqa: E402
 from hermes_sdk.testing import FakePolicy, FakeServices, TestHost  # noqa: E402
 from test_tools import plugin  # noqa: E402, F401
@@ -47,9 +47,7 @@ def disk(ours, monkeypatch):
     monkeypatch.setattr(jobs, "_spawn", spawner(server.server_port, server.started))
     yield server
     server.slow = 0
-    for process in server.started:
-        process.kill()
-        process.wait()
+    close(server.started)
     server.shutdown()
     server.server_close()
 
