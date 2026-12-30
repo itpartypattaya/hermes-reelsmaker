@@ -20,6 +20,12 @@ sys.path.insert(0, str(ROOT))
 
 from reelsmaker import ear, spelling  # noqa: E402
 
+FROM = {
+    "ru": """# Out of the Russian Hunspell dictionary, (c) 1997-2008 Alexander I. Lebedev. Modified:
+# only these words are left. The licence: reelsmaker/licenses/hunspell-ru.txt
+"""
+}
+
 
 def words_of(dictionary: str) -> set[str]:
     """Every form of every word, in small letters."""
@@ -69,7 +75,9 @@ def main(lang: str, dictionary: str) -> None:
     found = [word for word in words if sounds_like_a_name(word, ears, together)]
     place = ear.LISTS / f"ordinary-{lang}.txt"
     head = f"# Words that sound like a name, found by tools/ordinary.py for {spelling.stamp()}\n"
-    place.write_text(head + "".join(f"{word}\n" for word in found), "utf-8", newline="\n")
+    place.write_text(
+        head + FROM.get(lang, "") + "".join(f"{word}\n" for word in found), "utf-8", newline="\n"
+    )
     print(f"{len(words)} words, {len(found)} of them sound like a name")
 
 

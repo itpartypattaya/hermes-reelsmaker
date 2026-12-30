@@ -30,8 +30,6 @@ from . import ear
 
 LISTS = Path(__file__).with_name("names")
 MODES = ("official", "russian", "heard")
-ONE = ("а", "у", "е", "ом", "ем", "ой", "ей", "ы", "и", "ю", "я")  # endings of one thing
-MANY = ("ы", "и", "ов", "ам", "ям", "ами", "ями", "ах", "ях")
 SURNAME = ("ым",)  # "с Дуровым"
 # In small letters these are English words, also inside of Russian speech.
 WORDS = {
@@ -102,7 +100,21 @@ def _stem(word: str) -> str:
     return word[:-1] if word[-1:] in "аяйь" else word
 
 
-def _tail(said: str, form: str, endings: tuple[str, ...]) -> str | None:
+def _endings(form: str) -> tuple[tuple[str, ...], tuple[str, ...]]:
+    """The endings of one thing and of many: "фигма" is said "фигмой" and never "фигмом", or "я не
+    сорю" would speak of Sora."""
+    hard = "и" if form[-2 if form[-1] == "а" else -1 :][0] in "гкхжшчщ" else "ы"
+    hush = form[-2 if form[-1] == "а" else -1 :][0] in "жшчщц"
+    if form[-1] == "а":
+        return (hard, "е", "у", "ей" if hush else "ой"), (hard, "ам", "ами", "ах")
+    if form[-1] == "я":
+        return ("и", "е", "ю", "ей"), ("и", "ям", "ями", "ях")
+    if form[-1] in "йь":
+        return ("я", "ю", "ем", "е", "и"), ("и", "ев", "ей", "ям", "ями", "ях")
+    return ("а", "у", "ем" if hush else "ом", "е"), (hard, "ов", "ам", "ами", "ах")
+
+
+def _tail(said: str, form: str) -> str | None:
     """The ending with which this word of a form is said: "" for the form itself, None when it is
     another word."""
     if said == form:
@@ -111,7 +123,8 @@ def _tail(said: str, form: str, endings: tuple[str, ...]) -> str | None:
         return None
     stem = _stem(form)
     tail = said[len(stem) :]
-    return tail if said.startswith(stem) and tail in endings else None
+    one, many = _endings(form)
+    return tail if said.startswith(stem) and tail in one + many + SURNAME else None
 
 
 def _ended(word: str, tail: str) -> str:
@@ -133,7 +146,7 @@ def _read(said: list[str], rule: _Rule) -> str | None:
         return None
     if rule.exact:
         return rule.name if tuple(said) == rule.form else None
-    tails = [_tail(*pair, ONE + MANY + SURNAME) for pair in zip(said, rule.form, strict=True)]
+    tails = [_tail(*pair) for pair in zip(said, rule.form, strict=True)]
     return None if None in tails else _with_tails(tails, rule)
 
 
@@ -149,14 +162,11 @@ def _with_tails(tails: list[str], rule: _Rule) -> str | None:
     # Reels, Shorts, Threads are many in English too.
     many = rule.name.endswith("s")
     for tail, form in zip(tails, rule.form, strict=True):
-        if tail and tail not in (ONE + MANY if many else _of_one(form)):
-            return None
+        if tail:
+            one, more = _endings(form)
+            if tail not in (one + more if many else one):
+                return None
     return rule.name
-
-
-def _of_one(form: str) -> tuple[str, ...]:
-    """Endings that do not mean many: "без Фигмы" is one, "айфоны" are not."""
-    return ONE if form[-1] in "ая" else tuple(end for end in ONE if end not in ("ы", "и"))
 
 
 # --- finding ----------------------------------------------------------------------------------
@@ -257,6 +267,16 @@ def _near(lang: str) -> dict[str, tuple[tuple[str, ...], tuple[str, ...]]]:
     return out
 
 
+def _cues(name: str, lang: str) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
+    """What the word is without a hint, "!" the name, "~" the word, "" nobody knows; what speaks for
+    the name and what for the word. An English word may be said in Russian speech as well."""
+    for each in dict.fromkeys((lang.lower().partition("-")[0], "en")):
+        for usual in ("!", "~", ""):
+            if found := _near(each).get(usual + name):
+                return usual, *found
+    return "", (), ()
+
+
 def _settled(
     one: Found,
     entry: Entry | None,
@@ -266,8 +286,8 @@ def _settled(
     lang: str,
 ) -> Found | None:
     """A question answered by its sentence: a sure name, or None for an ordinary word."""
-    short = lang.lower().partition("-")[0]
-    if entry is None or (one.sure and f"!{entry.name}" not in _near(short)):
+    usual, yes, no = _cues(entry.name, lang) if entry else ("", (), ())
+    if entry is None or (one.sure and usual != "!"):
         return one
     first, last = one.lo, one.hi
     while first > max(0, one.lo - FAR) and not ENDS.search(words[first - 1]):
@@ -277,7 +297,6 @@ def _settled(
     begins = first == 0 or bool(ENDS.search(words[first - 1]))
     before = ["^"] * begins + [part for word in said[first : one.lo] for part in word]
     after = [part for word in said[one.hi : last] for part in word]
-    yes, no = _near(short).get(f"!{entry.name}" if one.sure else entry.name, ((), ()))
     for_name = max((_stands(cue, before, after) for cue in yes), default=0)
     for_word = max((_stands(cue, before, after) for cue in no), default=0)
     beside = any(
@@ -288,8 +307,9 @@ def _settled(
         and (known.kind == entry.kind or {known.kind, entry.kind} <= set(TOOLS))
         for other, known in names
     )
-    for_name = max(for_name, int(beside))
-    if for_name == for_word:
+    if usual != "~":  # "Discord threads" are no Threads
+        for_name = max(for_name, int(beside))
+    if for_name == for_word and (for_name or usual != "~"):
         return one
     return one._replace(sure=True) if for_name > for_word else None
 
@@ -362,7 +382,8 @@ def ears(lang: str, mode: str) -> Ears:
     def tails(form: str) -> tuple[str, tuple[str, ...]]:
         if not CYRILLIC.search(form) or form[-1] in FIXED:
             return form, ()
-        return _stem(form), tuple(dict.fromkeys(ONE + MANY + SURNAME))
+        one, many = _endings(form)
+        return _stem(form), tuple(dict.fromkeys(one + many + SURNAME))
 
     by_first: dict[tuple[str, int], list[_Rule]] = {}
     whole: dict[str, _Rule] = {}

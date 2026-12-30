@@ -86,7 +86,9 @@ def test_ordinary_words_are_left_alone(said):
         ("Потом открой чат в GPT и задай вопрос", "Потом открой ChatGPT и задай вопрос"),
         ("Скачайте приложение в Webster", "Скачайте приложение в App Store"),
         ("Маркетолог сделал IB-тест", "Маркетолог сделал A/B-тест"),
-        ("Gemini", "Gemini"),
+        ("Пиши мне в телеграмме, я в телеграмм", "Пиши мне в Telegram, я в Telegram"),
+        ("Подпишись, ссылка из телеграммы", "Подпишись, ссылка из Telegram"),
+        ("Прислали офер, а этот офер хорош", "Прислали оффер, а этот оффер хорош"),
     ],
 )
 def test_the_words_around_tell_that_it_is_a_name(said, shown):
@@ -104,7 +106,22 @@ def test_the_words_around_tell_that_it_is_a_name(said, shown):
         "Удали чат в GPT, там пароли",
         "Мой чат в GPT куда-то пропал",
         "Приехали рано. Навёл зум. Созвонимся завтра",  # another sentence does not count
-        "Получила телеграмму от бабушки",
+        # Another word with the same beginning: a fraud is no offer, a cable is no messenger.
+        "Это афера, подписали договор",
+        "Он затеял аферу с клиентами компании",
+        "Эту аферу раскрыли, а оферту подписали",
+        "Аферы с вакансиями, об афере, аферой",
+        "Телеграмма пришла",
+        "Пришли телеграмму маме",
+        "Телеграммой сообщили о победе",
+        "Телеграмму принесли утром",
+        "Почтальон принёс две телеграммы",
+        "Мети двор, я не сорю деньгами",
+        "Приблизь зумом лицо актёра",
+        "Мистраль дует с севера",
+        "Поменяй лампу и флюс убери",
+        "Далай-лама в чате",
+        "Сисадмин пишет: инста прошла",
     ],
 )
 def test_the_words_around_tell_that_it_is_an_ordinary_word(said):
@@ -114,6 +131,7 @@ def test_the_words_around_tell_that_it_is_an_ordinary_word(said):
 
 def test_without_a_hint_or_with_two_that_disagree_it_is_a_question():
     assert asked("Мне нравится зум") == ["Zoom"]
+    assert asked("В телеграмме говорилось о победе") == ["Telegram"]
     assert asked("На созвоне в зуме картинка мутная") == ["Zoom"]
     assert asked("Созвонимся завтра. Мне нравится зум") == ["Zoom"], "another sentence"
     assert asked("The clouds and gemini", "en") == ["Gemini"]
@@ -149,6 +167,7 @@ def test_a_name_is_known_by_its_sound(said, shown):
         ("Главная задача — делай надёжно", "ru"),
         ("Бельгиец пытан серым кардиналом", "ru"),  # Билл Гейтс, Python, CRM
         ("Купили айфоны, скачали нитфликсы", "ru"),
+        ("Нужны записи и копии кода", "ru"),  # CPC, CapCut
         ("Как говорится, in a word, всё", "ru"),
         ("Он сказал pick up the slack и ушёл", "ru"),
         ("If one of them is an apps to the rescue", "en"),
@@ -158,6 +177,7 @@ def test_a_name_is_known_by_its_sound(said, shown):
 )
 def test_words_that_only_sound_alike_are_left_alone(said, lang):
     assert written(said, lang) == said
+    assert asked(said, lang) == []
 
 
 @pytest.mark.parametrize("lang", ["ru", "en"])
@@ -172,8 +192,8 @@ def test_the_tables_of_neighbours_are_whole(lang):
     names = {one.name for each in ("ru", "en") for one in spelling.entries(each)}
     asked_about = {one.name for one in spelling.entries(lang) if one.ask}
     near = spelling._near(lang)
-    assert {name.lstrip("!") for name in near} <= names
-    assert asked_about <= {name.lstrip("!") for name in near}
+    assert {name.lstrip("!~") for name in near} <= names
+    assert asked_about <= {name.lstrip("!~") for name in near}
     for name, (yes, no) in near.items():
         assert no and (yes or name.startswith("!")), name
         assert not set(yes) & set(no), name
@@ -230,6 +250,19 @@ def test_all_names_in_russian_or_as_they_are_heard():
         ("A cloud over the canvas", "A cloud over the canvas"),
         ("Get to the power point in the photo shop", "Get to the power point in the photo shop"),
         ("I google the eleven labs", "I google the eleven labs"),
+        # The recogniser writes these in small letters, 35 times of 36; Amazon and Zoom never.
+        ("Open the file in word", "Open the file in Word"),
+        ("I keep my tasks in notion", "I keep my tasks in Notion"),
+        ("We run ads on meta and instagram", "We run ads on Meta and Instagram"),
+        ("I write code in cursor", "I write code in Cursor"),
+        ("I posted it on threads", "I posted it on Threads"),
+        ("He is a man of his word", "He is a man of his word"),
+        ("In a word, the notion of time", "In a word, the notion of time"),
+        ("A cursor blinks on the screen", "A cursor blinks on the screen"),
+        ("She wears shorts, sews with threads", "She wears shorts, sews with threads"),
+        ("A whisper on the runway", "A whisper on the runway"),
+        ("Answer in WhatsApp threads", "Answer in WhatsApp threads"),
+        ("The llama spat, the oracle spoke", "The llama spat, the oracle spoke"),
     ],
 )
 def test_english(said, shown):

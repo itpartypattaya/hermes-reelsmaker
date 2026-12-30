@@ -152,4 +152,4 @@ The speech in the tests is made up. The project never contains anyone's recordin
 
 ## License
 
-[MIT](LICENSE). The Inter font has its own licence, [OFL 1.1](reelsmaker/stage/fonts/OFL.txt). The models are not in this repository, they are downloaded: the face model and Whisper are MIT, TinyASR is [Apache 2.0](reelsmaker/licenses/tinyasr.txt) with Silero VAD (MIT) inside.
+[MIT](LICENSE). The Inter font has its own licence, [OFL 1.1](reelsmaker/stage/fonts/OFL.txt). The models are not in this repository, they are downloaded: the face model and Whisper are MIT, TinyASR is [Apache 2.0](reelsmaker/licenses/tinyasr.txt) with Silero VAD (MIT) inside. The Russian words of `names/ordinary-ru.txt` are out of the Hunspell dictionary of Alexander I. Lebedev, under [its own licence](reelsmaker/licenses/hunspell-ru.txt).

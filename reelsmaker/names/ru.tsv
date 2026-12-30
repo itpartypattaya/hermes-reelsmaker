@@ -1,6 +1,6 @@
 # How names are written, see ../spelling.py. Five columns between tabs:
 # the name	in Russian letters	kind	sure: heard so, means nothing else	ask: heard so, also an ordinary word
-Telegram	Телеграм	social	телеграм,телеграмм	
+Telegram	Телеграм	social	телеграм,=телеграмм	=телеграмма,=телеграмме,=телеграмму,=телеграммой,=телеграммы
 Instagram	Инстаграм	social	инстаграм,инстаграмм,инста	
 Facebook	Фейсбук	social	фейсбук,фэйсбук,фейксбук	
 WhatsApp	Ватсап	social	ватсап,вотсап,вацап,вотсапп,ватсапп,what's app	
@@ -161,7 +161,7 @@ TypeScript	Тайпскрипт	term	тайпскрипт,тайп скрипт,
 Wi-Fi	вайфай	term	вайфай,вай фай	
 Bluetooth	блютус	term	блютуз,блютус,blue tooth	
 USB		term	ю эс би,юэсби	
-оффер		term	офер	афер
+оффер		term	офер	=афер
 лендинг		term	линдинг,лэндинг	
 дедлайн		term	дэдлайн	
 сторис		term	сториз	

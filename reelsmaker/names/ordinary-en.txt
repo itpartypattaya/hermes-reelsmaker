@@ -1,4 +1,4 @@
-# Words that sound like a name, found by tools/ordinary.py for 51ed1176a3e1
+# Words that sound like a name, found by tools/ordinary.py for 9d887a2705b0
 ahab
 alli
 ally
@@ -48,6 +48,7 @@ cock
 codee
 comm
 cr
+cursory
 dari
 daria
 darya
@@ -135,6 +136,7 @@ mack
 marc
 march
 masc
+nation
 paint
 phi
 pint
@@ -144,13 +146,17 @@ pointy
 pres
 qom
 queen
+runaway
 sec
 sennett
 seq
 settable
 sham
 sheath
+shirts
+shortish
 sop
+sorts
 spacey
 spake
 spice
@@ -179,6 +185,8 @@ ticktock
 took
 toot
 tot
+treads
+triads
 triply
 vi
 vida
@@ -197,6 +205,7 @@ what's
 whats
 why
 wii
+wispier
 wren
 wwi
 wwii
