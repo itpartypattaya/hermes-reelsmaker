@@ -224,6 +224,22 @@ def keep_waiting(project: Project, add: Iterable[str] = (), drop: Iterable[str] 
             _write(_file(project, "waiting.json"), {"files": now})
 
 
+def names(project: Project) -> dict[str, list[str]]:
+    """The sources as the person calls them: names of the files by their sha256. In a project a
+    file is named by its content, and one file may have been sent under two names."""
+    return _read(_file(project, "names.json")) or {}
+
+
+def add_name(project: Project, source: dict, name: str) -> None:
+    name = " ".join(name.split())[:200]
+    with hold(_file(project, "names.lock"), wait=10):
+        known = names(project)
+        same = known.setdefault(source["sha256"], [])
+        if name not in same:
+            same.append(name)
+            _write(_file(project, "names.json"), known)
+
+
 def go_on(project: Project, python: str = sys.executable) -> dict:
     """Start the work that was cut off once more, with what it was asked for."""
     state = status(project)
@@ -419,6 +435,7 @@ def _fetch(project: Project, state: dict, say: _Reporter) -> dict:
             whole = fetch.download(found, folder, tick)
             say(step="taking the file in")
             source = helper(sys.executable, "take", project.folder, whole, limit=1800, say=say)
+            add_name(project, source, found["name"])
             taken.append(source["id"])
             whole.unlink()
         except fetch.Stale as error:

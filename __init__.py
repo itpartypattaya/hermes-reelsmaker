@@ -156,6 +156,7 @@ def reelsmaker_open(
                 if not Path(name).is_absolute():
                     raise ProjectError(f"{name}: the path has to be absolute.")
                 taken.append(jobs.helper(_python(ctx), "take", opened.folder, name))
+                jobs.add_name(opened, taken[-1], inbox.name_of(opened, Path(name)))
                 inbox.remember(opened, Path(name))
             except ProjectError as error:
                 refused.append(str(error))
@@ -230,11 +231,13 @@ def _overview(ctx: ToolCall, project: Project) -> dict:
         python = sys.executable if state["kind"] == "setup" else _python(ctx)
         state = jobs.go_on(project, python)
     sources = []
+    names = jobs.names(project)
     for number, source in enumerate(reel.data["sources"], 1):
         known = jobs.analysis(project, source["id"])
         speech = "transcript" in source
         said = "words" if speech else _without_words(known)
         row = {"number": number, "id": source["id"], "kind": source["kind"]}
+        row["names"] = names.get(source["sha256"], [])
         if source["kind"] == "video":
             row |= {"seconds": round(source["frames"] / FPS, 1), "speech": said}
         if source["kind"] == "music":

@@ -63,6 +63,12 @@ def remember(project: Project, path: Path) -> None:
         _write(project.folder / "jobs" / "inbox.json", now)
 
 
+def name_of(project: Project, path: Path) -> str:
+    """A file as the person calls it: in the folder together with its folders."""
+    place = folder(project)
+    return _name(place, path) if place in path.parents else path.name
+
+
 def give_back(removed: Path, place: Path) -> int:
     """The reel is being removed, and the folder may hold the only copies: everything stays at
     `place`, also what is never offered for a reel, but not the uploads of the Studio."""
