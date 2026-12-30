@@ -458,8 +458,8 @@ def reelsmaker_edit(
     project: PROJECT = "",
 ) -> dict | ToolError:
     """Edit the vertical video: cut, restore, move, tighten pauses, fix captions, add clips,
-    inserts, titles and the final card, the camera, the frame, music, the cover, tasks of the instruction,
-    undo. Tell the person what `notes` say."""
+    inserts, titles and the final card, the camera, the frame, music, the cover, tasks of the
+    instruction, undo. Tell the person what `notes` say."""
     try:
         opened = _project(ctx, project)
         for each in edits:
