@@ -31,13 +31,11 @@ def answer(command: str, folder: Path, rest: list[str]) -> Any:
 
         return doctor.check(folder)
     if command == "model":
-        from . import speech
+        from . import tinyasr
 
         faces.download(faces.model_path(Project(folder)))
-        have = speech.installed()
-        if not have:
-            speech.download(next(iter(speech.MODELS)))
-        return (have or speech.installed())[0]
+        tinyasr.download(folder.parent.parent)
+        return tinyasr.NAME
     if command == "brand":  # `folder` is the data folder; fonts and logos are opened here
         action, *values = rest
         if action == "import":

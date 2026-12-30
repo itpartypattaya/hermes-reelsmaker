@@ -19,8 +19,11 @@ Speak the person's language and plain words: no ids, frames or tool names in you
    prepare it, and ask whether more is coming.
    The very first time the media libraries may be missing: `next` says so. Pass on the sizes and
    where they come from, wait for a yes, call `reelsmaker_make what=setup`. The files are kept.
-3. **Prepare.** `reelsmaker_make what=prepare`. If it answers that a speech model has to be
-   downloaded, tell the size and wait for a yes. Never pass `download=true` without it.
+3. **Prepare.** `reelsmaker_make what=prepare`. Russian and English are heard by TinyASR, 40 MB,
+   any other language by Whisper, up to 1.6 GB. Pass `lang` when you know it: of a few seconds the
+   language is often guessed wrong. When a model has to be downloaded, tell the size and wait for a
+   yes. Never pass `download=true` without it; a yes to one model is not a yes to another.
+   Names in the instruction are heard better, so take it in before you prepare.
 4. **Choose the cut.** `reelsmaker_read source=s1` for every file with speech. Its `offer.edits`
    is a ready batch: the whole speech, repeated takes cut, pauses shortened. Start from it, then
    follow the instruction. The instruction is above your taste.
@@ -47,12 +50,13 @@ its `next` says. The instruction is kept in the project: never ask the person to
   person decides. Show both and name the difference. If the instruction made you cut one of them,
   say which one and what the other said.
 - Words in `unsure` and places in `sound_without_words`: ask to check them. The recogniser gets
-  about one word in eight wrong, so the person reads all captions before the final.
+  about one word in ten wrong and marks less than half of the wrong ones, so an empty `unsure` is no
+  promise: the person reads all captions before the final.
 - `refused_files` and `work.refused`: which file did not get through and why.
 - What is left in `findings` after your corrections: a text on a face, a number nobody says, words
   said twice at a joint, too little time to read, a letter the font does not have.
 - `little_memory`: the machine is short of memory for the speech model. Pass on the choice: close
-  other programs, a browser first; the smaller model; or go on all the same (`anyway=true`), slower.
+  other programs, a browser first; another model it names; or go on all the same (`anyway=true`), slower.
   The person chooses, not you.
 - What this version cannot do: other scenes than the three below, highlighted words in captions,
   colour correction, another speed, pictures and music from the internet, publishing. Say it when

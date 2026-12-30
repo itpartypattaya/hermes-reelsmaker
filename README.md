@@ -46,7 +46,15 @@ Not planned: publishing to social networks, stock footage, generated video.
 - **The camera is counted once.** A slow move closer goes on over a cut inside the phrase instead of starting again. Faces are found by a small model (YuNet, 230 KB, MIT) that is downloaded together with the media libraries, after the same yes.
 - **The brand is given once**, for everybody who uses this Hermes. `brand.json`, copies of the fonts and the logo, and rules in the person's own words. Rules that come with an imported folder wait until the person has read them.
 - **It looks before you do.** What it finds is told to the agent and shown in the Studio. It stops nothing: maybe you want exactly that.
-- **Little memory is a question.** On a machine with 8 GB the larger speech model may not fit beside a browser. The plugin says so and lets the person choose.
+- **Little memory is a question.** On a machine with 8 GB the large speech model for other languages may not fit beside a browser. The plugin says so and lets the person choose.
+
+## What works today: the speech
+
+- **Russian and English are heard by [TinyASR](https://github.com/dkaraush/tinyasr)**, 40 MB and 0.3 GB of memory. It is downloaded after your yes from one named version, checked by its sum, and runs as WebAssembly with nothing but a clock: no files, no network. On our recordings it swallowed none of 204 similar phrases said one after another, which is where the larger models lose words.
+- **Any other language is heard by Whisper.** It is up to 1.6 GB, so it is asked about only when such speech is met. You may also name a model yourself: in a Russian podcast the largest one, `large-v3-turbo`, got 6 % of the words wrong where TinyASR got 8 %, and in return it swallowed 12 of 68 similar phrases.
+- **Everything is heard twice**, and the words the two hearings do not agree about are marked. That finds a third to a half of the mistakes, and about one word in ten is wrong: read the captions before the final.
+- **Names from the instruction and the brand** are given to TinyASR as a hint.
+- Tried on Russian speech, live and read aloud, and on English read by a computer voice. Live English speech has not been tried yet.
 
 ## What works today: large files
 
@@ -109,7 +117,7 @@ All edits and their fields are listed in `OPS` at the end of [`reelsmaker/ops.py
 | `reelsmaker/ops.py` | the edits, undo and the messages for the person |
 | `reelsmaker/media.py` | files of the person coming into a project |
 | `reelsmaker/fetch.py`, `inbox.py` | large files: by a link of a cloud disk, from the folder of a reel |
-| `reelsmaker/speech.py` | words by Whisper, edges of words by the sound |
+| `reelsmaker/speech.py`, `tinyasr.py` | words by TinyASR or Whisper, edges of words by the sound |
 | `reelsmaker/repeats.py`, `cutting.py` | repeated takes, phrases, the offered cut |
 | `reelsmaker/faces.py`, `framing.py` | where the faces are, what part of the film is shown and how the camera moves |
 | `reelsmaker/brand.py`, `fonts.py` | brands and their rules, the letters a font has |
@@ -132,10 +140,10 @@ python -m pip install pytest
 python -m pytest tests
 ```
 
-Tests that need ffmpeg, a browser or the speech library are skipped without them. For all of them install `reelsmaker/requirements.txt` and set `REELSMAKER_CHROMIUM` to a Chromium or Chrome when Hermes is not installed.
+Tests that need ffmpeg, a browser or the speech library are skipped without them. For all of them install `reelsmaker/requirements.txt` and set `REELSMAKER_CHROMIUM` to a Chromium or Chrome when Hermes is not installed. How to run the tests that listen with TinyASR itself is said at the top of `tests/test_tinyasr_heard.py`.
 
 The speech in the tests is made up. The project never contains anyone's recordings.
 
 ## License
 
-[MIT](LICENSE). The Inter font has its own licence, [OFL 1.1](reelsmaker/stage/fonts/OFL.txt). The face model is not in this repository; its licence is MIT too.
+[MIT](LICENSE). The Inter font has its own licence, [OFL 1.1](reelsmaker/stage/fonts/OFL.txt). The models are not in this repository, they are downloaded: the face model and Whisper are MIT, TinyASR is [Apache 2.0](reelsmaker/licenses/tinyasr.txt) with Silero VAD (MIT) inside.

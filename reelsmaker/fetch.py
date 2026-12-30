@@ -464,7 +464,7 @@ def _take_rest(found: dict, file: BinaryIO, have: int, tick: Callable[[int], Non
         if status in (401, 403, 404, 410):
             raise Stale("The address of the file has expired.")
         size, first, mark = _measure(status, headers, stream)
-        if (size, mark) != (found["size"], found["mark"]):
+        if size != found["size"] or found["mark"] not in (None, mark):  # None: nobody has seen one
             raise Stale("Another file lies under the link now.")
         if (first or 0) != have:
             raise BadLink("The server cannot go on after a break. Try another disk.", "page")

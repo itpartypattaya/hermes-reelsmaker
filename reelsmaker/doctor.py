@@ -7,7 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import chrome, faces
+from . import chrome, faces, tinyasr
 from .media import SPARE
 
 SYSTEMS = {("Windows", "AMD64"), ("Linux", "x86_64"), ("Darwin", "arm64")}
@@ -42,15 +42,17 @@ def check(folder: Path) -> list[tuple[bool, str]]:
         out.append((False, f"Chromium for captions is not found: {error}"))
 
     try:
-        from .speech import MODELS, installed
+        from .speech import WHISPER, installed
 
-        have = installed()
-        best = next(iter(MODELS))
-        if have:
-            out.append((True, f"Speech model: {have[0]}"))
+        have = installed(folder)
+        if tinyasr.NAME in have:
+            out.append((True, "Speech model for Russian and English: TinyASR"))
         else:
-            size = MODELS[best] / 1000
-            out.append((False, f"No speech model yet: {best}, {size:.1f} GB, is offered in chat"))
+            size = tinyasr.MEGABYTES
+            out.append((False, f"No TinyASR yet, {size} MB, for Russian and English: see the chat"))
+        whisper = [name for name in have if name in WHISPER]
+        other = f"Whisper {whisper[0]}" if whisper else "Whisper is offered when one is met"
+        out.append((True, f"Speech in other languages: {other}"))
     except ImportError as error:
         out.append((False, f"The speech library is not installed: {error.name}"))
 

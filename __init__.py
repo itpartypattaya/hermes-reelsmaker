@@ -334,7 +334,7 @@ def _next(project: Project, reel: Reel, state: dict | None, telegram: bool) -> s
         return "Work is going on. Tell the person the percent and end the turn."
     if how == "failed":
         if state.get("code") == "no_model":
-            return "Pass on what `error` says about the model and wait for the person's yes."
+            return "Do what `error` says about the model. A download needs the person's yes."
         if state.get("code") == "little_memory":
             return "Pass on the choice in `error` and do what the person chooses, nothing unasked."
         return "Say plainly what failed (`error`), and offer to try again."
@@ -609,7 +609,9 @@ def reelsmaker_make(
     ],
     project: PROJECT = "",
     lang: Annotated[str, Field(description="Language of the speech, like ru. Empty: detect.")] = "",
-    model: Annotated[str, Field(description="Speech model, only if the person named one.")] = "",
+    model: Annotated[
+        str, Field(description="Speech model: only if the person or an answer named one.")
+    ] = "",
     download: Annotated[
         bool, Field(description="The person agreed to download the speech model.")
     ] = False,
