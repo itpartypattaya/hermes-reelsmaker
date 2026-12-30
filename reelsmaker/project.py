@@ -591,7 +591,13 @@ class Project:
         return self._transcripts[transcript_id]
 
     def _reel(self, data: Any) -> Reel:
-        reel = Reel(data, self.transcript)
+        try:
+            reel = Reel(data, self.transcript)
+        except schema.Unknown as error:  # and never rolled back to an older revision
+            raise UnknownSchema(
+                f"Project {self.id} was written by a newer version of the plugin ({error}). It is "
+                "whole: ask the person to restart Hermes, which still runs the old one."
+            ) from error
         if data["id"] != self.id:
             raise Invalid(f"the file belongs to project {data['id']}")
         return reel

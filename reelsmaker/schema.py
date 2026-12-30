@@ -23,6 +23,10 @@ class Invalid(ValueError):
     """Data that does not describe a reel. Callers turn it into a ProjectError."""
 
 
+class Unknown(Invalid):
+    """A field that is not known here: a typo in an edit, a newer plugin in a stored reel."""
+
+
 def is_number(value: Any) -> bool:
     return isinstance(value, (int, float)) and not isinstance(value, bool) and math.isfinite(value)
 
@@ -101,7 +105,7 @@ def shape(required: dict, optional: dict | None = None) -> Callable[[Any, str], 
         obj(value, where)
         for name in value:
             if name not in required and name not in optional:
-                raise Invalid(f"{where}: unknown field {name!r}")
+                raise Unknown(f"{where}: unknown field {name!r}")
         for name, check_field in required.items():
             if name not in value:
                 raise Invalid(f"{where}: field {name!r} is missing")

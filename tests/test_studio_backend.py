@@ -306,6 +306,12 @@ def test_a_damaged_project_does_not_hide_the_others(screen, talk, root):
     rows = {row["id"]: row["phase"] for row in screen.get("/reels")["reels"]}
     assert rows == {broken: "broken", talk.project.id: "waiting"}
     assert screen.get(f"/reel/{broken}")["refused"]["code"] == "broken"
+    fresh = talk.project.folder / "reel.json"
+    data = {**json.loads(fresh.read_text(encoding="utf-8")), "smell": "roses"}
+    fresh.write_text(json.dumps(data), encoding="utf-8")
+    rows = {row["id"]: row["phase"] for row in screen.get("/reels")["reels"]}
+    assert rows == {broken: "broken", talk.project.id: "newer"}
+    assert screen.get(f"/reel/{talk.project.id}")["refused"]["code"] == "unknown_schema"
 
 
 # --- edits by hand ----------------------------------------------------------------------------

@@ -203,8 +203,9 @@ class Panel:
                 try:
                     now = show(Project(folder))
                     row |= {"title": now["title"], "phase": now["phase"], "rev": now["rev"]}
-                except ProjectError:
-                    row |= {"title": "", "phase": "broken"}
+                except ProjectError as error:
+                    newer = error.code == "unknown_schema"
+                    row |= {"title": "", "phase": "newer" if newer else "broken"}
                 rows.append(row)
             return {"reels": rows}
 

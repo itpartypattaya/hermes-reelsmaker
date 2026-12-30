@@ -4,6 +4,8 @@ A plugin for [Hermes Agent](https://github.com/NousResearch/hermes-agent) that e
 
 > **Status: early development, not installable yet.** The way from footage to a captioned video works inside Hermes, from the command line and from Telegram, and has been tried there on generated footage. The Studio has been tried in Hermes Desktop on Windows. Titles, the camera, music, covers and brands are written and have been tried on Windows on real footage, in Hermes Desktop too, though not in a conversation with a live model. This page says which is which.
 
+After an update of the plugin restart Hermes: a gateway that keeps running reads new reels with the old code.
+
 ## What it is going to be
 
 It is made for people who film themselves on a phone and do not want to open a video editor.
