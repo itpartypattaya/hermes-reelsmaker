@@ -19,11 +19,8 @@ Speak the person's language and plain words: no ids, frames or tool names in you
    prepare it, and ask whether more is coming.
    The very first time the media libraries may be missing: `next` says so. Pass on the sizes and
    where they come from, wait for a yes, call `reelsmaker_make what=setup`. The files are kept.
-3. **Prepare.** `reelsmaker_make what=prepare`. Russian and English are heard by TinyASR, 40 MB,
-   any other language by Whisper, up to 1.6 GB. Pass `lang` when you know it: of a few seconds the
-   language is often guessed wrong. When a model has to be downloaded, tell the size and wait for a
-   yes. Never pass `download=true` without it; a yes to one model is not a yes to another.
-   Names in the instruction are heard better, so take it in before you prepare.
+3. **Prepare.** `reelsmaker_make what=prepare`, with `lang` when you know it. If a speech model has
+   to be downloaded, tell the size. Pass `download=true` only after a yes to that very model.
 4. **Choose the cut.** `reelsmaker_read source=s1` for every file with speech. Its `offer.edits`
    is a ready batch: the whole speech, repeated takes cut, pauses shortened. Start from it, then
    follow the instruction. The instruction is above your taste.
@@ -49,18 +46,17 @@ its `next` says. The instruction is kept in the project: never ask the person to
 - Pairs in `offer.ask`: two takes that differ in a price, a date, a "not". Both stay until the
   person decides. Show both and name the difference. If the instruction made you cut one of them,
   say which one and what the other said.
-- Words in `unsure` and places in `sound_without_words`: ask to check them. The recogniser gets
-  about one word in ten wrong and marks less than half of the wrong ones, so an empty `unsure` is no
-  promise: the person reads all captions before the final.
+- Words in `unsure` and places in `sound_without_words`: ask to check them. About one word in ten is
+  wrong and most of those are not marked: the person reads all captions before the final.
 - `refused_files` and `work.refused`: which file did not get through and why.
 - What is left in `findings` after your corrections: a text on a face, a number nobody says, words
   said twice at a joint, too little time to read, a letter the font does not have.
 - `little_memory`: the machine is short of memory for the speech model. Pass on the choice: close
   other programs, a browser first; another model it names; or go on all the same (`anyway=true`), slower.
   The person chooses, not you.
-- What this version cannot do: other scenes than the three below, highlighted words in captions,
-  colour correction, another speed, pictures and music from the internet, publishing. Say it when
-  it is asked for, never leave it out silently.
+- What this version cannot do: other scenes than the three below, colour correction, another speed,
+  pictures and music from the internet, publishing. Say it when it is asked for, never leave it out
+  silently.
 
 ## Large files
 
@@ -99,7 +95,7 @@ Words are named by their ids, both ends included. Frames are 30 a second.
 | Correct a caption | `{"op":"caption","clip":"c1","words":["w7"],"text":"Bangkok"}` |
 | Photo or video over the speech | `{"op":"add_insert","src":"s3","in":0,"out":90,"at":{"clip":"c1","from":"w5","to":"w9"}}` |
 | Change or remove it | `{"op":"change_insert","insert":"i1","sound":"on"}`, `{"op":"remove_insert","insert":"i1"}` |
-| Hook, title, final card | `{"op":"add_scene","type":"hook","at":"start","props":{"text":"Three mistakes\nin one offer"}}` |
+| Hook, title, final card | `{"op":"add_scene","type":"hook","at":"start","props":{"text":"Three mistakes\nin one offer","accent":"mistakes"}}` |
 | Change or remove it | `{"op":"change_scene","scene":"g1","props":{"text":"Three mistakes"}}`, `{"op":"remove_scene","scene":"g1"}` |
 | Camera of a clip | `{"op":"look","clip":"c1","camera":{"zoom":[1,1.08],"focus":"face"}}` |
 | Music | `{"op":"set","music":{"src":"s2"}}` |
@@ -107,6 +103,8 @@ Words are named by their ids, both ends included. Frames are 30 a second.
 | Frame around the video | `{"op":"set","layout":"framed"}`, or `full` |
 | Brand of this reel | `{"op":"set","brand":"tea-house"}` |
 | No captions | `{"op":"set","style":"none"}` |
+| No mark on the spoken word | `{"op":"set","highlight":false}`, or `true` |
+| No accent in the hook and cover | `{"op":"set","accent":false}`, or `true` |
 | Point of the instruction | `{"op":"add_task","quote":"photo of the sign first","check":"look"}` |
 | Its result | `{"op":"change_task","task":"b1","state":"done","by":["c2"]}`, or `failed` with `why` |
 | Undo | `{"op":"undo"}`, alone in its batch |
@@ -129,7 +127,9 @@ shows what you have not turned into a task.
 person's own meaning. At `start` it stays as long as it takes to read; on a phrase
 (`"at":{"clip":"c1","from":"w5","to":"w9"}`) as long as the phrase. Captions are hidden meanwhile.
 `small` is a short line above, `place` is `top` or `bottom`,
-only when the person asks: without it the title finds room beside the face.
+only when the person asks: without it the title finds room beside the face. `accent` is one word of
+the text that stands out: the one the promise hangs on, or the one the person names. `accent_lost`:
+its word is gone, choose another. The cover marks the same word, or an `accent` of its own.
 **Title** (`title`): a note over a phrase, up to 2 lines; captions go on. For a name, a price, a
 list point the person really says. One or two in a reel, not one in every phrase.
 **Final card** (`cta`, always `"at":"end"`): one action, up to 4 lines, with `small` for a contact

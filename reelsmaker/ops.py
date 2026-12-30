@@ -770,9 +770,21 @@ def _change_scene(draft: _Draft, args: dict) -> dict:
         draft.in_reel_at_once(args["at"])
     if "props" in args:
         scene["props"] = _merged(scene["props"], args["props"])
+        lost = _drop_accent(scene["props"], args["props"])
+        if lost and draft.data.get("accent") is not False:
+            text = f"“{lost}” is no longer in the text of {scene['id']}, no word stands out there"
+            draft.notes.append(_note("accent_lost", [scene["id"]], f"{text} now; choose another"))
     scene.update(_without(args, "op", "scene", "props"))
     schema.scene(scene, scene["type"])
     return {"scene": scene["id"], "text": f"Changed {_title(scene)}"}
+
+
+def _drop_accent(props: dict, named: dict) -> str:
+    """Take out the accent whose word has left the text, unless this very edit names it: that is a
+    mistake, and the check says so. Returns the word."""
+    if named.get("accent") is None and "accent" in props and schema.accent_at(props) is None:
+        return props.pop("accent")
+    return ""
 
 
 def _add_insert(draft: _Draft, args: dict) -> dict:
@@ -825,6 +837,8 @@ def _set(draft: _Draft, args: dict) -> dict:
         raise Invalid("name at least one field to set")
     if "style" in fields:
         draft.data["captions"] = _merged(draft.data["captions"], {"style": fields.pop("style")})
+    if "highlight" in fields:  # null is the ordinary, and that is on
+        draft.data["captions"]["highlight"] = fields.pop("highlight") is not False
     for name in ("cover", "music"):
         if isinstance(fields.get(name), dict):
             if name == "music" and "src" in fields[name]:
@@ -832,6 +846,9 @@ def _set(draft: _Draft, args: dict) -> dict:
             fields[name] = _merged(draft.data.get(name, {}), fields[name])
             check = {"cover": _COVER, "music": schema.MUSIC}[name]
             check(fields[name], name)
+            if name == "cover":
+                _drop_accent(fields[name], args[name])
+                schema.accented(fields[name], name)
     draft.data.update(_merged(draft.data, fields))
     for name, value in fields.items():
         if value is None:
@@ -964,6 +981,11 @@ def _what_moved(before: Reel, after: Reel, explicit: set[str]) -> list[dict]:
             notes.append(
                 _note("returned", ["cover"], "The frame of the cover is in the reel again")
             )
+    wanted = after.data.get("cover", {}).get("text") and after.data.get("accent") is not False
+    if wanted and schema.cover_accent(before.data) is not None:
+        if schema.cover_accent(after.data) is None:
+            text = "No word stands out on the cover now: the one that did is no longer in the text"
+            notes.append(_note("accent_lost", ["cover"], text))
     return notes
 
 
@@ -993,10 +1015,11 @@ def _mark_for_recheck(before: Reel, after: Reel) -> list[str]:
 def _signatures(reel: Reel) -> dict[str, Any]:
     """For everything a task may point at: what a viewer sees of it, except its time."""
     data = reel.data
-    everywhere = [data.get(name) for name in ("lang", "brand", "layout")]
-    everywhere.append(data["captions"].get("style"))
+    everywhere = [data.get(name) for name in ("lang", "brand", "layout", "accent")]
+    everywhere += [data["captions"].get(name) for name in ("style", "highlight")]
     signatures: dict[str, Any] = {name: data.get(name) for name in REEL_FIELDS}
-    signatures["cover"] = [data.get("cover"), reel.cover_frame() is None]
+    accent = schema.cover_accent(data)  # may come from the hook
+    signatures["cover"] = [data.get("cover"), reel.cover_frame() is None, accent]
     ids = [clip["id"] for clip in data["clips"]]
     over: dict[str, list] = {name: [] for name in ids}
     for element in data["scenes"] + data["inserts"]:
@@ -1040,6 +1063,7 @@ _LOOK_OF_CLIP = {**{name: LOOK[name] for name in ("fit", "move", "sound")}, "cam
 _LOOK_OF_INSERT = {name: LOOK[name] for name in ("fit", "move", "sound")}
 # Checked as the titles are, and like them not in a file: an older one has to open.
 _COVER_FIELDS = {"at": schema.POINT, "text": schema.lines(4), "small": schema.lines(1)}
+_COVER_FIELDS["accent"] = schema.text
 _COVER = schema.shape({}, _COVER_FIELDS)
 _MUSIC = schema.shape(
     {},
@@ -1163,6 +1187,8 @@ OPS: dict[str, tuple[Callable[[_Draft, dict], dict], Callable]] = {
                 "layout": _or_null(schema.LAYOUT),
                 "max_frames": _or_null(schema.frame),
                 "style": _or_null(schema.name),
+                "highlight": _or_null(schema.flag),
+                "accent": _or_null(schema.flag),
                 "cover": _or_null(
                     schema.shape({}, {k: _or_null(v) for k, v in _COVER_FIELDS.items()})
                 ),

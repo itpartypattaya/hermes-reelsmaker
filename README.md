@@ -26,6 +26,7 @@ Not planned: publishing to social networks, stock footage, generated video.
 | A lighter copy of a finished video for Telegram, when it is over 48 MB | works on generated films; not sent to Telegram yet |
 | Chat tools and the skill for Hermes | a live agent has made a draft, three corrections and a final; Hermes Desktop not tried yet |
 | Hook, titles, final card, cover, a frame around the video | works on Windows on two real recordings |
+| The spoken word marked in the captions, an accented word in the hook and on the cover | works on generated films |
 | The crop and the camera follow the face, two people included | works; the agent or the person says who speaks when only one fits |
 | Music of the person, quieter under speech | works |
 | Brand: colours, fonts, logo, closing words, rules, import from `it-reelsmaker` | works |
@@ -43,6 +44,7 @@ Not planned: publishing to social networks, stock footage, generated video.
 ## What works today: the look
 
 - **Titles are drawn by the page the Studio shows.** The hook, the card and the captions break into the same lines in the panel and in the file.
+- **The word that is said is marked.** The phrase stands still and the mark goes with the voice; in a pause it goes out. Correct a word and the others keep their time. One word of the hook stands out too, on the cover as well. Both take the colours of the brand, and dark or light ones when those could not be read. "No highlighting" and "no accent" turn them off, and reels made before it look as they did.
 - **The camera is counted once.** A slow move closer goes on over a cut inside the phrase instead of starting again. Faces are found by a small model (YuNet, 230 KB, MIT) that is downloaded together with the media libraries, after the same yes.
 - **The brand is given once**, for everybody who uses this Hermes. `brand.json`, copies of the fonts and the logo, and rules in the person's own words. Rules that come with an imported folder wait until the person has read them.
 - **It looks before you do.** What it finds is told to the agent and shown in the Studio. It stops nothing: maybe you want exactly that.
@@ -76,7 +78,7 @@ disk, and 1 GB has to stay free.
 A finished video over 48 MB does not fit through the bot either. Asked for in Telegram, it gets a
 lighter copy with a bitrate worked out from its length; the full file stays in the project.
 
-Not there yet: other kinds of scenes, highlighted words in captions, colour correction, a faster voice.
+Not there yet: other kinds of scenes, colour correction, a faster voice.
 
 ## Example
 

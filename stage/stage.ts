@@ -2,17 +2,20 @@
 // in as text only. seek(frame) is a pure function of the frame: no CSS transitions, no timers.
 import { measureText, setMeasureHost } from "./measure";
 import { glue, fitSize } from "./phrase";
-import { buildChunks, bestSplit, toLines, height, GEO, MAX_LINES, MAX_W, LEFT, SUB_BOTTOM, TRACK, inKeep, Word } from "./captions";
+import { buildChunks, bestSplit, toLines, height, GEO, MAX_LINES, MAX_W, LEFT, PAUSE, SUB_BOTTOM, TRACK, inKeep, Word } from "./captions";
 
 const FPS = 30;
 type Css = Partial<CSSStyleDeclaration>;
 // from, to: frames of the reel. zones: where the text may stand, top and bottom in px, the best place first.
 type Scene = { id: string; type: "hook" | "title" | "cta" | "cover"; from: number; to: number; text: string; small?: string;
+  accent?: number;                                                            // which word of the text stands out, from 0
   zones?: [number, number][]; logo?: string };
 type Props = {
-  brand: { primary: string; accent: string; light: string; textOnPrimary: string; textOnAccent: string };
+  brand: { primary: string; accent: string; light: string; textOnPrimary: string; textOnAccent: string; mark: string; textOnMark: string };
   fonts: { heading: string; body: string };
-  captions?: { words: Word[]; top?: number; spans?: [number, number][] };   // spans: seconds of each clip, by "seg" of a word
+  // spans: seconds of each clip, by "seg" of a word. highlight: the phrase stands whole and the word that is said is marked;
+  // without it the words come one by one.
+  captions?: { words: Word[]; top?: number; spans?: [number, number][]; highlight?: boolean };
   scenes?: Scene[];
   frame?: { window: [number, number, number, number]; radius: number; logo?: string };
   debugCode?: boolean;                                                        // frame number as 12 blocks, for the checks
@@ -28,6 +31,8 @@ const clamp = (v: number) => Math.min(1, Math.max(0, v));
 const out3 = (p: number) => 1 - (1 - p) ** 3;
 const in3 = (p: number) => p ** 3;
 const px = (v: number) => `${v}px`;
+// A word on a field of its own. The field goes into the spaces beside it and takes no room: the line stays as it was.
+const own = (side: string): Css => ({ display: "inline-block", padding: `0 ${side}`, margin: `0 -${side}` });
 
 // How a title is set: the largest and the smallest size, lines at most, the width it may take.
 const SET = {
@@ -132,6 +137,15 @@ export const createStage = (host: HTMLElement, P: Props) => {
     const [color, under] = card || quiet ? [brand.textOnPrimary, brand.primary] : [brand.textOnAccent, brand.accent];
     const col = el(on, { position: "absolute", left: "60px", display: "flex", flexDirection: "column", alignItems: "flex-start" });
     const line = (text: string, k: number, css: Css) => boxes.push({ k, box: el(col, { fontFamily: heading, whiteSpace: "pre", ...css }, text) });
+    let word = s.accent ?? -1; // counted down line by line
+    const accent = (box: HTMLElement, text: string) => {
+      const parts = text.split(/(\s+)/), at = 2 * word; // words and the spaces between them in turn
+      word -= (parts.length + 1) / 2;
+      if (at < 0 || at >= parts.length) return;
+      box.textContent = parts.slice(0, at).join("");
+      el(box, { ...own("0.1em"), backgroundColor: brand.mark, color: brand.textOnMark }, parts[at]);
+      box.append(parts.slice(at + 1).join(""));
+    };
     const large: Css = { fontWeight: String(rule.weight), fontSize: px(at.size), lineHeight: "1.08", letterSpacing: "-0.01em" };
     if (card) {
       on.style.backgroundColor = brand.primary;
@@ -142,13 +156,16 @@ export const createStage = (host: HTMLElement, P: Props) => {
     } else {
       col.style.top = px(at.top);
       if (s.small) line(glue(s.small), 0, { fontWeight: "600", fontSize: px(at.small), lineHeight: "1.2", padding: "0.14em 0.35em 0.16em", backgroundColor: brand.primary, color: brand.textOnPrimary });
-      at.lines.forEach((t, k) => line(t, k, { ...large, padding: "0.05em 0.2em 0.08em", backgroundColor: under, color }));
+      at.lines.forEach((t, k) => {
+        line(t, k, { ...large, padding: "0.05em 0.2em 0.08em", backgroundColor: under, color });
+        accent(boxes[boxes.length - 1].box, t);
+      });
       if (s.logo) { const box = el(col, { marginTop: "40px" }); picture(box, s.logo, { width: "360px", height: "120px", objectPosition: "left" }); boxes.push({ box, k: 0 }); }
     }
     return { s, layer: on, boxes, color, under, size: at.size };
   });
 
-  // captions, mode "plate": lines are fixed in advance, words are added as they are said
+  // captions, mode "plate": lines are fixed in advance; the words come as they are said, or all at once with a mark that goes
   type Block = { words: Word[]; lines: Word[][]; size: number; top: number; start: number; end: number; from?: number };
   const text = (l: Word[]) => l.map((w, k) => (k && !w.glue ? " " : "") + w.text).join("");
   const blocks: Block[] = [];
@@ -162,6 +179,9 @@ export const createStage = (host: HTMLElement, P: Props) => {
       if (inKeep(wl[k - 1], wl[k])) return buildChunks(wl.map(({ keep: _k, ...w }) => w), 4, 26).flatMap((c) => fit(c.words)); // as the kit: too long to keep whole
       return [...fit(wl.slice(0, k)), ...fit(wl.slice(k))];
     };
+    // The mark waits for the next word when it comes soon; in a pause it goes out with the end of the word.
+    const said = P.captions.words.filter((w) => !w.mute);
+    said.forEach((w, k) => { const next = said[k + 1]; w.until = next && next.start - w.end < PAUSE ? next.start : w.end; });
     buildChunks(P.captions.words, 4, 26).forEach((c0) => fit(c0.words).forEach((wl, i, all) => {
       const lines = toLines(wl, g, body, true);
       const size = Math.min(g.size, ...lines.map((l) => fitSize({ text: text(l), size: g.size, font: body, weight: g.weight, maxWidth: MAX_W, padEm: g.padH / g.size, ready: true })));
@@ -178,6 +198,21 @@ export const createStage = (host: HTMLElement, P: Props) => {
   const col = el(subs, { position: "absolute", left: px(LEFT), display: "flex", flexDirection: "column", alignItems: "flex-start", gap: px(g.gap) });
   const plates = [0, 1].map(() => el(col, { fontFamily: body, fontWeight: String(g.weight), lineHeight: String(g.lh), letterSpacing: px(TRACK), whiteSpace: "pre",
     backgroundColor: brand.accent, color: brand.textOnAccent, padding: `${g.padT}px ${g.padH}px ${g.padB}px` }, ""));
+
+  // The words of a line stand for as long as the line does; only their colours change.
+  const NONE: Word[] = [], filled: Word[][] = [], spoken = new Map<Word, HTMLElement>();
+  const fill = (plate: HTMLElement, i: number, words: Word[]) => {
+    if (filled[i] === words) return;
+    filled[i]?.forEach((w) => spoken.delete(w));
+    filled[i] = words;
+    plate.textContent = "";
+    words.forEach((w, k) => { if (k && !w.glue) plate.append(" "); spoken.set(w, el(plate, own("8px"), w.text)); });
+  };
+  const paint = (b: Block, t: number) => {
+    const last = b.words.filter((w) => !w.mute && (w === b.words[0] || t >= w.start - 0.03)).pop();
+    const now = last && t < last.until! - 1e-4 ? last : undefined;
+    spoken.forEach((e, w) => { e.style.backgroundColor = w === now ? brand.mark : ""; e.style.color = w === now ? brand.textOnMark : ""; });
+  };
 
   const code = layer();
   const bits = P.debugCode ? Array.from({ length: 12 }, (_, i) => el(code, { position: "absolute", left: px(180 + i * 60), top: "1640px", width: "60px", height: "60px" })) : [];
@@ -206,12 +241,14 @@ export const createStage = (host: HTMLElement, P: Props) => {
     if (b) {
       col.style.top = px(b.top);
       plates.forEach((p, i) => {
-        const shown = (b.lines[i] ?? []).filter((w) => w === b.words[0] || t >= w.start - 0.03);
+        const line = b.lines[i] ?? NONE;
+        const shown = P.captions!.highlight ? line : line.filter((w) => w === b.words[0] || t >= w.start - 0.03);
         show(p, shown.length > 0);
         const s = text(shown);
-        if (p.textContent !== s) p.textContent = s;
+        if (P.captions!.highlight) fill(p, i, line); else if (p.textContent !== s) p.textContent = s;
         p.style.fontSize = px(b.size);
       });
+      if (P.captions!.highlight) paint(b, t);
     }
     show(code, !!P.debugCode);
 

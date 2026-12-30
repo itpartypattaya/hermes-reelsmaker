@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import base64
 import contextlib
+import difflib
 import hashlib
 import json
 import math
@@ -29,11 +30,11 @@ from typing import Any
 import psutil
 
 from . import environment, faces, framing, media, sound
-from .brand import Look, family, layout_of
+from .brand import Look, family, layout_of, mark_of
 from .chrome import PROFILE, Chrome, ChromeError, find_chromium
 from .framing import HEIGHT, WIDTH
 from .project import FPS, Project, ProjectError, Reel
-from .schema import SCENES, Invalid
+from .schema import SCENES, Invalid, accent_at, bare, cover_accent
 from .schema import scene as check_scene
 from .sound import ALONE, LEVEL
 
@@ -52,6 +53,7 @@ SOUND_RATE, FULL_RATE, LEAST_RATE = 200_000, 2_000_000, 300_000
 # Where texts stand, in px from the top: between the interface of the apps above and below. The
 # captions begin at CAPTIONS, or lower when a chin comes there, and end at LOW.
 HIGH, LOW, CAPTIONS, CAPTIONS_LOWEST = 250, 1500, 1290, 1390
+SAID = re.compile(r"[^\W_]|[%$€£₽№&+@#]")  # what a voice says of a text; the rest are marks
 AWAY, UNDER_CHIN = 60, 30  # px between a face and a title, a chin and the captions
 SQUARE = (420, 1500)  # the grid of a profile cuts a cover down to about this
 BT709 = "setparams=color_primaries=bt709:color_trc=bt709:colorspace=bt709:range=tv"
@@ -199,6 +201,8 @@ def _cover(project: Project, reel: Reel, look: Look, clips: list[dict]) -> dict:
         scene = {"id": "cover", "type": "cover", "from": 0, "to": 1, "text": cover["text"]}
         if cover.get("small"):
             scene["small"] = cover["small"]
+        if (accent := cover_accent(reel.data)) is not None:
+            scene["accent"] = accent
         scene["zones"] = _free(seen, *SQUARE)
         stage["scenes"].append(scene)
     return {"clip": out, "stage": stage, "faces": seen}
@@ -208,6 +212,7 @@ def _colours(look: Look) -> dict:
     colors = look.colors
     names = {"textOnPrimary": "text_on_primary", "textOnAccent": "text_on_accent"}
     plain = {name: colors[name] for name in ("primary", "accent", "light")}
+    plain["mark"], plain["textOnMark"] = mark_of(colors)
     return plain | {name: colors[own] for name, own in names.items()}
 
 
@@ -273,6 +278,9 @@ def stage_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
             boxes = [box for _, box in seen.between(*place)]
             side = props.get("place")
             row["zones"] = [_side(side, boxes, high, low)] if side else _free(boxes, high, low)
+            accent = accent_at(props)
+            if accent is not None and reel.data.get("accent") is not False:
+                row["accent"] = accent
         scenes.append(row)
     if scenes:
         stage["scenes"] = scenes
@@ -284,6 +292,8 @@ def stage_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
             for n in [last - first]
         ]
         stage["captions"] = {"words": words, "spans": spans, "top": top}
+        if reel.data["captions"].get("highlight"):
+            stage["captions"]["highlight"] = True
     return stage
 
 
@@ -319,16 +329,55 @@ def caption_words(reel: Reel) -> list[dict]:
         while i < hi:
             fix = fixes.get(words[i].id)
             count = len(fix["words"]) if fix else 1
-            text = fix["text"].split() if fix else [words[i].text]
-            start, end = at(words[i].shown[0]), at(words[i + count - 1].shown[1])
+            heard = [(w.text, at(w.shown[0]), at(w.shown[1])) for w in words[i : i + count]]
             i += count
-            if end <= start:  # a shift by hand has taken the whole word out of the clip
+            if heard[-1][2] <= heard[0][1]:  # a shift by hand has taken it all out of the clip
                 continue
-            step = (end - start) / max(1, len(text))
-            for k, piece in enumerate(text):
-                begin = round(start + k * step, 4)
-                finish = round(start + (k + 1) * step, 4)
-                out.append({"text": piece, "start": begin, "end": finish, "seg": number})
+            for text, start, end in _timed(heard, fix["text"].split()) if fix else heard:
+                row = {"text": text, "start": round(start, 4), "end": round(end, 4), "seg": number}
+                if not SAID.search(text):
+                    row["mute"] = True
+                out.append(row)
+    return out
+
+
+def _timed(heard: list[tuple], written: list[str]) -> list[tuple]:
+    """When each word of a correction is said. A word that was only spelled otherwise keeps its
+    time; where their number has changed, the new ones share the time of the old by letters, and a
+    word that was put in shares with its neighbour. Marks alone take no time."""
+    if not written:
+        return []
+    said = [word for word in written if SAID.search(word)] or written
+    match = difflib.SequenceMatcher(
+        None, [bare(word) for word, _, _ in heard], [bare(word) for word in said], autojunk=False
+    )
+    groups: list[list[int]] = []  # [first, last) of the words heard and of the words written
+    for kind, a, b, c, d in match.get_opcodes():
+        if kind == "delete":
+            continue
+        if b - a == d - c:
+            groups += [[a + k, a + k + 1, c + k, c + k + 1] for k in range(b - a)]
+        elif kind == "replace":
+            groups.append([a, b, c, d])
+        elif groups:
+            groups[-1][3] = d
+    groups[0][2] = 0  # what was put in before the first word
+    times = []
+    for a, b, c, d in groups:
+        start, end = heard[a][1], heard[b - 1][2]
+        letters = [max(1, len(SAID.findall(word))) for word in said[c:d]]
+        for k in range(d - c):
+            before, share = sum(letters[:k]), letters[k]
+            step = (end - start) / sum(letters)
+            times.append((start + before * step, start + (before + share) * step))
+    out, k = [], 0
+    for word in written:
+        if k < len(said) and word == said[k]:
+            out.append((word, *times[k]))
+            k += 1
+        else:
+            silent = times[k - 1][1] if k else times[0][0]
+            out.append((word, silent, silent))
     return out
 
 

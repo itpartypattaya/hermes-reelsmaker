@@ -2,10 +2,10 @@
 import { measureText } from "./measure";
 import { noBreak, fitSize } from "./phrase";
 export type Word = { text: string; start: number; end: number; seg: number; src?: number; glue?: boolean; phrase?: string;
-  speaker?: string; keep?: string };
+  speaker?: string; keep?: string; mute?: boolean; until?: number }; // mute: marks nobody says; until: see stage.ts
 export type Chunk = { words: Word[]; start: number; end: number };
 
-const PAUSE = 0.25; // s: a pause this long ends a chunk (typography.md: by phrases and pauses)
+export const PAUSE = 0.25; // s: a pause this long ends a chunk (typography.md: by phrases and pauses)
 // the full-width marks of Chinese and Japanese too, here and in bestSplit
 const SENTENCE_END = /[.!?\u2026\u3002\uff01\uff1f\uff61]["\u00bb\u201d\u300d\u300f\uff09)]*$/;
 
