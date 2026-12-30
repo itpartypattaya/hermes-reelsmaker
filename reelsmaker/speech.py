@@ -14,8 +14,9 @@ another way. Where the second hearing has several words more, its version is tak
 not agree about are the doubtful words. That finds a third of the mistakes, with Whisper about a
 half: nobody may be told that the rest is right.
 
-What Whisper has heard in such a place is told too, and never taken by itself: of 39 such places
-it was nearer to the truth in 24 and TinyASR in 13. Who knows what is meant can mostly tell.
+What the largest Whisper has heard in such a place is told too, and never taken by itself: of 39
+such places it was nearer to the truth in 24 and TinyASR in 13. Who knows what is meant can mostly
+tell. The small one was nearer in 21 of 91: its words are only a reason to doubt.
 """
 
 from __future__ import annotations
@@ -45,6 +46,7 @@ CHECKED = (
 TEMPO = 1.07  # of the second hearing of TinyASR: the same way at the same speed errs the same
 BEFORE = (1.5, 3.0, 6.0)  # s of speech before an empty place, to hear it with
 APART = 2.0  # s between the times two hearings give to one word; those of Whisper are rough
+OFFERS = "large-v3-turbo"  # whose words are shown beside those of TinyASR
 LOST = 3  # so many words more in one place of the second hearing were lost by the first one
 MARKS = ' .,!?…:;«»„“”"()—–'  # around words; a minus is not one of them
 
@@ -170,7 +172,7 @@ def hear(
         words, _ = listen(sound, language, lambda share: progress(0.5 * share))
         others, _ = second(sound, language, lambda share: progress(0.5 + 0.4 * share))
         words = _compared(words, others)
-        if not checker:  # its own second hearing is no better than the first one
+        if checker != OFFERS:
             words = [word._replace(other="", run=1) for word in words]
         # A place may stay without a word in both hearings and in any way of hearing it alone, and
         # give them together with what was said before it, sometimes less of that, sometimes more.

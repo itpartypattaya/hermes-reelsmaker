@@ -417,9 +417,13 @@ def test_a_place_left_empty_is_heard_again_together_with_what_was_said_before_it
     assert doubted(words) == ["это", "цена"]
 
 
-@pytest.mark.parametrize("checker", [None, "large-v3-turbo"])
-def test_only_whisper_offers_its_own_words(monkeypatch, empty, checker):
-    """From the two hearings to the file the agent and the Studio read, numbers of words and all."""
+@pytest.mark.parametrize(
+    ("checker", "offers"),
+    [(None, False), ("small", False), ("medium", False), ("large-v3-turbo", True)],
+)
+def test_only_the_largest_whisper_offers_its_words(monkeypatch, empty, checker, offers):
+    """Of the words of the small one two in three are worse than those they would replace.
+    From the two hearings to the file the agent and the Studio read, numbers of words and all."""
     import reelsmaker.media
 
     np = pytest.importorskip("numpy")
@@ -444,9 +448,9 @@ def test_only_whisper_offers_its_own_words(monkeypatch, empty, checker):
     monkeypatch.setattr(speech, "stretches", lambda sound: [(0.1, 1.9)])
     jobs._prepare(empty.project, {"options": {}}, quiet)
     note = jobs.analysis(empty.project, "s1")
-    assert [word for word, _ in note["unsure"]] == ["w3", "w4"], "doubted in both cases"
+    assert [word for word, _ in note["unsure"]] == ["w3", "w4"], "doubted in every case"
     pair = {"words": ["w3", "w4"], "heard": "чай там", "other": "чайник нам"}
-    assert jobs.heard_otherwise(empty.project, empty.reel, "s1") == ([pair] if checker else [])
+    assert jobs.heard_otherwise(empty.project, empty.reel, "s1") == ([pair] if offers else [])
 
 
 def test_short_words_at_the_edges_of_a_phrase_are_words_of_it():
