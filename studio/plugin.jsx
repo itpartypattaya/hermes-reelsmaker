@@ -24,7 +24,10 @@ export default {
     ctx.onEvent(`plugin.${ID}.changed`, event => { for (const listener of heard) listener(event?.payload) })
 
     const render = () => <Studio ctx={ctx} net={net} news={news} />
-    const openPanel = () => host.openWorkspace(ID, { surface: 'tool-panel', title: ctx.i18n.t('studio'), minWidth: '22rem', render })
+    let closePanel
+    const openPanel = () => { closePanel = host.openWorkspace(ID, { surface: 'tool-panel', title: ctx.i18n.t('studio'), minWidth: '22rem', render }) }
+    // Hermes leaves the panel open when the plugin is reloaded or switched off, still with the old code in it
+    ctx.onDispose(() => closePanel?.())
     const openReel = reel => { show(reel); openPanel() }
     ctx.registerMany([
       { id: 'page', area: ROUTES_AREA, data: { path: PATH }, render },

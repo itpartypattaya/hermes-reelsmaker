@@ -277,7 +277,7 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
   .shot .pl .hook{font-size:14.5cqi}
   .stepper{grid-template-columns:1fr 30px 30px}
   .man{gap:14px}.man .trans{padding:0}
-  .man-top{gap:28px;height:clamp(280px,calc(100cqh - 350px),560px)}.man-top .insp{flex:0 0 15rem}
+  .man-top{gap:28px;height:clamp(200px,calc(100cqh - 350px),560px)}.man-top .insp{flex:0 0 15rem}
   .man-side{min-width:0;overflow:auto;flex:1;scrollbar-width:thin}.man-side .read .txt{font-size:16px}.man-side .gone{font-size:14px}.man-side .read{gap:8px}.trans>.play:first-child{margin-left:-8px}
   .tl{grid-template-columns:116px minmax(0,1fr)}.tl .ic span em{display:inline}
   .tl{--hc:60px;--hs:32px;--ht:26px;--hv:34px}.blk{padding:0 9px;font-size:13px}.lane[data-l=text] .blk{font-size:12.5px}

@@ -29,7 +29,8 @@ const seen = () => box()?.offsetParent != null
 export const composer = {
   getDraft: async () => (seen() ? box().value || null : null),
   setDraft: async (_, text) => { if (!seen()) return false; box().value = text; return true },
-  insertText: async (_, text, { mode } = {}) => { if (!seen()) return false; box().value = mode === 'prefix' ? text + box().value : box().value + text; return true },
+  // the ends are cut, as in Hermes
+  insertText: async (_, text, { mode } = {}) => { if (!seen()) return false; text = text.trim(); box().value = mode === 'prefix' ? text + box().value : box().value + text; return true },
   focus: () => box().focus()
 }
 export const host = { state: { busy }, composer, openWorkspace: (id, options) => globalThis.openStudio(options.render) }

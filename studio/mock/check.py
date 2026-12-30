@@ -362,7 +362,7 @@ def hand(bench: Bench) -> None:
     page.locator(".shot").nth(2).click()
     page.wait_for_timeout(200)
     second = page.input_value("#composer")
-    ok("a press on a frame puts its mark into the chat", mark[:2] == "0:", mark)
+    ok("a press on a frame puts its mark into the chat", mark[:2] == "0:" and mark[-1] == " ", mark)
     ok(
         "the next mark replaces the first, the words stay",
         second.endswith("короче") and mark not in second,
@@ -564,6 +564,17 @@ def trouble(bench: Bench) -> None:
     ok("an empty reel asks for files", page.locator(".empty .btn").is_visible())
     page.evaluate("mock.lang.set('en')")
     ok("another language at once", "Send videos" in page.locator(".empty h2").inner_text())
+
+    page.evaluate("mock.item('palette').data.run()")
+    opened = page.locator(".reel-studio").count()
+    page.evaluate("mock.leave.forEach(act=>act())")
+    page.wait_for_timeout(200)
+    left = page.locator(".reel-studio").count()
+    ok(
+        "a plugin that is reloaded takes its panel away",
+        (opened, left) == (1, 0),
+        f"{opened} {left}",
+    )
     page.context.close()
 
 
