@@ -22,9 +22,10 @@ import math
 from collections.abc import Callable
 from typing import Any
 
-from . import schema
-from .project import FPS, Conflict, Project, ProjectError, Reel
+from . import brand, schema, spelling
+from .project import FPS, Conflict, Project, ProjectError, Reel, Word
 from .schema import LOOK, REEL_FIELDS, Invalid, montage, parts_of
+from .spelling import Found
 
 # Edits that leave the edit itself alone; an undo passes them by.
 PAPERWORK = (
@@ -90,7 +91,7 @@ def _apply(project: Project, first: Reel, edits: list[dict]) -> tuple[dict, dict
     recheck: dict[str, None] = {}
     new: list[str] = []  # the clip added last in this batch and all that was divided off it
     for number, args in enumerate(edits, 1):
-        draft = _Draft(reel)
+        draft = _Draft(reel, project)
         try:
             if args.get("clip") == NEW:
                 if not new:
@@ -180,8 +181,9 @@ class _Draft:
     `reel` stays the state before the edit.
     """
 
-    def __init__(self, reel: Reel):
+    def __init__(self, reel: Reel, project: Project):
         self.reel = reel
+        self.project = project
         self.data = copy.deepcopy(reel.data)
         self.order = copy.deepcopy(reel.order)
         self.off = {piece["id"] for piece in reel.data["dropped"]}
@@ -531,6 +533,7 @@ def _add_clip(draft: _Draft, args: dict) -> dict:
         raise Invalid("name the words 'from' and 'to', or the frames 'in' and 'out'")
     clip.setdefault("in", 0)
     draft.order.insert(draft.slot(args["after"]), clip)
+    _write_names(draft, [clip])
     return {"clip": clip["id"], "text": f"Added clip {clip['id']} from {args['src']}"}
 
 
@@ -727,6 +730,43 @@ def _explain_trim(draft: _Draft, clip: dict, before: tuple, after: tuple) -> Non
 # --- captions, scenes, inserts ----------------------------------------------------------------
 
 
+def names_in(project: Project, data: dict, words: list[Word]) -> list[tuple[Found, list[Word]]]:
+    """The names of the lists and of the person among these words, as this reel writes them."""
+    look = brand.Look(project, data.get("brand"))
+    found = spelling.found(
+        [word.text for word in words],
+        data.get("lang"),
+        data["captions"].get("names", "heard"),
+        look.data.get("words"),
+        look.data["name"],
+        data["brief"]["text"],
+    )
+    return [(name, words[name.lo : name.hi]) for name in found]
+
+
+def _write_names(draft: _Draft, clips: list[dict]) -> None:
+    """Caption fixes for the names that mean nothing else. What a hand has fixed stays."""
+    fixes = draft.data["captions"]["edits"]
+    taken = {(fix["clip"], word) for fix in fixes for word in fix["words"]}
+    told: dict[str, list[str]] = {}
+    for clip in clips:
+        if "from" not in clip:
+            continue
+        transcript = draft.reel.words_of(clip)
+        lo, hi = transcript.index[clip["from"]], transcript.index[clip["to"]] + 1
+        for name, run in names_in(draft.project, draft.data, transcript.words[lo:hi]):
+            words = [word.id for word in run]
+            if not name.sure or taken & {(clip["id"], word) for word in words}:
+                continue
+            fixes.append({"clip": clip["id"], "words": words, "text": name.text, "auto": True})
+            said = " ".join(word.text for word in run)
+            told.setdefault(f"“{said}” → “{name.text}”", []).append(f"{clip['id']} {words[0]}")
+    if told:
+        text = "; ".join(f"{change} ({', '.join(places)})" for change, places in told.items())
+        ids = [clip["id"] for clip in clips]
+        draft.notes.append(_note("names", ids, f"Names in the captions are written so: {text}"))
+
+
 def _caption(draft: _Draft, args: dict) -> dict:
     """Show other text for these words. An empty text hides them, null returns the recognised."""
     clip = draft.playing(args["clip"])
@@ -734,6 +774,12 @@ def _caption(draft: _Draft, args: dict) -> dict:
     for fix in draft.data["captions"]["edits"]:
         if fix["clip"] == clip["id"] and set(fix["words"]) & set(words):
             back += [word for word in fix["words"] if word not in words]
+            if fix.get("auto") and args["text"] is None:
+                # Kept as heard by the will of the person: the lists leave it alone from now on.
+                run = draft.reel.words_of(clip)
+                said = " ".join(run.words[run.index[word]].text for word in fix["words"])
+                fixes.append({"clip": clip["id"], "words": fix["words"], "text": said})
+                back = [word for word in back if word not in fix["words"]]
         else:
             fixes.append(fix)
     if args["text"] is not None:
@@ -839,6 +885,11 @@ def _set(draft: _Draft, args: dict) -> dict:
         draft.data["captions"] = _merged(draft.data["captions"], {"style": fields.pop("style")})
     if "highlight" in fields:  # null is the ordinary, and that is on
         draft.data["captions"]["highlight"] = fields.pop("highlight") is not False
+    if "names" in fields:
+        captions = draft.data["captions"]
+        captions["names"] = fields.pop("names") or "official"
+        captions["edits"] = [fix for fix in captions["edits"] if not fix.get("auto")]
+        _write_names(draft, draft.order)
     for name in ("cover", "music"):
         if isinstance(fields.get(name), dict):
             if name == "music" and "src" in fields[name]:
@@ -1189,6 +1240,7 @@ OPS: dict[str, tuple[Callable[[_Draft, dict], dict], Callable]] = {
                 "style": _or_null(schema.name),
                 "highlight": _or_null(schema.flag),
                 "accent": _or_null(schema.flag),
+                "names": _or_null(schema.one_of(*spelling.MODES)),
                 "cover": _or_null(
                     schema.shape({}, {k: _or_null(v) for k, v in _COVER_FIELDS.items()})
                 ),

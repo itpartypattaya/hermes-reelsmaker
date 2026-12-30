@@ -60,6 +60,7 @@ BY_HAND = {
     "cut": {"clip"},
     "restore": {"piece"},
     "join": {"clip"},
+    "caption": {"clip", "words", "text"},
     "change_scene": {"scene", "at"},
     "change_insert": {"insert", "at"},
     "set": {"music"},
@@ -101,6 +102,8 @@ def _check_by_hand(edits: list[dict]) -> None:
         allowed = BY_HAND.get(str(each.get("op")))
         if allowed is None or not set(each) <= allowed | {"op"}:
             raise Refused("refused", "The Studio cannot make this edit, write it in the chat.")
+        if each["op"] == "caption" and each.get("text", "") is not None:
+            raise Refused("refused", "Here a caption only goes back to what was heard.")
         if each["op"] == "trim":
             trim = each.get("trim")
             if isinstance(trim, list) and any(isinstance(v, int) and abs(v) > SHIFT for v in trim):

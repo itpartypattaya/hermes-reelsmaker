@@ -14,7 +14,7 @@ from hermes_sdk import CliContext, Plugin, ToolCall, ToolError
 from pydantic import Field
 
 from .reelsmaker import brand, checks, cutting, environment, faces, fetch, framing, inbox, jobs
-from .reelsmaker.ops import edit, edit_now
+from .reelsmaker.ops import edit, edit_now, names_in
 from .reelsmaker.project import FPS, NotFound, Project, ProjectError, Reel, _write
 
 plugin = Plugin()
@@ -434,6 +434,11 @@ def _source(project: Project, reel: Reel, source_id: str, page: int) -> dict:
             row["unsure"] = doubt
         rows.append(row)
     out = {"source": source_id, "lang": known.get("lang"), **_paged(rows, page)}
+    names = {"names": [], "names_to_ask": []}
+    for name, run in names_in(project, reel.data, words.words):
+        row = {"words": [word.id for word in run], "heard": " ".join(word.text for word in run)}
+        names["names" if name.sure else "names_to_ask"].append({**row, "written": name.text})
+    out |= {kind: rows for kind, rows in names.items() if rows and page == 1}
     if page == 1:
         out["offer"] = cutting.offer(source_id, words, known.get("lang"))
         out["sound_without_words"] = _moments(known)
@@ -674,7 +679,14 @@ def reelsmaker_brand(
     brand_name: Annotated[
         str, Field(description="Short latin name like tea-house. Empty: the default brand.")
     ] = "",
-    fields: Annotated[dict | None, Field(description="For save, see the skill.")] = None,
+    fields: Annotated[
+        dict | None,
+        Field(
+            description="For save, see the skill. `words`: how this person writes names, "
+            '{"Green Garden": ["грин гарден"]}: as written, then as heard. Afterwards '
+            '{"op":"set","names":null} writes them into a reel that is already cut.'
+        ),
+    ] = None,
     folder: Annotated[str, Field(description="For import: absolute path of the folder.")] = "",
     rule: Annotated[str, Field(description="For rule: the person's words, one thought.")] = "",
 ) -> dict | ToolError:

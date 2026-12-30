@@ -4,8 +4,8 @@ import { Bar, cardOf, Icon, megabytes, nameOf } from './bits.jsx'
 import { allWords, clock as clockText, find, tenths } from './model.js'
 import { Player, useClock, useStill } from './player.jsx'
 
-export function Read({ studio, side, word, setWord, cuts = true, onCut, mark }) {
-  const { t, reel, clock, lang } = studio
+export function Read({ studio, side, word, setWord, cuts = true, onCut, mark, edit }) {
+  const { t, reel, clock, lang, editable } = studio
   const now = useClock(clock, at => { for (const clip of reel.clips) for (const each of clip.words) if (at.frame >= each.start && at.frame < each.end) return `${clip.clip}/${each.id}`; return '' })
   const card = cardOf(reel)
   return <div className="read">{reel.clips.map(clip => {
@@ -22,8 +22,8 @@ export function Read({ studio, side, word, setWord, cuts = true, onCut, mark }) 
           onClick={() => { clock.seek(each.start); setWord?.(word === key ? '' : key) }} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); clock.seek(each.start); setWord?.(word === key ? '' : key) } }}>{each.text}</span> </Fragment>
       })}</span>
       {gone(clip.at + clip.n)}</div>
-      {picked && !side && <div className="pop"><b>«{picked.text}»</b>{picked.doubt && <span className="dim">{t('unsure')}</span>}<div className="row">
-        <button className="btn sm" onClick={() => { clock.seek(Math.max(0, picked.start - 15)); clock.play(true) }}><Icon name="play" />{t('listen')}</button><button className="btn sm" onClick={() => mark(picked.start, t('fixWord', picked.text), true)}>{t('fixInChat')}</button></div></div>}</div>
+      {picked && !side && <div className="pop"><b>«{picked.text}»</b>{picked.heard && <span className="dim">{t('heardAs', picked.heard)}</span>}{picked.doubt && <span className="dim">{t('unsure')}</span>}<div className="row">
+        <button className="btn sm" onClick={() => { clock.seek(Math.max(0, picked.start - 15)); clock.play(true) }}><Icon name="play" />{t('listen')}</button><button className="btn sm" onClick={() => mark(picked.start, t('fixWord', picked.text), true)}>{t('fixInChat')}</button>{picked.heard && edit && <button className="btn sm" data-act="asHeard" disabled={!editable} onClick={() => edit({ op: 'caption', clip: clip.clip, words: picked.words, text: null })}>{t('asHeard')}</button>}</div></div>}</div>
   })}{card && <div className="par"><span className="mono">{clockText(card.start)}</span><div className="txt"><div className="onscr">{t('card')}: <b>{card.text.replace(/\n/g, ' ')}</b></div></div></div>}</div>
 }
 

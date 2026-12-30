@@ -390,6 +390,8 @@ function describe(t, changes) {
       return t("coverChanged");
     if ("accent" in fields)
       return t(fields.accent === false ? "accentOff" : "accentOn");
+    if ("names" in fields)
+      return t(fields.names === "russian" ? "namesRussian" : fields.names === "heard" ? "namesHeard" : "namesOwn");
     if ("highlight" in fields)
       return t(fields.highlight === false ? "markOff" : "markOn");
     if ("brand" in fields || "layout" in fields)
@@ -2009,8 +2011,8 @@ import { useEffect as useEffect3, useLayoutEffect as useLayoutEffect2, useMemo a
 // studio/tabs.jsx
 import { Fragment as Fragment3, useMemo as useMemo3, useRef as useRef2, useState as useState3 } from "react";
 import { jsx as jsx4, jsxs as jsxs4 } from "react/jsx-runtime";
-function Read({ studio, side, word, setWord, cuts = true, onCut, mark }) {
-  const { t, reel, clock: clock2, lang } = studio;
+function Read({ studio, side, word, setWord, cuts = true, onCut, mark, edit }) {
+  const { t, reel, clock: clock2, lang, editable } = studio;
   const now = useClock(clock2, (at) => {
     for (const clip of reel.clips)
       for (const each of clip.words)
@@ -2103,6 +2105,10 @@ function Read({ studio, side, word, setWord, cuts = true, onCut, mark }) {
                     "»"
                   ]
                 }),
+                picked.heard && /* @__PURE__ */ jsx4("span", {
+                  className: "dim",
+                  children: t("heardAs", picked.heard)
+                }),
                 picked.doubt && /* @__PURE__ */ jsx4("span", {
                   className: "dim",
                   children: t("unsure")
@@ -2127,6 +2133,13 @@ function Read({ studio, side, word, setWord, cuts = true, onCut, mark }) {
                       className: "btn sm",
                       onClick: () => mark(picked.start, t("fixWord", picked.text), true),
                       children: t("fixInChat")
+                    }),
+                    picked.heard && edit && /* @__PURE__ */ jsx4("button", {
+                      className: "btn sm",
+                      "data-act": "asHeard",
+                      disabled: !editable,
+                      onClick: () => edit({ op: "caption", clip: clip.clip, words: picked.words, text: null }),
+                      children: t("asHeard")
                     })
                   ]
                 })
@@ -3759,6 +3772,7 @@ function Studio({ ctx, net, news }) {
   else if (tab === "text")
     content = /* @__PURE__ */ jsx6(TextTab, {
       studio,
+      edit,
       word,
       setWord,
       mark,
@@ -4469,6 +4483,9 @@ var STRINGS = {
     markOff: "The spoken word is not marked",
     accentOn: "Accent in the hook is on",
     accentOff: "Accent in the hook is off",
+    namesOwn: "Names are written as their owners write them",
+    namesRussian: "Names are written in Russian letters",
+    namesHeard: "Names are written as they were heard",
     brandChanged: "Look of the reel changed",
     musicLevel: (n) => `Music: ${n} dB`,
     notes: {
@@ -4512,6 +4529,8 @@ var STRINGS = {
     noWords: "no words",
     textLater: "The text appears when the speech is read.",
     fixWord: (said) => `fix the caption “${said}”: `,
+    heardAs: (said) => `Heard: “${said}”.`,
+    asHeard: "As it was heard",
     noBrief: "There is no instruction yet. Write in the chat what the reel should be.",
     notUnderstood: "It is not a part of any task. Answer in the chat what is meant.",
     checkYourself: "Code cannot check this, look yourself.",
@@ -4725,6 +4744,9 @@ var STRINGS = {
     markOff: "Подсветка слова выключена",
     accentOn: "Акцент в хуке включён",
     accentOff: "Акцент в хуке выключен",
+    namesOwn: "Названия пишутся официально",
+    namesRussian: "Названия пишутся по-русски",
+    namesHeard: "Названия пишутся как услышаны",
     brandChanged: "Изменён вид ролика",
     musicLevel: (n) => `Музыка: ${n} дБ`,
     notes: {
@@ -4768,6 +4790,8 @@ var STRINGS = {
     noWords: "без слов",
     textLater: "Текст появится, когда закончу расшифровку.",
     fixWord: (said) => `исправь в субтитрах «${said}»: `,
+    heardAs: (said) => `Услышано: «${said}».`,
+    asHeard: "Как услышано",
     noBrief: "Инструкции пока нет. Напиши в чате, каким должен быть ролик.",
     notUnderstood: "Не попало ни в один пункт. Ответь в чате, что имелось в виду.",
     checkYourself: "Кодом это не проверить, посмотри сам.",

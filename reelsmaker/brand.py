@@ -55,6 +55,18 @@ def _short(value: Any, where: str) -> None:
         raise Invalid(f"{where}: too long, 300 letters at most")
 
 
+def _said_so(value: Any, where: str) -> None:
+    """{as it is written: [as it is heard, ...]}, the words of this person."""
+    schema.obj(value, where)
+    if len(value) > 300:
+        raise Invalid(f"{where}: 300 words at most")
+    for written, heard in value.items():
+        _short(written, where)
+        if not written.strip():
+            raise Invalid(f"{where}: a word has no letters")
+        schema.list_of(_short)(heard, f"{where}.{written}")
+
+
 colour = schema.matching(r"#[0-9a-fA-F]{6}", "a colour like #1F6F5C")
 COLOURS = schema.shape({}, dict.fromkeys(PLAIN, colour))
 _FILES = {
@@ -70,6 +82,7 @@ _WORDS = {
     "cta": schema.shape({}, {"text": schema.lines(4), "small": schema.lines(2)}),
     "contacts": schema.list_of(_short),
     "forbidden_words": schema.list_of(_short),
+    "words": _said_so,
 }
 BRAND = schema.shape({"name": _short, "colors": COLOURS}, {**_WORDS, **_FILES})
 

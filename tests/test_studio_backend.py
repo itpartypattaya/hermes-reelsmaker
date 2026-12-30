@@ -849,3 +849,28 @@ def test_a_new_camera_is_shown_as_the_place_that_changed(screen, cut):
     cut.edit({"op": "look", "clip": clip, "camera": {"zoom": [1.1, 1.1]}})
     last = screen.get(f"/reel/{cut.project.id}")["reel"]["last"]
     assert last["frame"] >= cut.reel.starts[clip]
+
+
+def test_a_name_from_the_lists_shows_what_was_heard_and_goes_back_by_hand(screen, empty):
+    words = [("чат", 0, 0.3), ("джипити", 0.4, 0.7), ("молодец", 0.8, 1.2)]
+    file = {"file": "sources/s1.mp4", "sha256": "a" * 64, "kind": "video", "frames": 60}
+    empty.edit(
+        {"op": "add_source", **file, "transcript": empty.project.write_transcript(words)},
+        {"op": "add_clip", "src": "s1", "from": "w1", "to": "w3", "after": "end"},
+    )
+    folder = empty.project.folder / "analysis"
+    folder.mkdir(exist_ok=True)
+    note = {"sha256": "a" * 64, "unsure": [["w2", 0.3]]}
+    (folder / "s1.json").write_text(json.dumps(note), encoding="utf-8")
+    row = look(screen, empty)["clips"][0]["words"][0]
+    assert (row["text"], row["heard"], row["words"]) == ("ChatGPT", "чат джипити", ["w1", "w2"])
+    assert row["doubt"], "it was hardly heard, however it is written"
+
+    path = f"/reel/{empty.project.id}/edit"
+    change = {"op": "caption", "clip": "c1", "words": ["w1", "w2"]}
+    refused = screen.post(path, {"base_rev": empty.reel.rev, "edits": [{**change, "text": "x"}]})
+    assert refused["refused"]["code"] == "refused"
+    assert "refused" in screen.post(path, {"base_rev": empty.reel.rev, "edits": [change]})
+    screen.post(path, {"base_rev": empty.reel.rev, "edits": [{**change, "text": None}]})
+    row = look(screen, empty)["clips"][0]["words"][0]
+    assert row["text"] == "чат джипити" and "heard" not in row

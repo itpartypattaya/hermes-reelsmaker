@@ -220,10 +220,16 @@ REEL = shape(
         "clips": list_of(shape(CLIP, CLIP_OPTIONAL)),
         "dropped": list_of(shape({**CLIP, "after": name}, {**CLIP_OPTIONAL, "why": text})),
         "captions": shape(
-            {"edits": list_of(shape({"clip": ident, "words": list_of(ident), "text": text}))},
+            {
+                "edits": list_of(
+                    # `auto`: made by the lists of names and not by a hand, see spelling.py.
+                    shape({"clip": ident, "words": list_of(ident), "text": text}, {"auto": flag})
+                )
+            },
             # `highlight`: the word that is said now is marked. A reel without the field was made
             # before there was one, and its words come one by one in one colour.
-            {"style": name, "highlight": flag},
+            # `names`: how they are written; without it, as in older reels, as they are heard.
+            {"style": name, "highlight": flag, "names": one_of("official", "russian", "heard")},
         ),
         "scenes": list_of(shape({"id": ident, "type": name, "at": address, "props": obj})),
         "inserts": list_of(
