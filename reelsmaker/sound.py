@@ -304,10 +304,13 @@ def make(job: dict, work: Path) -> Path:
         under.append("[i]")
     if under:
         joined = f"{''.join(under)}amix=inputs={len(under)}:normalize=0:duration=longest[u]"
+        # The voice that the music gives way to is padded: older ffmpeg ends the compressor with
+        # whichever input ends first, and what was still to come of the music was lost.
         graph += [
             joined if len(under) > 1 else f"{under[0]}anull[u]",
             "[0:a]asplit[v1][v2]",
-            "[u][v2]sidechaincompress=threshold=0.03:ratio=3:attack=20:release=400[d]",
+            "[v2]apad[v3]",
+            "[u][v3]sidechaincompress=threshold=0.03:ratio=3:attack=20:release=400[d]",
             "[v1][d]amix=inputs=2:normalize=0:duration=first[mix]",
         ]
         given += ["-filter_complex", ";".join(graph), "-map", "[mix]"]
