@@ -28,7 +28,7 @@ from typing import Any
 
 import psutil
 
-from . import faces, framing, media, sound
+from . import environment, faces, framing, media, sound
 from .brand import Look, family, layout_of
 from .chrome import PROFILE, Chrome, ChromeError, find_chromium
 from .framing import HEIGHT, WIDTH
@@ -490,11 +490,11 @@ def _field(piece: dict) -> str:
     return f"0x{piece['field'][1:]}"
 
 
-def run(arguments: list[str], limit: float, what: str) -> subprocess.CompletedProcess:
+def run(
+    arguments: list[str], limit: float, what: str, say: Say = lambda **state: None
+) -> subprocess.CompletedProcess:
     try:
-        done = subprocess.run(
-            [*FFMPEG, *arguments], stdin=subprocess.DEVNULL, capture_output=True, timeout=limit
-        )
+        done = environment.watched([*FFMPEG, *arguments], say, limit)
     except subprocess.TimeoutExpired:
         raise RenderError(f"{what}: no result in {limit:.0f} s") from None
     if done.returncode:
@@ -503,10 +503,10 @@ def run(arguments: list[str], limit: float, what: str) -> subprocess.CompletedPr
     return done
 
 
-def frames_in(path: Path) -> int:
+def frames_in(path: Path, say: Say) -> int:
     """Counted by decoding: ffmpeg can lose frames and still end with code 0."""
     count = ["-i", str(path), "-map", "0:v:0", "-progress", "pipe:1", "-nostats", "-f", "null", "-"]
-    return int(re.findall(rb"frame=\s*(\d+)", run(count, 900, "check").stdout)[-1])
+    return int(re.findall(rb"frame=\s*(\d+)", run(count, 900, "check", say).stdout)[-1])
 
 
 # --- the page with the graphics ---------------------------------------------------------------
@@ -636,9 +636,8 @@ def render(
     track = sound.make(job, own)
     say(percent=97, step="joining")
     # The base first: whoever sees the finished reel finds its base in place.
-    for kind, target in (("base", base), ("reel", out)):
-        if target is None:
-            continue
+    targets = {"base": base, "reel": out} if base else {"reel": out}
+    for kind in targets:
         # The length is given: a file's own one is rounded to milliseconds, the clock would slip.
         listing = own / f"{kind}.txt"
         lines = [
@@ -649,11 +648,13 @@ def render(
         part = own / f"{kind}.mp4"
         join = ["-f", "concat", "-safe", "0", "-i", str(listing), "-i", str(track)]
         join += ["-map", "0:v", "-map", "1:a", "-c", "copy", "-movflags", "+faststart", str(part)]
-        run(join, 600, "joining")
-        got = frames_in(part)
+        run(join, 600, "joining", say)
+        got = frames_in(part, say)
         if got != total:
             raise RenderError(f"The {kind} has {got} frames instead of {total}")
-        os.replace(part, target)
+    say()  # the last moment to stop: from here on the reel is there
+    for kind, target in targets.items():
+        os.replace(own / f"{kind}.mp4", target)
     shutil.rmtree(own, ignore_errors=True)
     return {
         "frames": total,
@@ -765,7 +766,7 @@ class _Maker:
                 box, stills = None, ()
             self._encode(piece, graphics, box, page, parts, stills)
         for kind, _, part in parts:
-            got = frames_in(part)
+            got = frames_in(part, self.say)
             if got != piece["n"]:
                 raise RenderError(f"{got} frames instead of {piece['n']}")
             os.replace(part, made[kind])
