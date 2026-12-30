@@ -114,6 +114,31 @@ def test_a_swallowed_phrase_is_heard_again_alone(monkeypatch, tmp_path):
     assert words[2].start == pytest.approx(3.1)
 
 
+def test_a_word_whisper_gives_in_two_pieces_is_one_word(monkeypatch):
+    pieces = [(" где", 0.9), ("-то", 0.5), (" там", 0.9), (" -", 0.9), (" 5", 0.9), ("-10", 0.8)]
+    said = [
+        SimpleNamespace(word=text, start=i / 2, end=i / 2 + 0.4, probability=sure)
+        for i, (text, sure) in enumerate(pieces)
+    ]
+
+    class Model:
+        def __init__(self, *args, **options):
+            pass
+
+        def transcribe(self, piece, **options):
+            return [SimpleNamespace(words=said, end=3.0)], SimpleNamespace(language="ru")
+
+    monkeypatch.setattr(sys.modules["faster_whisper"], "WhisperModel", Model)
+    listen = speech._whisper("small")
+    words, _ = listen(np.zeros(3 * speech.RATE, np.float32), "ru", lambda share: None)
+    assert words == [
+        speech.Heard("где-то", 0.0, 0.9, 0.5),
+        speech.Heard("там", 1.0, 1.4, 0.9),
+        speech.Heard("-", 1.5, 1.9, 0.9),
+        speech.Heard("5-10", 2.0, 2.9, 0.8),
+    ]
+
+
 def test_a_file_whose_clock_starts_late_keeps_sound_and_picture_together(tmp_path):
     whole = film(tmp_path / "a.mp4", 2)
     ffmpeg("-i", whole, "-c", "copy", "-output_ts_offset", 5, tmp_path / "late.mkv")

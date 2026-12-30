@@ -25,7 +25,7 @@ from typing import Any
 
 from . import environment, faces, fetch, spelling, tinyasr
 from .brand import Look
-from .ops import edit_now
+from .ops import edit_now, names_in, with_names
 from .project import FPS, Project, ProjectError, Reel, _patiently, _try_lock, _unlock, _write
 from .schema import montage
 
@@ -519,7 +519,7 @@ def _prepare(project: Project, state: dict, say: _Reporter) -> dict:
             say(percent=int(100 * (number + share) / len(waiting)), step=step)
 
         part(0)
-        note: dict = {"words": 0, "speech": [], "unheard": [], "unsure": []}
+        note: dict = {"words": 0, "speech": [], "unheard": [], "unsure": [], "other": []}
         note["sha256"] = source["sha256"]
         words: list = []
         path = project.folder / source["file"]
@@ -541,6 +541,10 @@ def _prepare(project: Project, state: dict, say: _Reporter) -> dict:
                     [f"w{i}", round(word.sure, 2)]
                     for i, word in enumerate(words, 1)
                     if word.sure < speech.DOUBT
+                ],
+                # What the second model has there: the first word, how many, its text.
+                "other": [
+                    [f"w{i}", word.run, word.other] for i, word in enumerate(words, 1) if word.other
                 ],
             }
         # Before the transcript: a transcript without its doubtful words would look certain.
@@ -717,6 +721,29 @@ def analysis(project: Project, source_id: str) -> dict | None:
     film = project.load().sources.get(source_id)
     # After a recovery the same name may belong to another film.
     return note if note and film and note.get("sha256") == film["sha256"] else None
+
+
+def heard_otherwise(project: Project, reel: Reel, source_id: str) -> list[dict]:
+    """Where a second model has heard something else: {words, heard, other}, for a person or an
+    agent to choose. What is written by hand or known as a name goes before it and is not told."""
+    rows = (analysis(project, source_id) or {}).get("other", [])
+    if not rows:
+        return []
+    said = project.transcript(reel.sources[source_id]["transcript"])
+    own = {clip["id"] for clip in reel.order if clip["src"] == source_id}
+    edits = [fix for fix in reel.data["captions"]["edits"] if fix["clip"] in own]
+    settled = {word for fix in edits for word in fix["words"]}
+    for name, run in names_in(project, reel.data, said.words):
+        if name.sure:
+            settled |= {word.id for word in run}
+    out = []
+    for first, count, text in rows:
+        at = said.index[first]
+        run = said.words[at : at + count]
+        heard, other = " ".join(word.text for word in run), with_names(project, reel.data, text)
+        if other != heard and settled.isdisjoint(word.id for word in run):
+            out.append({"words": [word.id for word in run], "heard": heard, "other": other})
+    return out
 
 
 def is_current(project: Project, state: dict) -> bool:

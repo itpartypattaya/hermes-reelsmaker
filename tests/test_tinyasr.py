@@ -281,6 +281,40 @@ def test_words_the_two_hearings_do_not_agree_about_are_doubtful(first, second, u
     assert doubted(words) == unsure
 
 
+def test_whisper_writes_e_for_yo_and_that_is_no_doubt():
+    """Two marks of five were such: "всё" beside "все"."""
+    words = speech._compared(heard("Ещё всё пришёл Счёт"), heard("Еще все пришел счет"))
+    assert not doubted(words) and not any(word.other for word in words)
+
+
+@pytest.mark.parametrize(
+    ("first", "second", "told"),
+    [
+        ("Мы любим «кофе», утром", "мы любим кафе. утром", [("«кофе»,", "«кафе»,")]),
+        ("Это чай там стоит", "Это чайник нам, стоит", [("чай там", "чайник нам")]),
+        ("Вот что-то новое", "Вот что-нибудь новое", [("что-то", "что-нибудь")]),
+        ("Цена -5 градусов", "Цена 5 градусов", [("-5", "5")]),
+        ("Говорит громко", "Говорит то, громко", [("Говорит", "Говорит то,")]),
+        ("пришла весна", "И пришла весна", [("пришла", "И пришла")]),
+        ("Купи — чай сегодня", "Купи чайник сегодня", [("чай", "чайник")]),
+        # Whisper swallows repeats: a word it has not heard is no reason to ask about another.
+        ("Не надо не надо так", "Не надо так", []),
+        ("Мы не, открыты", "Мы открыты", []),
+        # So many words more were lost by the first hearing and are in the text already.
+        ("Приходи завтра", "Приходи к нам в кофейню завтра", []),
+        ("Скоро 1500 рублей", "скоро тысяча пятьсот рублей", []),
+    ],
+)
+def test_what_the_second_hearing_has_in_the_place_is_told(first, second, told):
+    words = speech._compared(heard(first), heard(second))
+    pairs = [
+        (" ".join(word.text for word in words[i : i + words[i].run]), words[i].other)
+        for i in range(len(words))
+        if words[i].other
+    ]
+    assert pairs == told
+
+
 def test_words_the_first_hearing_lost_come_from_the_second_and_are_doubtful():
     second = heard("Первая ошибка это цена и ещё размер рамы конечно")
     first = [word for word in second if word.text not in "цена и ещё размер".split()]
@@ -319,7 +353,9 @@ def test_a_phrase_said_twice_and_lost_once_comes_back_in_its_own_place(phrase, p
 def test_the_same_words_at_another_time_confirm_nothing():
     words = heard("Мы открыты в понедельник")
     late = [word._replace(start=word.start + 9, end=word.end + 9) for word in words]
-    assert doubted(speech._compared(words, late)) == [word.text for word in words]
+    compared = speech._compared(words, late)
+    assert doubted(compared) == [word.text for word in words]
+    assert not any(word.other for word in compared), "nobody can choose between the same words"
 
 
 def test_a_long_sound_is_made_quicker_piece_by_piece():
@@ -379,6 +415,38 @@ def test_a_place_left_empty_is_heard_again_together_with_what_was_said_before_it
     assert asked[0] == (10.0, tinyasr.CAREFUL, "Чайник", 1.0)
     assert asked[1] == (10.0, tinyasr.QUICK, "", speech.TEMPO), "another way, or it errs the same"
     assert doubted(words) == ["это", "цена"]
+
+
+@pytest.mark.parametrize("checker", [None, "large-v3-turbo"])
+def test_only_whisper_offers_its_own_words(monkeypatch, empty, checker):
+    """From the two hearings to the file the agent and the Studio read, numbers of words and all."""
+    import reelsmaker.media
+
+    np = pytest.importorskip("numpy")
+    given = [("Мы", 0.1, 0.3), ("ждём", 0.4, 0.9), ("чай", 1.0, 1.3), ("там", 1.4, 1.9)]
+    turbo = [*given[:2], ("чайник", 1.0, 1.3), ("нам.", 1.4, 1.9)]
+
+    class Recogniser:
+        def words(self, sound, language, weighed, tick, hint="", tempo=1.0):
+            return given if weighed == tinyasr.CAREFUL else turbo
+
+    def whisper(name):
+        return lambda sound, language, tick: ([speech.Heard(*word, 0.9) for word in turbo], "ru")
+
+    source = {"file": "sources/s1.mp4", "sha256": "a" * 64, "kind": "video", "frames": 60}
+    empty.edit({"op": "add_source", **source})
+    monkeypatch.setattr(tinyasr, "recogniser", lambda home: Recogniser())
+    monkeypatch.setattr(speech, "_whisper", whisper)
+    monkeypatch.setattr(jobs, "_model", lambda *asked: (tinyasr.NAME, "ru"))
+    monkeypatch.setattr(jobs, "_checker", lambda *asked: checker)
+    monkeypatch.setattr(reelsmaker.media, "probe", lambda path: SimpleNamespace(sound=True))
+    monkeypatch.setattr(speech, "sound_of", lambda path: np.zeros(2 * speech.RATE, np.float32))
+    monkeypatch.setattr(speech, "stretches", lambda sound: [(0.1, 1.9)])
+    jobs._prepare(empty.project, {"options": {}}, quiet)
+    note = jobs.analysis(empty.project, "s1")
+    assert [word for word, _ in note["unsure"]] == ["w3", "w4"], "doubted in both cases"
+    pair = {"words": ["w3", "w4"], "heard": "чай там", "other": "чайник нам"}
+    assert jobs.heard_otherwise(empty.project, empty.reel, "s1") == ([pair] if checker else [])
 
 
 def test_short_words_at_the_edges_of_a_phrase_are_words_of_it():

@@ -880,3 +880,37 @@ def test_a_name_from_the_lists_shows_what_was_heard_and_goes_back_by_hand(screen
     screen.post(path, {"base_rev": empty.reel.rev, "edits": [{**change, "text": None}]})
     row = look(screen, empty)["clips"][0]["words"][0]
     assert row["text"] == "чат джипити" and "heard" not in row
+
+
+def test_the_words_of_a_second_model_are_shown_and_taken_by_hand(screen, talk):
+    folder = talk.project.folder / "analysis"
+    folder.mkdir(exist_ok=True)
+    note = {"sha256": "a" * 64, "unsure": [["w2", 0.3], ["w3", 0.3]], "other": [["w2", 2, "Две"]]}
+    (folder / "s1.json").write_text(json.dumps(note), encoding="utf-8")
+    words = look(screen, talk)["clips"][0]["words"]
+    offered = words[1]["other"]
+    assert (offered["words"], offered["other"]) == (["w2", "w3"], "Две")
+    assert words[2]["other"] == offered and "other" not in words[0] | words[3]
+
+    path = f"/reel/{talk.project.id}/edit"
+    take = {"op": "caption", "clip": "c1", "words": offered["words"], "text": offered["other"]}
+    for wrong in ({**take, "text": "Моё"}, {**take, "words": ["w2"]}, {**take, "clip": "c9"}):
+        answer = screen.post(path, {"base_rev": talk.reel.rev, "edits": [wrong]})
+        assert "refused" in answer
+    screen.post(path, {"base_rev": talk.reel.rev, "edits": [take]})
+    row = look(screen, talk)["clips"][0]["words"][1]
+    assert (row["text"], row["id"], row["to"]) == ("Две", "w2", "w3")
+    assert "other" not in row and "doubt" not in row
+    back = {"op": "caption", "clip": "c1", "words": ["w2", "w3"], "text": None}
+    screen.post(path, {"base_rev": talk.reel.rev, "edits": [back]})
+    assert look(screen, talk)["clips"][0]["words"][1]["other"] == offered
+
+
+def test_a_clip_that_begins_inside_the_words_of_a_second_model_does_not_offer_them(screen, talk):
+    folder = talk.project.folder / "analysis"
+    folder.mkdir(exist_ok=True)
+    note = {"sha256": "a" * 64, "unsure": [["w2", 0.3]], "other": [["w2", 2, "Две"]]}
+    (folder / "s1.json").write_text(json.dumps(note), encoding="utf-8")
+    talk.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w2"})
+    clips = look(screen, talk)["clips"]
+    assert not any("other" in word for clip in clips for word in clip["words"])
