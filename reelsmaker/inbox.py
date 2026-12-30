@@ -64,12 +64,13 @@ def remember(project: Project, path: Path) -> None:
 
 
 def give_back(removed: Path, place: Path) -> int:
-    """The reel is being removed, and the folder may hold the only copies: they stay at `place`."""
-    mine = files(removed) if removed.exists() else []
+    """The reel is being removed, and the folder may hold the only copies: everything stays at
+    `place`, also what is never offered for a reel, but not the uploads of the Studio."""
+    mine = list(removed.iterdir()) if removed.exists() else []
+    mine = [path for path in mine if not OF_THE_STUDIO.fullmatch(path.name)]
     for path in mine:
-        target = place / path.relative_to(removed)
-        target.parent.mkdir(parents=True, exist_ok=True)
-        os.replace(path, target)
+        place.mkdir(parents=True, exist_ok=True)
+        os.replace(path, place / path.name)
     return len(mine)
 
 
