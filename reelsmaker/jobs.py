@@ -70,9 +70,19 @@ def _file(project: Project, name: str) -> Path:
 
 
 def _read(path: Path) -> dict | None:
-    if not path.exists():
-        return None
-    return json.loads(_patiently(path.read_bytes).decode("utf-8"))
+    """The content of the file, or None when there is none.
+
+    Now and then Windows takes the old file away some milliseconds before it puts the new one in
+    its place. The draft of the new one lies beside it then: this file is coming, not missing."""
+    end = time.monotonic() + 1
+    while True:
+        coming = any(path.parent.glob(f"{path.name}.*.tmp"))
+        try:
+            return json.loads(_patiently(path.read_bytes).decode("utf-8"))
+        except FileNotFoundError:
+            if not coming or time.monotonic() > end:
+                return None
+        time.sleep(0.01)
 
 
 def status(project: Project) -> dict | None:
