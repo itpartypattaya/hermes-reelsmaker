@@ -726,10 +726,11 @@ def analysis(project: Project, source_id: str) -> dict | None:
 def heard_otherwise(project: Project, reel: Reel, source_id: str) -> list[dict]:
     """Where a second model has heard something else: {words, heard, other}, for a person or an
     agent to choose. What is written by hand or known as a name goes before it and is not told."""
+    source = reel.sources[source_id]
     rows = (analysis(project, source_id) or {}).get("other", [])
-    if not rows:
+    if not rows or "transcript" not in source:  # it is written a moment after them
         return []
-    said = project.transcript(reel.sources[source_id]["transcript"])
+    said = project.transcript(source["transcript"])
     own = {clip["id"] for clip in reel.order if clip["src"] == source_id}
     edits = [fix for fix in reel.data["captions"]["edits"] if fix["clip"] in own]
     settled = {word for fix in edits for word in fix["words"]}

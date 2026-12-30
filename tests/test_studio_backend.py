@@ -914,3 +914,36 @@ def test_a_clip_that_begins_inside_the_words_of_a_second_model_does_not_offer_th
     talk.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w2"})
     clips = look(screen, talk)["clips"]
     assert not any("other" in word for clip in clips for word in clip["words"])
+
+
+def test_the_words_of_a_second_model_wait_for_the_transcript(screen, empty):
+    """They are written a moment before it, and a work may be cut off between the two."""
+    file = {"file": "sources/s1.mp4", "sha256": "a" * 64, "kind": "video", "frames": 60}
+    empty.edit({"op": "add_source", **file})
+    folder = empty.project.folder / "analysis"
+    folder.mkdir(exist_ok=True)
+    note = {"sha256": "a" * 64, "words": 3, "unsure": [["w2", 0.3]], "other": [["w2", 1, "Две"]]}
+    (folder / "s1.json").write_text(json.dumps(note), encoding="utf-8")
+    assert look(screen, empty)["clips"] == []
+
+
+def test_the_words_of_a_second_model_are_for_their_own_file_only(screen, talk):
+    """Words are numbered from w1 in every file."""
+    folder = talk.project.folder / "analysis"
+    folder.mkdir(exist_ok=True)
+    note = {"sha256": "a" * 64, "unsure": [["w2", 0.3]], "other": [["w2", 1, "Две"]]}
+    (folder / "s1.json").write_text(json.dumps(note), encoding="utf-8")
+    words = [("Да", 0, 0.3), ("конечно", 0.4, 0.9), ("можно", 1, 1.4)]
+    file = {"file": "sources/s2.mp4", "sha256": "b" * 64, "kind": "video", "frames": 60}
+    second = {"op": "add_source", **file, "transcript": talk.project.write_transcript(words)}
+    talk.edit(second)
+    source = talk.reel.data["sources"][-1]["id"]
+    talk.edit({"op": "add_clip", "src": source, "from": "w1", "to": "w3", "after": "end"})
+    clip = talk.reel.data["clips"][-1]["id"]
+    take = {"op": "caption", "clip": clip, "words": ["w2"], "text": "Две"}
+    path = f"/reel/{talk.project.id}/edit"
+    own = {**take, "clip": "c1"}
+    for edits in ([take], [own, take]):
+        answer = screen.post(path, {"base_rev": talk.reel.rev, "edits": edits})
+        assert answer["refused"]["code"] == "refused"
+    assert "refused" not in screen.post(path, {"base_rev": talk.reel.rev, "edits": [own]})
