@@ -162,6 +162,7 @@ def test_speech_without_a_single_word_is_not_called_silence(empty, tmp_path, mon
     monkeypatch.setattr(speech, "stretches", lambda sound: [(0.1, 0.9)])
     monkeypatch.setattr(speech, "installed", lambda: ["small"])
     monkeypatch.setattr(speech, "hear", lambda *arguments: ([], "ru"))
+    monkeypatch.setattr(jobs, "_free_memory", lambda: 8000)
     jobs._prepare(empty.project, {"options": {}}, lambda **state: None)
     known = jobs.analysis(empty.project, source["id"])
     assert known["words"] == 0
