@@ -3,8 +3,9 @@
     python tools/make_sample.py <folder> [en|ru]
 
 Everything is made up here and nobody is filmed: the figure is drawn, the voice is the one your
-system reads aloud with (Windows, macOS, or flite and espeak-ng on Linux). The takes have what real ones
-have: a phrase said twice, a long pause, words that do not belong. Needs ffmpeg and Pillow.
+system reads aloud with (Windows, macOS, or flite and espeak-ng on Linux). The takes have what
+real ones have: a phrase said twice, a long pause, words that do not belong. Needs ffmpeg and
+Pillow.
 """
 
 from __future__ import annotations
