@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -21,6 +22,7 @@ Image = pytest.importorskip("PIL.Image", reason="photos are read with Pillow")
 
 from reelsmaker import media, render  # noqa: E402
 from reelsmaker.chrome import ChromeError, find_chromium  # noqa: E402
+from reelsmaker.jobs import Stopped  # noqa: E402
 
 
 def browser() -> Path | None:
@@ -287,6 +289,44 @@ def test_killed_ffmpeg_and_killed_browser_do_not_spoil_the_reel(bench, exe):
     assert len(browsers) == 3
     assert all(process.poll() is not None for process in browsers.values())
     assert not list(bench.project.folder.glob("work/**/reelsmaker-chrome-*"))
+
+
+@pytest.mark.parametrize("joined", ["base.mp4", "reel.mp4"])
+def test_a_stop_while_the_files_are_joined_leaves_neither(bench, exe, joined):
+    """Neither the first of the two files alone, nor both when the second is ready as well."""
+    bench.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w8", "after": "end"})
+    bench.edit({"op": "set", "style": "none"})
+    work = bench.project.folder / "work"
+    base = work / "base.mp4"
+
+    def say(**news):
+        if list(work.glob(f"run-*/{joined}")):
+            raise Stopped
+
+    with pytest.raises(Stopped):
+        make(bench, exe, base=base, say=say)
+    assert not base.exists()
+    assert not (work / "draft.mp4").exists()
+    if joined == "base.mp4":  # heard at once, not when all the joining is over
+        assert not list(work.glob("run-*/reel.mp4"))
+    # What was made before the stop is not lost.
+    out, made = make(bench, exe, base=base)
+    assert (made["reused"], out.exists(), base.exists()) == (made["pieces"], True, True)
+
+
+def test_a_stop_ends_a_running_ffmpeg_at_once():
+    asked = []
+
+    def say():
+        asked.append(1)
+        if len(asked) > 1:
+            raise Stopped
+
+    began = time.monotonic()
+    with pytest.raises(Stopped):  # ten seconds of silence, read as slowly as they sound
+        silence = ["-re", "-f", "lavfi", "-i", "anullsrc", "-t", "10", "-f", "null", "-"]
+        render.run(silence, 60, "silence", say)
+    assert time.monotonic() - began < 5
 
 
 def test_the_final_file_is_loud_as_the_networks_want(bench, exe):

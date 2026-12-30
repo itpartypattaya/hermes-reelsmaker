@@ -10,6 +10,7 @@ Only the standard library here: this runs before anything is installed.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import os
 import re
@@ -102,7 +103,7 @@ def _run(command: list[str], say: Callable[..., None]) -> None:
 
 
 def watched(
-    command: list[str], say: Callable[..., None], limit: float, env: dict
+    command: list[str], say: Callable[..., None], limit: float, env: dict | None = None
 ) -> subprocess.CompletedProcess:
     """`subprocess.run` for a long command that the person may stop: `say` is asked twice a
     second and raises when they have. The command ends with us, whatever the reason."""
@@ -120,7 +121,8 @@ def watched(
                 if time.monotonic() > end:
                     raise subprocess.TimeoutExpired(command, limit)
                 say()
-                time.sleep(0.5)
+                with contextlib.suppress(subprocess.TimeoutExpired):
+                    process.wait(0.5)  # not a sleep: a short command must not cost half a second
         finally:
             if process.poll() is None:
                 if os.name == "nt":
