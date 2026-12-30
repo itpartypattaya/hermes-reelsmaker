@@ -22,7 +22,7 @@ const WORDS = {
     broken: mb => `The connection is lost at ${mb} MB, I will go on by myself…`, taking: 'It is there, checking…', done: mb => `Ready, ${mb} MB`,
     paused: (a, b) => `Stopped at ${a} of ${b} MB. Choose this file again and it goes on from there`,
     file: (n, of) => `File ${n} of ${of}`, all: n => `Everything is there, files: ${n}. Go back to the chat and write “done”.`,
-    some: (n, of, names) => `${n} of ${of} are there. Did not come: ${names}`,
+    some: (n, of, bad, open) => `${n} of ${of} are there.${bad && ` Did not come: ${bad}.`}${open && ` Sent, but not checked yet: ${open}. Write “done” in the chat, the agent will see.`}`,
     closed: 'This page is closed or its time is over. Ask for a new link.', locked: 'The phone does not give this file. Open it in the gallery, wait until it has come from the cloud, and choose it again',
     not_media: 'this is no video, photo or music', empty: 'the file is empty', too_big: 'the file is larger than 4 GB', no_space: 'there is not enough room on the computer of the agent', damaged: 'It came, but it cannot be opened: the file is damaged or of an unknown kind', other: 'it did not work, try again'
   },
@@ -33,7 +33,7 @@ const WORDS = {
     broken: mb => `Связь пропала на ${mb} МБ, продолжу сам…`, taking: 'Дошёл, проверяю…', done: mb => `Готово, ${mb} МБ`,
     paused: (a, b) => `Остановился на ${a} из ${b} МБ. Выбери этот файл ещё раз, продолжу с этого места`,
     file: (n, of) => `Файл ${n} из ${of}`, all: n => `Всё на месте, файлов: ${n}. Вернись в чат и напиши «готово».`,
-    some: (n, of, names) => `Дошло ${n} из ${of}. Не получилось: ${names}`,
+    some: (n, of, bad, open) => `Дошло ${n} из ${of}.${bad && ` Не получилось: ${bad}.`}${open && ` Отправлены, но ещё не проверены: ${open}. Напиши «готово» в чате, агент посмотрит.`}`,
     closed: 'Страница закрыта или её время вышло. Попроси новую ссылку.', locked: 'Телефон не отдаёт этот файл. Открой его в галерее, дождись загрузки из облака и выбери снова',
     not_media: 'это не видео, не фото и не музыка', empty: 'файл пустой', too_big: 'файл больше 4 ГБ', no_space: 'на компьютере агента мало места', damaged: 'Дошёл, но не открывается: файл повреждён или такой вид не подходит', other: 'не получилось, попробуй ещё раз'
   }
@@ -94,10 +94,13 @@ async function send(file, own) {
     }
   } catch (error) { own.fail(error instanceof Final ? error.message : t.other) }
 }
-async function results() { // each file is opened after it has come: wait for the answers
-  for (let k = 0; k < 600 && !queue.length; k++) {
+async function results() { // each file is opened after it has come, a large one takes minutes: wait for the end
+  for (let lost = 0; !queue.length && lost < 60;) {
     let open = 0
-    try { for (const file of await ask('report')) { const own = cards.get(file.upload); if (own && !own.failed && file.state !== 'coming') { own.show(file); open += file.state === 'taking' } } } catch (error) { if (error instanceof Final) return; open = 1 }
+    try {
+      for (const file of await ask('report')) { const own = cards.get(file.upload); if (own && !own.failed && file.state !== 'coming') { own.show(file); open += file.state === 'taking' } }
+      lost = 0
+    } catch (error) { if (error instanceof Final) return; open = 1; lost++ }
     if (!open) return
     await sleep(1000)
   }
@@ -118,8 +121,9 @@ input.onchange = async () => {
     if (!queue.length) await results()
   }
   running = false; awake(false)
-  const bad = sent.filter(([, own]) => own.failed).map(([file]) => file.name)
-  total.textContent = bad.length ? t.some(sent.length - bad.length, sent.length, bad.join(', ')) : t.all(sent.length)
+  // Only what the computer has confirmed is there: the page may have been shut, or the line lost, during a check.
+  const names = which => sent.filter(([, own]) => which(own)).map(([file]) => file.name), bad = names(own => own.failed), open = names(own => !own.failed && own.state !== 'done')
+  total.textContent = bad.length || open.length ? t.some(sent.length - bad.length - open.length, sent.length, bad.join(', '), open.join(', ')) : t.all(sent.length)
 }
-ask('report').then(files => { for (const file of files) if (!cards.has(file.upload)) { const own = card(file.name); cards.set(file.upload, own); list.append(own.el); own.show(file) } }).catch(error => { if (error instanceof Final) total.textContent = error.message })
+ask('report').then(files => { for (const file of files) if (!cards.has(file.upload)) { const own = card(file.name); cards.set(file.upload, own); list.append(own.el); own.show(file) }; return results() }).catch(error => { if (error instanceof Final) total.textContent = error.message })
 </script></html>

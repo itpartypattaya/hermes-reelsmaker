@@ -6,6 +6,7 @@ import io
 import json
 import os
 import random
+import shutil
 import socket
 import subprocess
 import sys
@@ -368,3 +369,38 @@ def test_nothing_is_running_before(empty):
     assert entrance.status(empty.project) is None
     entrance.close(empty.project)  # is no error
     assert not jobs.held(empty.project.folder / "jobs" / "entrance.lock")
+
+
+# --- the script of the page -------------------------------------------------------------------
+
+
+def read_by_the_person(scene: str, how: str = "") -> dict:
+    node = shutil.which("node")
+    if node is None:
+        pytest.skip("node runs the script of the page, it is not here")
+    script = Path(__file__).with_name("entrance_page.js")
+    done = subprocess.run(
+        [node, str(script), scene, how], capture_output=True, stdin=subprocess.DEVNULL, timeout=60
+    )
+    assert done.returncode == 0, done.stderr.decode("utf-8", "replace")[-2000:]
+    return json.loads(done.stdout)
+
+
+def test_the_page_waits_for_the_end_of_a_long_check():
+    assert "Everything is there" in read_by_the_person("good")["total"]
+    said = read_by_the_person("slow")
+    assert "Did not come: a.mov" in said["total"]
+    assert "cannot be opened" in said["file"]
+
+
+@pytest.mark.parametrize("scene", ["shut", "lost"])
+def test_the_page_does_not_say_ready_when_it_cannot_know(scene):
+    said = read_by_the_person(scene)
+    assert "Everything is there" not in said["total"]
+    assert "not checked yet: a.mov" in said["total"]
+    assert said["asked"] < 200, "it asks for ever"
+
+
+def test_a_reloaded_page_hears_how_the_check_ended():
+    assert "Ready" in read_by_the_person("good", "reloaded")["file"]
+    assert "cannot be opened" in read_by_the_person("slow", "reloaded")["file"]
