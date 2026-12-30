@@ -222,6 +222,17 @@ def _free(boxes: list, top: float, bottom: float) -> list[list[int]]:
     return [[round(value) for value in zone] for zone in zones] or [[round(top), round(bottom)]]
 
 
+def _side(side: str, boxes: list, top: float, bottom: float) -> list[int]:
+    """The room at the top or at the bottom, because the person has said so: what is free of faces
+    there, or that half of the picture. Then the checks say that the title lies on a face."""
+    half = (top + bottom) // 2
+    if side == "top":
+        end = min((box[1] - AWAY for box in boxes), default=bottom)
+        return [round(top), round(end if end - top >= 120 else half)]
+    start = max((box[3] + AWAY for box in boxes), default=half)
+    return [round(start if bottom - start >= 120 else half), round(bottom)]
+
+
 def stage_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
     """What the page draws. The renderer and the Studio both take it from here, so they agree."""
     look = look or Look(project, reel.data.get("brand"))
@@ -256,10 +267,9 @@ def stage_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
                 row["logo"] = logo
         else:
             low = LOW if scene["type"] == "hook" or not words else top - 20
-            zones = _free([box for _, box in seen.between(*place)], high, low)
-            if props.get("place") == "bottom":
-                zones = zones[::-1] if len(zones) > 1 else [[(high + low) // 2, low]]
-            row["zones"] = zones
+            boxes = [box for _, box in seen.between(*place)]
+            side = props.get("place")
+            row["zones"] = [_side(side, boxes, high, low)] if side else _free(boxes, high, low)
         scenes.append(row)
     if scenes:
         stage["scenes"] = scenes

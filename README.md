@@ -2,7 +2,7 @@
 
 A plugin for [Hermes Agent](https://github.com/NousResearch/hermes-agent) that edits vertical short videos (Reels, Shorts, TikTok) in a conversation. The idea: send your clips, photos and a few words about what you want, get a finished reel back, and correct it in plain language.
 
-> **Status: early development, not installable yet.** The way from footage to a captioned video works inside Hermes, from the command line and from Telegram, and has been tried there on generated footage. The Studio has been tried in Hermes Desktop on Windows. Titles, the camera, music, covers and brands are written and have been tried on Windows on real footage, not inside a running Hermes yet. This page says which is which.
+> **Status: early development, not installable yet.** The way from footage to a captioned video works inside Hermes, from the command line and from Telegram, and has been tried there on generated footage. The Studio has been tried in Hermes Desktop on Windows. Titles, the camera, music, covers and brands are written and have been tried on Windows on real footage, in Hermes Desktop too, though not in a conversation with a live model. This page says which is which.
 
 ## What it is going to be
 

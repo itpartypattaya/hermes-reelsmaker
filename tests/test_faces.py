@@ -7,7 +7,7 @@ what OpenCV finds was compared on real films, which stay on the machine they wer
 import pytest
 from conftest import words
 
-from reelsmaker import faces, framing, render
+from reelsmaker import checks, faces, framing, render
 from reelsmaker.project import _write
 
 
@@ -149,6 +149,34 @@ def test_the_person_may_send_the_hook_down(talk):
     saw(talk, "s1", [[box(0.5, 0.4)]] * 30)
     talk.edit(hook(place="bottom"))
     assert stage(talk)["scenes"][0]["zones"][0][0] > 0.475 * 1920
+
+
+@pytest.mark.parametrize(
+    ("face", "place", "zone"),
+    [
+        ((300, 900), "top", [250, 875]),  # no room above: the upper half, over the face
+        ((300, 900), "bottom", [960, 1500]),  # under the face and not on its chin
+        ((800, 1100), "top", [250, 740]),
+        ((800, 1100), "bottom", [1160, 1500]),
+        ((900, 1450), "bottom", [875, 1500]),  # no room below: the lower half
+    ],
+)
+def test_a_place_that_was_asked_for_is_the_place(talk, face, place, zone):
+    """One zone and no other: with two the page could take the other side again."""
+    top, bottom = face
+    middle, high = (top + bottom) / 2 / 1920, (bottom - top) / 1920
+    saw(talk, "s1", [[box(0.5, middle, high=high)]] * 38)
+    talk.edit(hook(place=place))
+    assert stage(talk)["scenes"][0]["zones"] == [zone]
+
+
+def test_a_title_put_over_a_face_is_named(talk):
+    saw(talk, "s1", [[box(0.5, 0.3125, high=0.3125)]] * 38)
+    talk.edit(hook(place="top"))
+    drawn = {"id": "g1", "kind": "hook", "from": 0, "to": 75, "box": [60, 330, 900, 600]}
+    drawn |= {"text": "Три ошибки", "color": "#000000", "under": "#FFFFFF", "size": 90}
+    found = checks.drawn(talk.project, talk.reel, [drawn])
+    assert "on_face" in {each["code"] for each in found}
 
 
 def test_the_captions_go_down_under_a_low_chin(talk):

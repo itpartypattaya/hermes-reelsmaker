@@ -114,7 +114,8 @@ shows what you have not turned into a task.
 **Hook** (`hook`): the promise of the reel, up to 3 lines of up to 20 letters or so, in the
 person's own meaning. At `start` it stays as long as it takes to read; on a phrase
 (`"at":{"clip":"c1","from":"w5","to":"w9"}`) as long as the phrase. Captions are hidden meanwhile.
-`small` is a short line above, `place` is `top` or `bottom`.
+`small` is a short line above, `place` is `top` or `bottom`,
+only when the person asks: without it the title finds room beside the face.
 **Title** (`title`): a note over a phrase, up to 2 lines; captions go on. For a name, a price, a
 list point the person really says. One or two in a reel, not one in every phrase.
 **Final card** (`cta`, always `"at":"end"`): one action, up to 4 lines, with `small` for a contact
