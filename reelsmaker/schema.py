@@ -152,6 +152,11 @@ def number(value: Any, where: str) -> None:
         raise Invalid(f"{where}: expected a number, got {value!r}")
 
 
+def flag(value: Any, where: str) -> None:
+    if not isinstance(value, bool):
+        raise Invalid(f"{where}: expected true or false, got {value!r}")
+
+
 WORDS_PART = shape({"clip": ident, "from": ident, "to": ident})
 FRAMES_PART = shape({"clip": ident, "frame": frame}, {"to_frame": frame})
 POINT = shape({"clip": ident, "frame": frame})
@@ -188,7 +193,8 @@ CLIP = {"id": ident, "src": ident, "in": frame, "out": frame, "trim": pair_of(wh
 CLIP_OPTIONAL = {"from": ident, "to": ident, **LOOK}
 TASK_CHECKS = one_of("code", "look", "person")
 TASK_STATES = one_of("todo", "done", "failed", "recheck")
-COVER = shape({}, {"at": POINT, "text": text, "small": text})
+# `accent`: the word of its own text that stands out, see `accent_at`.
+COVER = shape({}, {"at": POINT, "text": text, "small": text, "accent": text})
 # `at`: the frame of the reel where the music comes in. `skip`: how much of the track goes by
 # unheard before that, in frames.
 MUSIC = shape({"file": inner_path}, {"level": number, "at": frame, "skip": frame})
@@ -215,7 +221,9 @@ REEL = shape(
         "dropped": list_of(shape({**CLIP, "after": name}, {**CLIP_OPTIONAL, "why": text})),
         "captions": shape(
             {"edits": list_of(shape({"clip": ident, "words": list_of(ident), "text": text}))},
-            {"style": name},
+            # `highlight`: the word that is said now is marked. A reel without the field was made
+            # before there was one, and its words come one by one in one colour.
+            {"style": name, "highlight": flag},
         ),
         "scenes": list_of(shape({"id": ident, "type": name, "at": address, "props": obj})),
         "inserts": list_of(
@@ -271,17 +279,51 @@ def lines(most: int) -> Callable[[Any, str], None]:
     return check
 
 
-def flag(value: Any, where: str) -> None:
-    if not isinstance(value, bool):
-        raise Invalid(f"{where}: expected true or false, got {value!r}")
+def bare(word: str) -> str:
+    """A word as it is compared: without the marks around it, and however it is written."""
+    word = word.lower().translate({ord("ё"): "е", ord("’"): "'"})
+    letters = [i for i, char in enumerate(word) if char.isalnum()]
+    return word[letters[0] : letters[-1] + 1] if letters else ""
+
+
+def accent_at(props: dict) -> int | None:
+    """Which word of the text stands out, counted from 0; None when it is not there."""
+    wanted = bare(str(props.get("accent") or ""))  # scenes of a file have not been checked
+    said = [bare(word) for word in str(props.get("text", "")).split()]
+    return said.index(wanted) if wanted and wanted in said else None
+
+
+def accented(props: dict, where: str) -> None:
+    if "accent" in props and accent_at(props) is None:
+        raise Invalid(
+            f"{where}.accent: “{props['accent']}” is not a word of the text, name one word of it"
+        )
+
+
+def cover_accent(data: dict) -> int | None:
+    """The word of the cover that stands out: its own, or the one of the hook when the cover says
+    it too."""
+    cover = data.get("cover", {})
+    hooks = [scene["props"] for scene in data["scenes"] if scene["type"] == "hook"]
+    for props in (cover, *hooks):
+        found = accent_at({"text": cover.get("text", ""), "accent": props.get("accent")})
+        if found is not None:
+            return found
+    return None
+
+
+def _hook(value: Any, where: str) -> None:
+    _HOOK(value, where)
+    accented(value, where)
 
 
 PLACE = one_of("top", "bottom")
+_HOOK = shape({"text": lines(3)}, {"small": lines(1), "place": PLACE, "accent": text})
 # Kinds of scenes and what each is made of. An edit is checked against it; a file is not, so that
 # a project of another version opens, and the renderer names what it cannot draw.
 SCENES = {
     # The promise at the beginning, large, instead of the captions.
-    "hook": shape({"text": lines(3)}, {"small": lines(1), "place": PLACE}),
+    "hook": _hook,
     # A short note over a phrase; the captions go on.
     "title": shape({"text": lines(2)}, {"place": PLACE}),
     # The card after the last frame.

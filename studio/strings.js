@@ -56,7 +56,7 @@ export const STRINGS = {
       move: () => 'A clip moved', trim: () => 'An edge trimmed', look: () => 'Camera or look of a clip changed', add_clip: () => 'A clip added', caption: said => `Captions: “${said}”`, add_scene: said => `Title added: “${said}”`, change_scene: said => `Title changed: “${said}”`,
       remove_scene: () => 'Title removed', add_insert: () => 'Insert added', change_insert: () => 'Insert changed', remove_insert: () => 'Insert removed', set: () => 'Settings of the reel changed', undo: said => `Undone, as in version ${said}`
     },
-    musicFrom: time => `Music from ${time}`, musicAdded: 'Music added', musicGone: 'Music taken out', coverChanged: 'Cover changed', brandChanged: 'Look of the reel changed',
+    musicFrom: time => `Music from ${time}`, musicAdded: 'Music added', musicGone: 'Music taken out', coverChanged: 'Cover changed', markOn: 'The spoken word is marked', markOff: 'The spoken word is not marked', brandChanged: 'Look of the reel changed',
     musicLevel: n => `Music: ${n} dB`,
     notes: {
       left: () => 'What stood on this place left the reel with it and returns with it.', returned: () => 'What stood on this place is in the reel again.', shorter: () => 'What stands on this phrase got shorter.', longer: () => 'What stands on this phrase got longer.',
@@ -128,7 +128,7 @@ export const STRINGS = {
       move: () => 'Кусок переставлен', trim: () => 'Край подрезан', look: () => 'Изменена камера или вид куска', add_clip: () => 'Добавлен кусок', caption: said => `Субтитры: «${said}»`, add_scene: said => `Добавлен титр «${said}»`, change_scene: said => `Изменён титр «${said}»`,
       remove_scene: () => 'Титр убран', add_insert: () => 'Добавлена вставка', change_insert: () => 'Вставка изменена', remove_insert: () => 'Вставка убрана', set: () => 'Изменены настройки ролика', undo: said => `Отменено, снова как в версии ${said}`
     },
-    musicFrom: time => `Музыка с ${time}`, musicAdded: 'Добавлена музыка', musicGone: 'Музыка убрана', coverChanged: 'Изменена обложка', brandChanged: 'Изменён вид ролика',
+    musicFrom: time => `Музыка с ${time}`, musicAdded: 'Добавлена музыка', musicGone: 'Музыка убрана', coverChanged: 'Изменена обложка', markOn: 'Подсветка слова включена', markOff: 'Подсветка слова выключена', brandChanged: 'Изменён вид ролика',
     musicLevel: n => `Музыка: ${n} дБ`,
     notes: {
       left: () => 'То, что стояло на этом месте, ушло вместе с ним и вернётся вместе с ним.', returned: () => 'То, что стояло на этом месте, снова в ролике.', shorter: () => 'То, что держится за эту фразу, стало короче.', longer: () => 'То, что держится за эту фразу, стало длиннее.',

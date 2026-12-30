@@ -472,6 +472,7 @@ def _edit_now(ctx: ToolCall, project: Project, reel: Reel, page: int) -> dict:
     out = {"project": project.id, "rev": reel.rev, **_paged(rows, page)}
     out |= {"length_seconds": round(reel.length / FPS, 1), "inserts": reel.data["inserts"]}
     out |= {name: reel.data[name] for name in ("layout", "music", "cover") if name in reel.data}
+    out["highlight"] = reel.data["captions"].get("highlight", False)
     out["scenes"] = _scenes(reel)
     if page == 1:
         out["offer_camera"] = framing.offer(project, reel, brand.layout_of(project, reel))

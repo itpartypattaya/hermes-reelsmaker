@@ -362,7 +362,7 @@ def _change(args: dict, change: dict) -> dict:
     if args["op"] == "undo":
         return {"op": "undo", "to": change["to"]}
     if args["op"] == "set":
-        names = ("music", "layout", "style", "brand", "cover")
+        names = ("music", "layout", "style", "highlight", "brand", "cover")
         row["fields"] = {k: v for k, v in args.items() if k in names}
     if "“" in change["text"]:  # the words that were cut, returned or shown instead
         row["said"] = change["text"].split("“", 1)[1].rsplit("”", 1)[0]
@@ -385,7 +385,7 @@ def _frames(reel: Reel, pieces: list[dict]) -> list[tuple]:
     """What is seen in every frame: the picture under the graphics, the scenes, the caption."""
     out: list[list] = []
     everywhere = [reel.data.get(name) for name in ("layout", "brand")]
-    everywhere.append(reel.data["captions"].get("style"))
+    everywhere += [reel.data["captions"].get(name) for name in ("style", "highlight")]
     for piece, clip in zip(pieces, reel.data["clips"], strict=True):
         look = repr([clip.get(name) for name in ("camera", "fit", "move")] + everywhere)
         out += [[piece["src"], piece["first"] + i, look] for i in range(piece["n"])]

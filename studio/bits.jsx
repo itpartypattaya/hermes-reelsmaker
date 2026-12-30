@@ -33,6 +33,7 @@ export function describe(t, changes) {
     if (fields.music?.at != null && fields.music.src == null) return t('musicFrom', clock(fields.music.at))
     if ('music' in fields) return t(fields.music ? 'musicAdded' : 'musicGone')
     if ('cover' in fields) return t('coverChanged')
+    if ('highlight' in fields) return t(fields.highlight === false ? 'markOff' : 'markOn')
     if ('brand' in fields || 'layout' in fields) return t('brandChanged')
     const text = t(`did.${change.op}`, change.op === 'undo' ? change.to : change.said ?? '')
     return text.startsWith('did.') ? change.op : text

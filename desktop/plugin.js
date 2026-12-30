@@ -388,6 +388,8 @@ function describe(t, changes) {
       return t(fields.music ? "musicAdded" : "musicGone");
     if ("cover" in fields)
       return t("coverChanged");
+    if ("highlight" in fields)
+      return t(fields.highlight === false ? "markOff" : "markOn");
     if ("brand" in fields || "layout" in fields)
       return t("brandChanged");
     const text = t(`did.${change.op}`, change.op === "undo" ? change.to : change.said ?? "");
@@ -807,6 +809,7 @@ var clamp2 = (v) => Math.min(1, Math.max(0, v));
 var out3 = (p) => 1 - (1 - p) ** 3;
 var in3 = (p) => p ** 3;
 var px = (v) => `${v}px`;
+var own = (side) => ({ display: "inline-block", padding: `0 ${side}`, margin: `0 -${side}` });
 var SET = {
   hook: { most: 112, least: 60, lines: 3, wide: 880, weight: 700 },
   title: { most: 58, least: 44, lines: 2, wide: 880, weight: 700 },
@@ -922,6 +925,16 @@ var createStage = (host, P) => {
     const [color, under] = card || quiet ? [brand.textOnPrimary, brand.primary] : [brand.textOnAccent, brand.accent];
     const col = el(on, { position: "absolute", left: "60px", display: "flex", flexDirection: "column", alignItems: "flex-start" });
     const line = (text, k, css) => boxes.push({ k, box: el(col, { fontFamily: heading, whiteSpace: "pre", ...css }, text) });
+    let word = s.accent ?? -1;
+    const accent = (box, text) => {
+      const parts = text.split(/(\s+)/), at = 2 * word;
+      word -= (parts.length + 1) / 2;
+      if (at < 0 || at >= parts.length)
+        return;
+      box.textContent = parts.slice(0, at).join("");
+      el(box, { ...own("0.1em"), backgroundColor: brand.mark, color: brand.textOnMark }, parts[at]);
+      box.append(parts.slice(at + 1).join(""));
+    };
     const large = { fontWeight: String(rule.weight), fontSize: px(at.size), lineHeight: "1.08", letterSpacing: "-0.01em" };
     if (card) {
       on.style.backgroundColor = brand.primary;
@@ -940,7 +953,10 @@ var createStage = (host, P) => {
       col.style.top = px(at.top);
       if (s.small)
         line(glue(s.small), 0, { fontWeight: "600", fontSize: px(at.small), lineHeight: "1.2", padding: "0.14em 0.35em 0.16em", backgroundColor: brand.primary, color: brand.textOnPrimary });
-      at.lines.forEach((t, k) => line(t, k, { ...large, padding: "0.05em 0.2em 0.08em", backgroundColor: under, color }));
+      at.lines.forEach((t, k) => {
+        line(t, k, { ...large, padding: "0.05em 0.2em 0.08em", backgroundColor: under, color });
+        accent(boxes[boxes.length - 1].box, t);
+      });
       if (s.logo) {
         const box = el(col, { marginTop: "40px" });
         picture(box, s.logo, { width: "360px", height: "120px", objectPosition: "left" });
@@ -963,6 +979,11 @@ var createStage = (host, P) => {
         return buildChunks(wl.map(({ keep: _k, ...w }) => w), 4, 26).flatMap((c) => fit(c.words));
       return [...fit(wl.slice(0, k)), ...fit(wl.slice(k))];
     };
+    const said = P.captions.words.filter((w) => !w.mute);
+    said.forEach((w, k) => {
+      const next = said[k + 1];
+      w.until = next && next.start - w.end < PAUSE ? next.start : w.end;
+    });
     buildChunks(P.captions.words, 4, 26).forEach((c0) => fit(c0.words).forEach((wl, i, all) => {
       const lines = toLines(wl, g, body, true);
       const size = Math.min(g.size, ...lines.map((l) => fitSize({ text: text(l), size: g.size, font: body, weight: g.weight, maxWidth: MAX_W, padEm: g.padH / g.size, ready: true })));
@@ -993,6 +1014,27 @@ var createStage = (host, P) => {
     color: brand.textOnAccent,
     padding: `${g.padT}px ${g.padH}px ${g.padB}px`
   }, ""));
+  const NONE = [], filled = [], spoken = new Map;
+  const fill = (plate, i, words) => {
+    if (filled[i] === words)
+      return;
+    filled[i]?.forEach((w) => spoken.delete(w));
+    filled[i] = words;
+    plate.textContent = "";
+    words.forEach((w, k) => {
+      if (k && !w.glue)
+        plate.append(" ");
+      spoken.set(w, el(plate, own("8px"), w.text));
+    });
+  };
+  const paint = (b, t) => {
+    const last = b.words.filter((w) => !w.mute && (w === b.words[0] || t >= w.start - 0.03)).pop();
+    const now = last && t < last.until - 0.0001 ? last : undefined;
+    spoken.forEach((e, w) => {
+      e.style.backgroundColor = w === now ? brand.mark : "";
+      e.style.color = w === now ? brand.textOnMark : "";
+    });
+  };
   const code = layer();
   const bits = P.debugCode ? Array.from({ length: 12 }, (_, i) => el(code, { position: "absolute", left: px(180 + i * 60), top: "1640px", width: "60px", height: "60px" })) : [];
   bits.forEach((e) => e.dataset.bit = "1");
@@ -1020,13 +1062,18 @@ var createStage = (host, P) => {
     if (b) {
       col.style.top = px(b.top);
       plates.forEach((p, i) => {
-        const shown = (b.lines[i] ?? []).filter((w) => w === b.words[0] || t >= w.start - 0.03);
+        const line = b.lines[i] ?? NONE;
+        const shown = P.captions.highlight ? line : line.filter((w) => w === b.words[0] || t >= w.start - 0.03);
         show(p, shown.length > 0);
         const s = text(shown);
-        if (p.textContent !== s)
+        if (P.captions.highlight)
+          fill(p, i, line);
+        else if (p.textContent !== s)
           p.textContent = s;
         p.style.fontSize = px(b.size);
       });
+      if (P.captions.highlight)
+        paint(b, t);
     }
     show(code, !!P.debugCode);
     bits.forEach((e, i) => {
@@ -4416,6 +4463,8 @@ var STRINGS = {
     musicAdded: "Music added",
     musicGone: "Music taken out",
     coverChanged: "Cover changed",
+    markOn: "The spoken word is marked",
+    markOff: "The spoken word is not marked",
     brandChanged: "Look of the reel changed",
     musicLevel: (n) => `Music: ${n} dB`,
     notes: {
@@ -4668,6 +4717,8 @@ var STRINGS = {
     musicAdded: "Добавлена музыка",
     musicGone: "Музыка убрана",
     coverChanged: "Изменена обложка",
+    markOn: "Подсветка слова включена",
+    markOff: "Подсветка слова выключена",
     brandChanged: "Изменён вид ролика",
     musicLevel: (n) => `Музыка: ${n} дБ`,
     notes: {

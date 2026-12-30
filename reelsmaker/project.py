@@ -523,7 +523,7 @@ class Project:
             "sources": [],
             "clips": [],
             "dropped": [],
-            "captions": {"edits": []},
+            "captions": {"edits": [], "highlight": True},
             "scenes": [],
             "inserts": [],
             "brief": {"text": "", "tasks": []},
