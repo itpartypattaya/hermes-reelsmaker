@@ -230,8 +230,10 @@ def _compared(words: list[Heard], others: list[Heard]) -> list[Heard]:
     first = other_first = 0
     for last, other_last in [*_same(mine, theirs), (len(mine), len(theirs))]:
         here, there = mine[first:last], theirs[other_first:other_last]
-        if whole(words, here) == whole(others, there):
-            pass  # nothing between, or "что-то" and "что то", "1500" and "тысяча пятьсот"
+        if not here and not there:
+            pass
+        elif whole(words, here) == whole(others, there) and abs(here[0][2] - there[0][2]) <= APART:
+            pass  # "что-то" and "что то", "1500" and "тысяча пятьсот" are the same words
         elif len(there) - len(here) >= LOST:
             lost |= {i for _, i, _ in here}
             found += [_unsure(others[i]) for i in sorted({i for _, i, _ in there})]

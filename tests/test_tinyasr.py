@@ -269,11 +269,14 @@ def test_a_wrong_word_in_place_of_many_gives_way_to_them():
     assert [word.text for word in words] == [word.text for word in second]
 
 
-@pytest.mark.parametrize("pause", [8.0, 0.7])
+@pytest.mark.parametrize(
+    ("phrase", "pause"),
+    [("Мы открыты в понедельник", 8.0), ("Мы открыты в понедельник", 0.7), ("Не надо так", 0.3)],
+)
 @pytest.mark.parametrize("lost", ["earlier", "later"])
-def test_a_phrase_said_twice_and_lost_once_comes_back_in_its_own_place(pause, lost):
+def test_a_phrase_said_twice_and_lost_once_comes_back_in_its_own_place(phrase, pause, lost):
     """The same words stand twice in the second hearing: only the time tells them apart."""
-    once = heard("Мы открыты в понедельник")
+    once = heard(phrase)
     shift = once[-1].end + pause
     again = [word._replace(start=word.start + shift, end=word.end + shift) for word in once]
     kept = again if lost == "earlier" else once
@@ -283,6 +286,12 @@ def test_a_phrase_said_twice_and_lost_once_comes_back_in_its_own_place(pause, lo
     assert [word.text for word in words] == [word.text for word in once + again]
     assert [word for word in words if word.sure == 1] == kept
     assert [word.start for word in words] == sorted({word.start for word in words})
+
+
+def test_the_same_words_at_another_time_confirm_nothing():
+    words = heard("Мы открыты в понедельник")
+    late = [word._replace(start=word.start + 9, end=word.end + 9) for word in words]
+    assert doubted(speech._compared(words, late)) == [word.text for word in words]
 
 
 def test_a_long_sound_is_made_quicker_piece_by_piece():
