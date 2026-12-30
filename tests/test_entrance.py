@@ -126,6 +126,20 @@ def test_a_photo_from_the_phone_becomes_a_material_of_the_reel(page):
     assert page.begin(data, "Вывеска.png")[1]["have"] == len(data)
 
 
+def test_one_file_chosen_in_two_ways_has_both_names(page):
+    """A gallery and a file manager call the same photo differently."""
+    Image = pytest.importorskip("PIL.Image", reason="photos are read with Pillow")
+    out = io.BytesIO()
+    Image.new("RGB", (300, 400), "#305090").save(out, "PNG")
+    number = page.send(out.getvalue(), "Вывеска.png")
+    page.begin(out.getvalue(), "1000001.png")  # it may still be on its way into the reel
+    page.until(number, "done")
+    page.begin(out.getvalue(), "третье имя.png")
+    source = page.project.load().data["sources"][0]
+    known = jobs.names(page.project)[source["sha256"]]
+    assert known == ["Вывеска.png", "1000001.png", "третье имя.png"]
+
+
 def test_a_file_that_cannot_be_opened_is_named_and_may_be_sent_again(page):
     number = page.send(BIG)
     said = page.until(number, "done", "bad")

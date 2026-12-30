@@ -181,10 +181,14 @@ class Uploads:
                 (self.folder / number).unlink(missing_ok=True)
                 note |= {"state": "coming", "error": ""}
             note |= {"upload": number, "name": name[:200], "size": size, "suffix": suffix}
+            # It may be chosen in two ways, and asked about again after every break.
+            note["names"] = list(dict.fromkeys([*note.get("names", []), name[:200]]))
             have = self._have(note)
             if 2 * size - have + SPARE > shutil.disk_usage(self.folder).free:
                 raise Refused(507, "no_space")
             self._save(note)
+            if note["state"] == "done":
+                self._name(note)
         return {"upload": number, "have": have}
 
     def piece(self, number: str, at: int, sha: str, body: bytes) -> dict:
@@ -240,12 +244,20 @@ class Uploads:
                 _patiently(lambda: os.replace(self.folder / number, named))
             place = (self.project.folder, named, "person")
             source = jobs.helper(sys.executable, "take", *place, limit=1800)
-            note |= {"state": "done", "source": source["id"]}
+            end = {"state": "done", "source": source["id"]}
         except ProjectError as error:
-            note |= {"state": "bad", "error": str(error).replace(named.name, note["name"])}
+            end = {"state": "bad", "error": str(error).replace(named.name, note["name"])}
         named.unlink(missing_ok=True)
         with self.lock:
+            note = {**self._note(number), **end}  # chosen once more meanwhile, by another name
+            if note["state"] == "done":
+                self._name(note)
             self._save(note)
+
+    def _name(self, note: dict) -> None:
+        if source := self.project.load().sources.get(note["source"]):
+            for name in note["names"]:
+                jobs.add_name(self.project, source, name)
 
 
 # --- the server -------------------------------------------------------------------------------
