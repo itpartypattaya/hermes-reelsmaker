@@ -27,8 +27,8 @@ Google Диск	Гугл Диск	service	гугл диск
 Google Play	Гугл Плей	service	гугл плей	
 Google Ads	Гугл Адс	service	гугл адс,гугл эдс	
 Gmail	Джимейл	service	джимейл,джимэйл	
-App Store	Апп Стор	service	эпстор,эпп стор,апстор,апп стор,эп стор	
-Notion	Ноушен	service	ноушен,ноушн,ноушэн	
+App Store	Апп Стор	service	эпстор,эпп стор,апстор,апп стор,эп стор,эпстар	webster
+Notion	Ноушен	service	ноушен,ноушн,ноушэн	наушин
 Trello	Трелло	service	трелло	
 Slack	Слак	service	слак,слэк	
 Tilda	Тильда	service		тильда
@@ -95,7 +95,7 @@ Android	Андроид	device	андроид
 Windows	Виндовс	device	виндовс,виндоус	
 iOS	айос	device	айос,ай о эс	
 OpenAI	ОпенЭйАй	ai	опенэйай,опен эй ай,опен ай,опенаи,опен аи	
-ChatGPT	ЧатГПТ	ai	чат гпт,чат gpt,чатгпт,чат джи пи ти,чат джипити,чатджипити,чат жпт	
+ChatGPT	ЧатГПТ	ai	чат гпт,чат gpt,чатгпт,чат джи пи ти,чат джипити,чатджипити,чат жпт	чат в gpt,чат в гпт
 GPT	ГПТ	ai	джипити,джи пи ти	
 Anthropic	Антропик	ai	антропик,энтропик	
 Claude	Клод	ai		клод
@@ -144,7 +144,7 @@ CPC		term	си пи си
 CTR		term	си ти ар	
 ROI		term	ар о ай	
 KPI		term	кей пи ай,кипиай,=кпиай	
-A/B-тест		term	эй би тест,а б тест,ab тест,аб тест,a b тест	
+A/B-тест		term	эй би тест,а б тест,ab тест,аб тест,a b тест	ib тест
 UGC		term	ю джи си	
 API		term	эй пи ай,апиай	
 MVP		term	эм ви пи	

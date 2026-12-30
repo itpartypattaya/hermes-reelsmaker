@@ -23,6 +23,7 @@ def asked(text: str, lang: str = "ru", **more) -> list[str]:
 @pytest.mark.parametrize(
     ("said", "shown"),
     [
+        ("Скачай программу из Эпстара.", "Скачай программу из App Store."),
         ("Скачай из эпстора, а потом в телеграм.", "Скачай из App Store, а потом в Telegram."),
         ("Выложил в Фейсбуке и в ютубе", "Выложил в Facebook и в YouTube"),
         ("Чат джи пи ти написал текст", "ChatGPT написал текст"),
@@ -80,6 +81,21 @@ def test_a_word_with_two_meanings_is_a_question():
     assert asked("Созвон в зуме, сайт на тильде.") == ["Zoom,", "Tilda."]
     assert asked("Пишите нам в контакте") == ["ВКонтакте"]
     assert asked("The clouds are linked in a chain", "en") == ["LinkedIn"]
+
+
+@pytest.mark.parametrize(
+    ("said", "name"),
+    [
+        ("Потом открой чат в GPT и задай вопрос", "ChatGPT"),
+        ("Скачайте приложение в Webster или на сайте", "App Store"),
+        ("Маркетолог сделал IB-тест для рассылки", "A/B-тест"),
+        ("В наушине лежит план на месяц", "Notion"),
+    ],
+)
+def test_what_tinyasr_makes_of_a_name_is_asked_about(said, name):
+    """Heard so again and again, and it may also be just what was said."""
+    assert asked(said) == [name]
+    assert written(said) == said
 
 
 def test_the_instruction_answers_the_question():
