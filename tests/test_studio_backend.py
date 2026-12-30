@@ -179,6 +179,7 @@ def test_the_numbers_of_versions_agree_after_an_undo(screen, talk):
     ("kind", "before", "phase"),
     [
         ("setup", True, "setup"),
+        ("fetch", False, "fetch"),
         ("prepare", False, "transcribe"),
         ("draft", False, "work"),
         ("draft", True, "render"),

@@ -133,7 +133,7 @@ def test_the_whole_job_is_drawn_with_one_look(branded, home, monkeypatch):  # no
     monkeypatch.setattr(render, "render", slow)
     monkeypatch.setattr(render, "job_of", lambda project, reel, look: {"look": look})
     look = brand.Look(branded.project, "kettle")
-    state = {"rev": branded.reel.rev, "kind": "draft"}
+    state = {"rev": branded.reel.rev, "kind": "draft", "options": {}}
     made = jobs._render(branded.project, state, lambda **news: None)
     before = jobs.result_path(branded.project, "draft", branded.reel, look)
     assert seen["out"] == before != jobs.result_path(branded.project, "draft", branded.reel)

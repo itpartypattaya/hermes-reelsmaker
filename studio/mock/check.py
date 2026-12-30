@@ -113,6 +113,7 @@ def layout(bench: Bench, theme: str) -> None:
         "empty": (empty, {}),
         "waiting": (bare, {}),
         "setup": (bare, {**working, "kind": "setup", "step": "downloading the speech model"}),
+        "fetch": (bare, {**working, "kind": "fetch", "step": "downloading"}),
         "transcribe": (bare, {**working, "kind": "prepare", "step": "listening"}),
         "work": (bare, {**working, "kind": "draft", "ready": ["c6", "c1"]}),
         "draft": (whole, {}),

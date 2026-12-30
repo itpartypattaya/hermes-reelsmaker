@@ -20,7 +20,7 @@ pytest.importorskip("numpy", reason="the sound needs numpy")
 pytest.importorskip("psutil", reason="processes are ended through psutil")
 Image = pytest.importorskip("PIL.Image", reason="photos are read with Pillow")
 
-from reelsmaker import media, render  # noqa: E402
+from reelsmaker import jobs, media, render  # noqa: E402
 from reelsmaker.chrome import ChromeError, find_chromium  # noqa: E402
 from reelsmaker.jobs import Stopped  # noqa: E402
 
@@ -368,3 +368,69 @@ def test_captions_follow_the_cut_and_the_corrections(bench):
         ("сделали", 1.2, 1.6),
         ("<b>три</b>", 1.6, 2.0),
     ]
+
+
+# --- the copy for Telegram --------------------------------------------------------------------
+
+
+@pytest.fixture(scope="module")
+def heavy_film(tmp_path_factory):
+    """Six seconds that compress badly, 1080 wide, with sound."""
+    file = tmp_path_factory.mktemp("copy") / "Готовый ролик.mp4"
+    noise = "nullsrc=s=540x960:r=30,geq=random(1)*255:128:128,scale=1080:1920:flags=neighbor"
+    ffmpeg(
+        *("-f", "lavfi", "-i", noise, "-f", "lavfi", "-i", "sine=440:r=48000", "-t", 6),
+        *("-c:v", "libx264", "-preset", "ultrafast", "-crf", 30, "-pix_fmt", "yuv420p"),
+        *("-c:a", "aac", "-b:a", "192k", file),
+    )
+    return file
+
+
+@pytest.mark.parametrize(("most", "width"), [(6_000_000, 1080), (1_200_000, 720)])
+def test_the_copy_for_telegram_fits_and_loses_nothing(heavy_film, tmp_path, most, width):
+    before = heavy_film.read_bytes()
+    assert len(before) > most
+    out = tmp_path / "copy.mp4"
+    assert render.lighten(heavy_film, out, most, tmp_path / "work", lambda **state: None)
+    assert 0.5 * most < out.stat().st_size <= most, "the room is used"
+    assert heavy_film.read_bytes() == before
+    facts = media.probe(out)
+    assert (facts.frames, facts.width) == (180, width)
+    sound = [
+        ffmpeg("-i", file, "-map", "0:a", "-c", "copy", "-f", "adts", "-")
+        for file in (heavy_film, out)
+    ]
+    assert sound[0] == sound[1], "its loudness has been measured, nobody encodes it again"
+    assert list((tmp_path / "work").iterdir()) == []
+
+
+def test_a_reel_too_long_for_telegram_gets_no_unwatchable_copy(heavy_film, tmp_path):
+    out = tmp_path / "copy.mp4"
+    assert not render.lighten(heavy_film, out, 300_000, tmp_path / "work", lambda **state: None)
+    assert not out.exists()
+
+
+def test_a_copy_that_came_out_too_large_is_not_given(heavy_film, tmp_path, monkeypatch):
+    """The encoder misses its bitrate every time."""
+    monkeypatch.setattr(render, "SOUND_RATE", -3_000_000)
+    out = tmp_path / "copy.mp4"
+    assert not render.lighten(heavy_film, out, 1_200_000, tmp_path / "work", lambda **state: None)
+    assert not out.exists()
+
+
+def test_a_work_cut_off_at_the_copy_makes_only_the_copy(heavy_film, stock, monkeypatch):
+    """The final is there already: it is neither drawn again nor touched."""
+    monkeypatch.setattr(jobs, "TELEGRAM", 6_000_000)
+    monkeypatch.setattr(jobs, "_draw", lambda *arguments: pytest.fail("drawn again"))
+    project = stock.project
+    final = jobs.result_path(project, "final", stock.reel)
+    base = jobs.result_path(project, "base", stock.reel)
+    final.parent.mkdir()
+    shutil.copy(heavy_film, final)
+    base.write_bytes(b"0")
+    jobs._write(base.with_suffix(".json"), {"drawn": []})
+    state = {"rev": stock.reel.rev, "kind": "final", "options": {"telegram": True}}
+    done = jobs._render(project, state, lambda **news: None)
+    assert (done["file"], done["copied"]) == (str(final), True)
+    assert jobs.light(final).stat().st_size <= 6_000_000
+    assert final.read_bytes() == heavy_film.read_bytes()

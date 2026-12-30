@@ -59,6 +59,8 @@ def _phase(
     if state in BUSY:
         if work["kind"] == "setup":
             return "setup"
+        if work["kind"] == "fetch":
+            return "fetch"
         if work["kind"] == "prepare":
             return "transcribe"
         return "render" if work["kind"] == "final" or again else "work"

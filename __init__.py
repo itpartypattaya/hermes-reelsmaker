@@ -13,7 +13,7 @@ from typing import Annotated, Literal
 from hermes_sdk import CliContext, Plugin, ToolCall, ToolError
 from pydantic import Field
 
-from .reelsmaker import brand, checks, cutting, environment, faces, framing, jobs
+from .reelsmaker import brand, checks, cutting, environment, faces, fetch, framing, inbox, jobs
 from .reelsmaker.ops import edit, edit_now
 from .reelsmaker.project import FPS, NotFound, Project, ProjectError, Reel, _write
 
@@ -26,7 +26,6 @@ plugin.skill(
 
 PROJECT = Annotated[str, Field(description="Project id like r-7f3a. Empty: the latest one.")]
 PAGE = 60  # phrases in one answer of reelsmaker_read
-TELEGRAM = 48 << 20  # bytes: a bot cannot send more
 
 
 def _root(ctx: ToolCall) -> Path:
@@ -92,8 +91,14 @@ def reelsmaker_open(
     new: Annotated[bool, Field(description="Start a new reel.")] = False,
     files: Annotated[
         list[str] | None,
-        Field(description="Absolute paths of videos, photos and music, in the order sent."),
+        Field(
+            description="Videos, photos and music in the order sent: absolute paths, or https "
+            "links to a file on a cloud disk that the person has given, and no other links."
+        ),
     ] = None,
+    from_inbox: Annotated[
+        bool, Field(description="The person says the files are in the folder `inbox`.")
+    ] = False,
     instruction: Annotated[
         str, Field(description="What the person asked for, word for word. Added to the brief.")
     ] = "",
@@ -118,11 +123,21 @@ def reelsmaker_open(
         else:
             opened = _project(ctx, project)
         taken, refused = [], []
+        files = [name.strip() for name in files or []]
+        if from_inbox:
+            ready, growing = inbox.look(opened)
+            files += [str(path) for path in ready]
+            refused += [f"{path.name} is still being copied, look again later" for path in growing]
+            if not ready and not growing:
+                refused.append(f"There is nothing new in {inbox.folder(opened)}")
         if files and _lacks(ctx):
             # Kept, so that nobody has to send them again after the setup.
-            _keep_waiting(opened, add=files)
+            jobs.keep_waiting(opened, add=files)
             files = []
-        for name in files or []:
+        if links := [name for name in files if fetch.is_link(name)]:
+            refused += _download(ctx, opened, links)
+            files = [name for name in files if name not in links]
+        for name in files:
             why = ctx.services.policy.check_read(name)
             try:
                 if why:
@@ -130,9 +145,10 @@ def reelsmaker_open(
                 if not Path(name).is_absolute():
                     raise ProjectError(f"{name}: the path has to be absolute.")
                 taken.append(jobs.helper(_python(ctx), "take", opened.folder, name))
+                inbox.remember(opened, Path(name))
             except ProjectError as error:
                 refused.append(str(error))
-            _keep_waiting(opened, drop=name)
+            jobs.keep_waiting(opened, drop=[name])
         if instruction.strip():
             edit_now(opened, "agent", [{"op": "add_brief", "text": instruction}])
         answer = _overview(ctx, opened)
@@ -146,20 +162,30 @@ def reelsmaker_open(
         return _refused(error)
 
 
-def _waiting(project: Project) -> list[str]:
-    """Files sent before the media libraries were there, in the order they were sent."""
-    file = project.folder / "jobs" / "waiting.json"
-    return json.loads(file.read_text(encoding="utf-8"))["files"] if file.exists() else []
-
-
-def _keep_waiting(project: Project, add: list[str] | None = None, drop: str = "") -> None:
-    """Add files to those that wait, or let go of one that has got its answer."""
-    # A messenger brings files in separate messages, and the calls may overlap.
-    with jobs.hold(project.folder / "jobs" / "waiting.lock", wait=10):
-        before = _waiting(project)
-        now = [name for name in dict.fromkeys([*before, *(add or [])]) if name != drop]
-        if now != before:
-            _write(project.folder / "jobs" / "waiting.json", {"files": now})
+def _download(ctx: ToolCall, project: Project, links: list[str]) -> list[str]:
+    """Look behind the links and start bringing the files. Returns what cannot be brought and why;
+    while another work goes on the links wait."""
+    jobs.keep_waiting(project, add=links)
+    if (jobs.status(project) or {}).get("state") in jobs.BUSY:
+        return []
+    folder = project.folder / "downloads"
+    folder.mkdir(exist_ok=True)
+    found, refused = [], []
+    for link in dict.fromkeys(links):
+        try:
+            file = fetch.locate(link, ctx.services.policy.check_fetch)
+            fetch.room_for(file, folder)
+            found.append({**file, "at": time.time()})
+        except ProjectError as error:
+            refused.append(f"{link}: {error}")
+            jobs.keep_waiting(project, drop=[link])
+    if found:
+        # Before the start: the worker may be quick and put a link back.
+        ours = [file["link"] for file in found]
+        jobs.keep_waiting(project, drop=ours)
+        if jobs.start(project, "fetch", _python(ctx), links=found).get("already"):
+            jobs.keep_waiting(project, add=ours)
+    return refused
 
 
 def _remove(ctx: ToolCall, project: str) -> dict:
@@ -175,10 +201,14 @@ def _remove(ctx: ToolCall, project: str) -> dict:
     aside = gone.folder.with_name(f".gone-{gone.id}")
     try:
         gone.folder.rename(aside)  # whole or not at all
+        left = inbox.give_back(aside / "inbox", gone.folder / "inbox")
         shutil.rmtree(aside)
     except OSError as error:
         raise ProjectError(f"The reel could not be removed, try again: {error}") from error
-    return {"removed": project, "note": "The person's own files were not touched."}
+    note = "The person's own files were not touched."
+    if left:
+        note += f" What they had put into {gone.folder / 'inbox'} is still there."
+    return {"removed": project, "note": note}
 
 
 def _overview(ctx: ToolCall, project: Project) -> dict:
@@ -210,9 +240,13 @@ def _overview(ctx: ToolCall, project: Project) -> dict:
         "length_seconds": round(reel.length / FPS, 1),
         "work": _state(ctx, project, state),
         "other_projects": others,
+        "inbox": str(inbox.folder(project)),
     }
-    out["next"] = _next(project, reel, state)
-    if waiting := _waiting(project):
+    out["next"] = _next(project, reel, state, _in_telegram(ctx))
+    if state and state.get("refused"):
+        first = "First tell the person which files did not come and why (`work.refused`). "
+        out["next"] = first + out["next"]
+    if waiting := jobs.waiting(project):
         out["files_waiting"] = waiting
         if state is None or state["state"] not in jobs.BUSY:
             take = "Call reelsmaker_open with files=files_waiting."
@@ -266,6 +300,8 @@ def _state(ctx: ToolCall, project: Project, state: dict | None) -> dict | None:
         "ready",
         "cover",
         "findings",
+        "taken",
+        "refused",
     )
     out = {name: state[name] for name in names if name in state}
     if "findings" in out:  # the instruction and the rules may have changed since
@@ -275,12 +311,20 @@ def _state(ctx: ToolCall, project: Project, state: dict | None) -> dict | None:
     if "file" in state:
         size = Path(state["file"]).stat().st_size if Path(state["file"]).exists() else 0
         out["megabytes"] = round(size / (1 << 20), 1)
-        out["fits_telegram"] = size <= TELEGRAM
+        out["fits_telegram"] = size <= jobs.TELEGRAM
+        copy = jobs.light(Path(state["file"]))
+        if not out["fits_telegram"] and copy.exists():
+            out["file_for_telegram"] = str(copy)
         out["shows_the_current_edit"] = jobs.is_current(project, state)
     return out
 
 
-def _next(project: Project, reel: Reel, state: dict | None) -> str:
+def _in_telegram(ctx: ToolCall) -> bool:
+    origin = ctx.session.origin
+    return origin is not None and origin.platform == "telegram"
+
+
+def _next(project: Project, reel: Reel, state: dict | None, telegram: bool) -> str:
     """What to do now, so that nobody has to explain the task again after a break."""
     kind, how = (state["kind"], state["state"]) if state else ("", "")
     if how in jobs.BUSY:
@@ -308,8 +352,23 @@ def _next(project: Project, reel: Reel, state: dict | None) -> str:
                 "the draft again; tell the person the rest in plain words, each of them. "
             )
         cover = "Send `work.cover` too. " if state.get("cover") else ""
+        send = "Send `work.file` with a line MEDIA:<path>. "
+        file = Path(state["file"])
+        if telegram and file.stat().st_size > jobs.TELEGRAM:
+            if jobs.light(file).exists():
+                send = (
+                    "Send `work.file_for_telegram` with a line MEDIA:<path>. Say that it is a "
+                    "lighter copy for Telegram, and that the full file lies at `work.file`. "
+                )
+            elif state.get("copied") is False:
+                send = (
+                    "The reel is too long for Telegram even as a lighter copy: say where "
+                    "`work.file` lies. "
+                )
+            else:
+                return f"Call reelsmaker_make with what={kind}: it adds a copy for Telegram."
         return (
-            f"{seen}Send `work.file` with a line MEDIA:<path>. {cover}"
+            f"{seen}{send}{cover}"
             "Go through the instruction point by point: done, not done and why, or for the "
             "person to check. Show the whole caption text. "
             + ("Ask what to change." if kind == "draft" else "")
@@ -572,6 +631,8 @@ def reelsmaker_make(
         if what == "prepare":
             options = {"download": download, "lang": lang or None, "model": model or None}
             options["anyway"] = anyway
+        if what in ("draft", "final"):
+            options = {"telegram": _in_telegram(ctx)}
         jobs.start(opened, what, python, **options)
         answer = _overview(ctx, opened)
         out = {name: answer[name] for name in ("project", "work", "next")}
