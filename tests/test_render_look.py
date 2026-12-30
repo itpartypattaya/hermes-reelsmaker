@@ -308,6 +308,16 @@ def test_a_reel_with_nothing_but_music(tmp_path):
 # --- music as a file ---
 
 
+def test_music_is_heard_to_its_end_every_time(tmp_path):
+    """It is read apart from the voice, and in some runs of an older ffmpeg the end of the voice
+    ended the music too: the final card was silent."""
+    track = tone(tmp_path / "m.wav", 1000, 4, 0.1)
+    silent = {"file": "none", "src": "s1", "in": 0, "out": 150, "sound": False, "speech": False}
+    job = {"clips": [silent], "inserts": [], "music": music(track, level=sound.ALONE)}
+    ends = [round(heard(sound.make(job, tmp_path), 1000)[46]) for _ in range(15)]
+    assert min(ends) > -30, ends
+
+
 def test_music_comes_into_the_project_and_a_broken_one_does_not(empty, tmp_path):
     tone(tmp_path / "Песня.wav", 1000, 3, 0.1)
     ffmpeg("-i", tmp_path / "Песня.wav", "-b:a", "96k", tmp_path / "Песня.mp3")
