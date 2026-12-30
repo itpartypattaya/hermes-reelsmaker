@@ -226,3 +226,22 @@ def test_a_reading_that_differs_only_in_the_name_the_lists_know_is_no_question(t
     note = {"sha256": "a" * 64, "words": 10, "other": [["w6", 1, "ютьюбинг,"]]}
     jobs._write(jobs._analysis_path(twice.project, "s1"), note)
     assert told(twice) == []
+
+
+def test_a_doubtful_name_keeps_the_words_of_the_second_model_too(root):
+    """Settled by its sentence it is no question; without a hint both questions stay."""
+    bench = Bench(Project.create(root, by="agent", lang="ru"))
+    said = "Мне нравится зум. Созвонимся в зуме завтра".split()
+    words = [(text, i * 0.4, i * 0.4 + 0.3) for i, text in enumerate(said)]
+    file = {"file": "sources/s1.mp4", "sha256": "a" * 64, "kind": "video", "frames": 200}
+    transcript = bench.project.write_transcript(words)
+    bench.edit({"op": "add_source", **file, "transcript": transcript})
+    note = {"sha256": "a" * 64, "words": 7, "other": [["w3", 1, "шум."], ["w6", 1, "шуме"]]}
+    jobs._write(jobs._analysis_path(bench.project, "s1"), note)
+    first = {"words": ["w3"], "heard": "зум.", "other": "шум."}
+    for edits in ([], [{**ALL, "to": "w7"}]):  # before and after it comes into the reel
+        if edits:
+            bench.edit(*edits)
+        assert told(bench) == [first]
+        found = names_in(bench.project, bench.reel.data, bench.project.transcript(transcript).words)
+        assert [(name.text, name.sure) for name, _ in found] == [("Zoom.", False), ("Zoom", True)]

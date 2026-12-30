@@ -894,6 +894,12 @@ def test_a_word_that_may_be_a_name_is_marked_until_somebody_decides(screen, empt
     shown = lambda: look(screen, empty)["clips"][0]["words"]  # noqa: E731
     assert [word["text"] for word in shown() if word.get("doubt")] == ["зум."]
     assert shown()[-1]["text"] == "WhatsApp", "this one is no question"
+    folder = empty.project.folder / "analysis"
+    folder.mkdir(exist_ok=True)
+    note = {"sha256": "a" * 64, "unsure": [["w3", 0.3]], "other": [["w3", 1, "шум."]]}
+    (folder / "s1.json").write_text(json.dumps(note), encoding="utf-8")
+    word = shown()[2]
+    assert word["doubt"] and word["other"]["other"] == "шум.", "both questions stay"
     empty.edit({"op": "caption", "clip": "c1", "words": ["w3"], "text": "Zoom."})
     assert not any(word.get("doubt") for word in shown())
 
