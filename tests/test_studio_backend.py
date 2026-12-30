@@ -582,6 +582,21 @@ def test_a_finished_upload_whose_answer_was_lost_is_not_sent_again(screen, stock
     assert len(stock.reel.data["sources"]) == 4
 
 
+def test_a_file_from_the_studio_keeps_the_names_the_person_knows(screen, stock):
+    """The agent is told “kitchen.mp4 first”; the same film may be dropped once more, renamed,
+    before it has come whole and after."""
+    from reelsmaker import jobs
+
+    content = b"0123456789" * 30_000
+    send(screen, stock, content, "kitchen.mp4", upto=100_000)
+    done = send(screen, stock, content, "Кухня.mp4")
+    source = stock.reel.sources[done["source"]]
+    assert jobs.names(stock.project) == {source["sha256"]: ["kitchen.mp4", "Кухня.mp4"]}
+    send(screen, stock, content, "третье имя.mp4")
+    known = ["kitchen.mp4", "Кухня.mp4", "третье имя.mp4"]
+    assert jobs.names(stock.project) == {source["sha256"]: known}
+
+
 def test_two_windows_that_finish_one_file_take_it_once(screen, stock):
     content = b"0123456789" * 30_000
     take, calls = screen.engine.take, []
