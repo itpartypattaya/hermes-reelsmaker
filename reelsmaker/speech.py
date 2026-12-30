@@ -262,7 +262,9 @@ def _said(words: list[Heard]) -> set[str]:
 
 
 def _inside(word: Heard, start: float, end: float) -> bool:
-    return start <= (word.start + word.end) / 2 <= end
+    """With a little room: TinyASR puts a short word at the very edge of a phrase, or just outside.
+    Two stretches of speech are at least 0.25 s apart, so a word never belongs to both."""
+    return start - 0.1 <= (word.start + word.end) / 2 <= end + 0.1
 
 
 def missed(speech: list[tuple[float, float]], words: list[Heard]) -> list[tuple[float, float]]:

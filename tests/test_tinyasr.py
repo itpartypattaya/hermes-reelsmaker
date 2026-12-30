@@ -324,3 +324,13 @@ def test_words_of_the_second_hearing_stand_where_they_are_said(monkeypatch, tmp_
     sound = np.zeros(160_000, np.float32)
     words, _ = speech.hear(sound, [(4.0, 7.5)], tinyasr.NAME, "ru", tmp_path)
     assert [(word.text, round(word.start, 2)) for word in words] == phrase
+
+
+def test_short_words_at_the_edges_of_a_phrase_are_words_of_it():
+    """Times as they were given: "So," and "I" a moment before the voice, "is." at its end."""
+    speech_heard = [(1.41, 1.7), (2.05, 2.98), (3.81, 4.74)]
+    said = [("So,", 1.36, 1.4), ("is", 2.0, 2.04), ("it", 2.32, 2.48), ("recording?", 2.48, 3.0)]
+    said += [("I", 3.76, 3.8), ("think", 4.08, 4.12), ("it", 4.4, 4.44), ("is.", 4.72, 4.76)]
+    words = [speech.Heard(*word, 1.0) for word in said]
+    assert speech.unowned(speech_heard, words) == []
+    assert speech.unowned(speech_heard, words[:4]) == [(3.81, 4.74)]
