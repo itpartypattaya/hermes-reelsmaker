@@ -1,0 +1,111 @@
+"""How words sound, roughly: "гапро" and "гопро", "нитфликс" and "нетфликс" are one to the ear.
+
+A small recogniser writes a name it does not know by its sound, each time in another way. So a word
+is compared as it is heard: vowels that blur in speech are one, so are voiced and voiceless
+consonants, double letters and soft signs do not count. A longer word may differ in one more vowel.
+
+That much freedom would turn ordinary words into names, "афера" into "оффер". The words of the
+language that sound like some name are therefore written down in names/ordinary-ru.txt and
+ordinary-en.txt, found by tools/ordinary.py among all the forms of a whole dictionary.
+"""
+
+from __future__ import annotations
+
+import functools
+import re
+from collections.abc import Callable, Iterable
+from pathlib import Path
+from typing import NamedTuple
+
+LISTS = Path(__file__).with_name("names")
+BLUR = str.maketrans("бвгджзщояеэыю", "пфктшсшааиииу", "ьъй'’")
+LATIN = str.maketrans("cqzyv", "kksif", "'’h")
+TWICE = re.compile(r"(.)\1+")
+SHORT, LONG = 4, 5  # sounds a word needs to be compared at all, and to differ in one of them
+VOWELS = "аиуaeiou"
+LITTLE = {
+    *"иваксуояеai",
+    *"на не но ни из за до по от об со во ко да же ли бы то".split(),
+    *"if in is it an as at on of or to by do go he me my no so us we the and".split(),
+}
+
+
+def sound(word: str) -> str:
+    word = word.lower().replace("ё", "е")
+    if re.search("[а-я]", word):
+        word = re.sub("[тд]с", "ц", word).translate(BLUR)
+    else:
+        word = word.replace("ph", "f").replace("ck", "k").translate(LATIN)
+    return TWICE.sub(r"\1", word)
+
+
+def one_apart(a: str, b: str) -> bool:
+    """At most one vowel more, less or another."""
+    if len(a) > len(b):
+        a, b = b, a
+    if len(b) - len(a) > 1:
+        return False
+    i = 0
+    while i < len(a) and a[i] == b[i]:
+        i += 1
+    if i == len(b):
+        return True
+    if i == 0 or b[i] not in VOWELS:  # how a word begins is heard well
+        return False
+    if len(a) < len(b):
+        return a[i:] == b[i + 1 :]
+    return a[i] in VOWELS and a[i + 1 :] == b[i + 1 :]
+
+
+class Like(NamedTuple):
+    form: str  # which form the word sounds like
+    apart: int  # in how many sounds
+    tail: str  # the ending with which it is said
+
+
+class Ear:
+    """All that sounds like one of the `forms`. `tails` gives (the stem, its endings) of a form."""
+
+    def __init__(self, forms: Iterable[str], tails: Callable[[str], tuple[str, tuple[str, ...]]]):
+        self.places: dict[str, set[tuple[str, str]]] = {}  # a sound, whole or without one -> forms
+        self.known = {}
+        for form in forms:
+            stem, endings = tails(form)
+            self.known[form] = {"": sound(form), **dict.fromkeys(endings, sound(stem))}
+            for heard in {sound(form), sound(stem)}:
+                for each in _without_one(heard):
+                    self.places.setdefault(each, set()).add((form, heard))
+        self.endings = sorted({end for ends in self.known.values() for end in ends}, key=len)
+        self.like = functools.lru_cache(maxsize=20_000)(self._like)
+
+    def _like(self, word: str) -> tuple[Like, ...]:
+        found: dict[str, Like] = {}
+        for tail in self.endings:
+            if not word.endswith(tail) or len(word) - len(tail) < 2:
+                continue
+            said = sound(word[: len(word) - len(tail)])
+            for each in _without_one(said):
+                for form, heard in self.places.get(each, ()):
+                    if self.known[form].get(tail) != heard or len(heard) < 2:
+                        continue
+                    apart = int(said != heard)
+                    if apart and (len(heard) < LONG or not one_apart(said, heard)):
+                        continue
+                    if form not in found or apart < found[form].apart:
+                        found[form] = Like(form, apart, tail)
+        return tuple(found.values())
+
+
+def _without_one(heard: str) -> set[str]:
+    if len(heard) < LONG:
+        return {heard}
+    return {heard, *(heard[:i] + heard[i + 1 :] for i in range(len(heard)))}
+
+
+@functools.cache
+def ordinary() -> frozenset[str]:
+    """Words of both languages that sound like a name and are none."""
+    text = "\n".join(
+        (LISTS / f"ordinary-{lang}.txt").read_text(encoding="utf-8") for lang in ("ru", "en")
+    )
+    return frozenset(line for line in text.splitlines() if line and not line.startswith("#"))

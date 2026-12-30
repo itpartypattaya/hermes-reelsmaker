@@ -880,3 +880,19 @@ def test_a_name_from_the_lists_shows_what_was_heard_and_goes_back_by_hand(screen
     screen.post(path, {"base_rev": empty.reel.rev, "edits": [{**change, "text": None}]})
     row = look(screen, empty)["clips"][0]["words"][0]
     assert row["text"] == "чат джипити" and "heard" not in row
+
+
+def test_a_word_that_may_be_a_name_is_marked_until_somebody_decides(screen, empty):
+    said = "Мне нравится зум. Пишу в вацеп".split()
+    words = [(text, i * 0.4, i * 0.4 + 0.3) for i, text in enumerate(said)]
+    file = {"file": "sources/s1.mp4", "sha256": "a" * 64, "kind": "video", "frames": 90}
+    empty.edit(
+        {"op": "set", "lang": "ru"},
+        {"op": "add_source", **file, "transcript": empty.project.write_transcript(words)},
+        {"op": "add_clip", "src": "s1", "from": "w1", "to": "w6", "after": "end"},
+    )
+    shown = lambda: look(screen, empty)["clips"][0]["words"]  # noqa: E731
+    assert [word["text"] for word in shown() if word.get("doubt")] == ["зум."]
+    assert shown()[-1]["text"] == "WhatsApp", "this one is no question"
+    empty.edit({"op": "caption", "clip": "c1", "words": ["w3"], "text": "Zoom."})
+    assert not any(word.get("doubt") for word in shown())

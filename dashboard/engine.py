@@ -15,6 +15,7 @@ from typing import Any
 
 from ..reelsmaker import checks, environment, framing, jobs, media, render
 from ..reelsmaker.brand import Look, layout_of, stamp
+from ..reelsmaker.ops import names_in
 from ..reelsmaker.project import Project, ProjectError, Reel
 
 BUSY = jobs.BUSY
@@ -66,9 +67,16 @@ class Engine:
         return jobs.result_path(project, kind, project.revision(rev))
 
     def doubts(self, project: Project, source_id: str) -> set[str]:
-        """Words that the recogniser was not sure of."""
+        """Words that the recogniser was not sure of, and those that may be a name or not."""
         known = jobs.analysis(project, source_id) or {}
-        return {word for word, _ in known.get("unsure", [])}
+        doubts = {word for word, _ in known.get("unsure", [])}
+        reel = project.load()
+        if transcript := reel.sources[source_id].get("transcript"):
+            words = project.transcript(transcript).words
+            for name, run in names_in(project, reel.data, words):
+                if not name.sure:
+                    doubts |= {word.id for word in run}
+        return doubts
 
     def heard(self, project: Project, source_id: str) -> str:
         """Of a video without words: "silence", "unclear" when somebody speaks and not a word was
