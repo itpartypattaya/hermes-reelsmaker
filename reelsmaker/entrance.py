@@ -32,6 +32,7 @@ import time
 import urllib.request
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
+from socketserver import TCPServer
 from urllib.parse import parse_qs, urlsplit
 
 from . import jobs
@@ -273,6 +274,12 @@ class Page(ThreadingHTTPServer):
         self.began = time.time()
         self.ends = self.began + 60 * minutes
 
+    def server_bind(self) -> None:
+        """Without the question what this computer is called: nobody needs the answer, and on macOS
+        it may take half a minute."""
+        TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
+
     def longer(self) -> None:
         self.ends = max(self.ends, min(self.began + LONGEST, time.time() + LONGER))
 
@@ -409,7 +416,7 @@ class Tunnel:
 
 def serve(project: Project, minutes: float, local: bool = False) -> None:
     """What the process of the entrance does until the time is over or somebody closes it."""
-    with hold(_file(project, "lock")) as mine:
+    with hold(_file(project, "lock"), wait=5) as mine:  # a look at the lock takes it for a moment
         if not mine:
             return
         state = {"state": "opening"}

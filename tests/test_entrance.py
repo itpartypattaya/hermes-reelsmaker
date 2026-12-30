@@ -95,6 +95,8 @@ def opened(project, minutes=5) -> tuple[subprocess.Popen, Phone]:
         if state and state["state"] == "open":
             return process, Phone(state["url"])
         time.sleep(0.05)
+    process.kill()
+    process.wait()
     raise AssertionError("it did not open")
 
 
@@ -274,6 +276,14 @@ def test_files_on_their_way_keep_it_open_but_not_for_ever(empty, monkeypatch):
     page.server_close()
 
 
+def test_the_page_opens_without_asking_the_network_for_its_own_name(empty, monkeypatch):
+    """A server of Python does it by itself, and on macOS the answer may take half a minute."""
+    asked = []
+    monkeypatch.setattr(socket, "getfqdn", lambda name="": asked.append(name) or name)
+    entrance.Page(empty.project, 1).server_close()
+    assert asked == []
+
+
 def test_it_listens_on_this_computer_only(empty):
     page = entrance.Page(empty.project, 1)
     assert page.server_address[0] == "127.0.0.1"
@@ -295,7 +305,7 @@ def test_the_page_brings_nothing_from_elsewhere(page):
 # --- the tunnel -------------------------------------------------------------------------------
 
 CLOUDFLARED = """
-import http.server, json, sys
+import http.server, json, socketserver, sys
 port = int(sys.argv[sys.argv.index("--metrics") + 1].rpartition(":")[2])
 class Metrics(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
@@ -303,7 +313,7 @@ class Metrics(http.server.BaseHTTPRequestHandler):
         body = json.dumps({"hostname": "made-up.trycloudflare.com"}).encode()
         self.send_response(200); self.send_header("Content-Length", str(len(body)))
         self.end_headers(); self.wfile.write(body)
-http.server.HTTPServer(("127.0.0.1", port), Metrics).serve_forever()
+socketserver.TCPServer(("127.0.0.1", port), Metrics).serve_forever()
 """
 
 
