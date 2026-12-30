@@ -268,6 +268,20 @@ def test_removing_a_reel_leaves_what_the_person_has_put_there(host):
     assert [path.name for path in place.parent.iterdir()] == ["inbox"]
 
 
+def test_nothing_of_the_person_is_deleted_only_because_it_is_not_taken(host):
+    """Hidden files, unknown kinds: they are not for the reel, and they may be the only copies."""
+    answer = ask(host, new=True)
+    place = Path(answer["inbox"])
+    kept = [place / ".original.png", place / ".phone" / "a.png", place / "notes.txt"]
+    for path in kept:
+        picture(path.with_suffix(".png"), 10).replace(path)
+    upload = place / "u-0123456789abcdef"
+    upload.write_bytes(b"0")
+    ask(host, project=answer["project"], remove=True)
+    assert [path.exists() for path in kept] == [True] * 3
+    assert not upload.exists(), "an upload of the Studio goes with its reel"
+
+
 # --- the finished reel ------------------------------------------------------------------------
 
 
