@@ -35,6 +35,9 @@ MODELS = {tinyasr.NAME: tinyasr.MEGABYTES, **WHISPER}
 # Memory a model takes while it listens, MB, measured; without it the whole machine starts to swap.
 TAKES = {tinyasr.NAME: 300, "large-v3-turbo": 2600, "medium": 2900, "small": 1000}
 DOUBT = 0.6  # words less certain than this are shown to the person
+CHECKED = (
+    180  # s of recordings at most that Whisper hears after TinyASR: it is no quicker than they
+)
 TEMPO = 1.07  # of the second hearing of TinyASR: the same way at the same speed errs the same
 BEFORE = (1.5, 3.0, 6.0)  # s of speech before an empty place, to hear it with
 APART = 2.0  # s between the times two hearings give to one word; those of Whisper are rough

@@ -615,7 +615,11 @@ def reelsmaker_make(
     project: PROJECT = "",
     lang: Annotated[str, Field(description="Language of the speech, like ru. Empty: detect.")] = "",
     model: Annotated[
-        str, Field(description="Speech model: only if the person or an answer named one.")
+        str,
+        Field(
+            description="Speech model: only if the person or an answer named one. "
+            "tinyasr: quicker, no check by Whisper. large-v3-turbo: Whisper alone, slow."
+        ),
     ] = "",
     download: Annotated[
         bool, Field(description="The person agreed to download the speech model.")

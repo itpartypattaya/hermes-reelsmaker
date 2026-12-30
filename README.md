@@ -54,7 +54,7 @@ Not planned: publishing to social networks, stock footage, generated video.
 
 - **Russian and English are heard by [TinyASR](https://github.com/dkaraush/tinyasr)**, 40 MB and 0.3 GB of memory. It is downloaded after your yes from one named version, checked by its sum, and runs as WebAssembly with nothing but a clock: no files, no network. On our recordings it swallowed none of 204 similar phrases said one after another, which is where the larger models lose words.
 - **Any other language is heard by Whisper.** It is up to 1.6 GB, so it is asked about only when such speech is met. You may also name a model yourself: in a Russian podcast the largest one, `large-v3-turbo`, got 6 % of the words wrong where TinyASR got 8 %, and in return it swallowed 12 of 68 similar phrases.
-- **Everything is heard twice**, and the words the two hearings do not agree about are marked. That finds a third to a half of the mistakes, and about one word in ten is wrong: read the captions before the final.
+- **Everything is heard twice**, and the words the two hearings do not agree about are marked. A Whisper that is already on the machine is the second to hear recordings of up to three minutes together, longer ones would keep you waiting; name TinyASR as the model and it hears alone. That finds a third to a half of the mistakes, and about one word in ten is wrong: read the captions before the final.
 - **Names from the instruction and the brand** are given to TinyASR as a hint.
 - Tried on Russian speech, live and read aloud, and on English read by a computer voice. Live English speech has not been tried yet.
 

@@ -27,7 +27,7 @@ from typing import Any
 from . import environment, faces, fetch, tinyasr
 from .brand import Look
 from .ops import edit_now
-from .project import Project, ProjectError, Reel, _patiently, _try_lock, _unlock, _write
+from .project import FPS, Project, ProjectError, Reel, _patiently, _try_lock, _unlock, _write
 from .schema import montage
 
 KINDS = ("setup", "fetch", "prepare", "draft", "final")
@@ -512,6 +512,7 @@ def _prepare(project: Project, state: dict, say: _Reporter) -> dict:
     options = state["options"]
     home = project.folder.parent.parent
     waiting = unheard(project, again=bool(options.get("lang") or options.get("model")))
+    seconds = sum(source["frames"] for source in waiting) / FPS
     heard = []
     for number, source in enumerate(waiting):
 
@@ -528,7 +529,7 @@ def _prepare(project: Project, state: dict, say: _Reporter) -> dict:
         if talk:
             lang = options.get("lang") or project.load().data.get("lang")
             model, lang = _model(options, lang, sound, home, say)
-            checker = _checker(home) if model == tinyasr.NAME else None
+            checker = _checker(options, seconds, home) if model == tinyasr.NAME else None
             words, lang = speech.hear(sound, talk, model, lang, home, _hint(project), checker, part)
             note |= {
                 "model": model,
@@ -705,11 +706,16 @@ def _hint(project: Project) -> str:
     return ", ".join(name for name in out if name)
 
 
-def _checker(home: Path) -> str | None:
+def _checker(options: dict, seconds: float, home: Path) -> str | None:
     """A Whisper to hear after TinyASR: the best that is here and fits into memory now. The large
-    one finds as many mistakes as the small one and calls a right word doubtful three times less."""
+    one finds as many mistakes as the small one and calls a right word doubtful three times less.
+
+    It takes about as long as the recordings last, so only short ones get it, and none when the
+    person has named TinyASR; then TinyASR hears a second time itself."""
     from . import speech
 
+    if seconds > speech.CHECKED or options.get("model"):
+        return None
     free = _free_memory()
     here = [name for name in speech.installed(home) if name in speech.WHISPER]
     return next((name for name in here if speech.TAKES[name] <= free), None)

@@ -195,13 +195,41 @@ def test_a_yes_to_the_small_model_is_no_yes_to_the_large_one(machine):
 
 
 def test_whisper_checks_only_when_it_is_here_and_fits(machine, monkeypatch):
-    assert jobs._checker(machine.home) is None
+    assert jobs._checker({}, 60, machine.home) is None
     machine.have = ["tinyasr", "large-v3-turbo", "small"]
-    assert jobs._checker(machine.home) == "large-v3-turbo"
+    assert jobs._checker({}, 60, machine.home) == "large-v3-turbo"
     monkeypatch.setattr(jobs, "_free_memory", lambda: 1500)
-    assert jobs._checker(machine.home) == "small"
+    assert jobs._checker({}, 60, machine.home) == "small"
     monkeypatch.setattr(jobs, "_free_memory", lambda: 700)
-    assert jobs._checker(machine.home) is None
+    assert jobs._checker({}, 60, machine.home) is None
+
+
+@pytest.mark.parametrize(
+    ("minutes", "options", "checker"),
+    [
+        ([2], {}, "small"),
+        ([60], {}, None),
+        ([2, 2], {}, None),  # not each file by itself: the person waits for all of them
+        ([2], {"model": "tinyasr"}, None),  # named, so it hears alone
+    ],
+)
+def test_whisper_does_not_make_the_person_wait_for_an_hour(
+    machine, empty, tmp_path, monkeypatch, minutes, options, checker
+):
+    """It takes about as long as the recording lasts, TinyASR a third of that."""
+    import reelsmaker.media
+
+    machine.have = ["tinyasr", "small"]
+    for number, length in enumerate(minutes):
+        source = {"file": f"sources/s{number}.mp4", "sha256": f"{number}" * 64, "kind": "video"}
+        empty.edit({"op": "add_source", **source, "frames": length * 60 * 30})
+    asked = []
+    monkeypatch.setattr(reelsmaker.media, "probe", lambda path: SimpleNamespace(sound=True))
+    monkeypatch.setattr(speech, "sound_of", lambda path: [0.0])
+    monkeypatch.setattr(speech, "stretches", lambda sound: [(0.1, 0.9)])
+    monkeypatch.setattr(speech, "hear", lambda *given: asked.append(given[6]) or ([], "ru"))
+    jobs._prepare(empty.project, {"options": options}, quiet)
+    assert asked == [checker] * len(minutes)
 
 
 def test_the_hint_is_the_names_of_the_brand_and_of_the_instruction(empty):
