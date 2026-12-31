@@ -1,5 +1,6 @@
 """Write reelsmaker/names/ordinary-ru.txt and ordinary-en.txt: words of the language that sound
-like a name of the lists and are none, "афера" beside "оффер". Run it after a change of the lists.
+like a name of the lists and are none, "афера" beside "оффер", also two together. Run it
+after a change of the lists; Russian takes three minutes.
 
     python tools/ordinary.py ru FOLDER/ru_RU
     python tools/ordinary.py en FOLDER/en_US
@@ -71,13 +72,40 @@ def sounds_like_a_name(word: str, ears: spelling.Ears, together: set[str]) -> bo
     return any(one.form in together and one.form != word for one in ears.words.like(word))
 
 
+def said_in_two(words: list[str], ears: spelling.Ears) -> set[str]:
+    """Words that only two together sound like a name: "края фона", Grafana; "им себе", MCP."""
+    pairs = set()
+    for form, ends in ears.joined.known.items():
+        for tail in ends:
+            whole = ear.sound(spelling._stem(form) + tail if tail else form)
+            for i in range(1, len(whole)):  # "лес сдан" has its middle sound twice
+                pairs |= {(whole[:i], whole[i:]), (whole[:i], whole[i - 1 :])}
+                if whole[i] == "ц":  # "вот сап", WhatsApp
+                    pairs.add((whole[:i] + "т", "с" + whole[i + 1 :]))
+    wanted = {half for pair in pairs for half in pair}
+    by_sound = defaultdict(list)
+    for word in words:
+        if len(word) > 1 and word not in ear.LITTLE and (heard := ear.sound(word)) in wanted:
+            by_sound[heard].append(word)
+    out = set()
+    for first, second in pairs:
+        for one in by_sound.get(first, ()):
+            for two in by_sound.get(second, ()):
+                if not {one, two} <= out and spelling.by_ear(
+                    [one, two], 0, 2, [one, two], ears, set(), frozenset()
+                ):
+                    out |= {one, two}
+    return out
+
+
 def main(lang: str, dictionary: str) -> None:
     ears = spelling.ears("ru", "official")  # Russian speech has the names of both lists
     together = {part for forms in ears.rules.values() for rule in forms for part in rule.form[:9]
                 if len(rule.form) > 1}  # fmt: skip
     letters = re.compile("[а-я-]+" if lang == "ru" else "[a-z'-]+")
     words = sorted(word for word in words_of(dictionary) if letters.fullmatch(word))
-    found = [word for word in words if sounds_like_a_name(word, ears, together)]
+    pairs = said_in_two(words, ears)
+    found = [w for w in words if w in pairs or sounds_like_a_name(w, ears, together)]
     place = ear.LISTS / f"ordinary-{lang}.txt"
     head = f"# Words that sound like a name, found by tools/ordinary.py for {spelling.stamp()}\n"
     place.write_text(
