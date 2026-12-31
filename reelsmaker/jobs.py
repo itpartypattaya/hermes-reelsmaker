@@ -42,6 +42,12 @@ class Stopped(Exception):
     """The person asked to stop."""
 
 
+class CannotHear(ProjectError):
+    """The file cannot be listened to in the way that was asked for."""
+
+    code = "cannot_hear"
+
+
 # --- locks and state --------------------------------------------------------------------------
 
 
@@ -149,14 +155,20 @@ def start(
         raise ProjectError(f"There is no work called {kind!r}: use {', '.join(KINDS)}.")
     folder = _file(project, "")
     folder.mkdir(exist_ok=True)
+    fresh = tries == 1  # somebody asks for it, it is not a work that goes on
+    call = {"what": "setup" if kind == "font" else kind, **options}
+    if fresh and kind == "prepare":  # why not is told at once, not by a work that has failed
+        try:
+            to_hear(project, options)
+        except CannotHear:
+            _forget(project, call)
+            raise
     with hold(_file(project, "start.lock"), wait=10) as mine:
         now = status(project)
         if not mine or (now and now["state"] in BUSY):
             return {**(now or {}), "already": True}
-        if tries == 1:
-            if kind == "prepare":  # why not is told at once, not by a work that has failed
-                to_hear(project, options)
-            _forget(project, kind, options.get("font"))
+        if not fresh and now and now["state"] == "stopped":  # a moment ago, from the Studio
+            return now
         reel = project.load() if rev is None else project.revision(rev)
         rev = reel.rev
         if kind in ("draft", "final"):
@@ -170,6 +182,7 @@ def start(
                 _write(_file(project, "state.json"), state)
                 # The Studio keeps the base before this one: this is the one seen last.
                 os.utime(result_path(project, "base", reel))
+                _forget(project, call)
                 return state
         _file(project, "stop").unlink(missing_ok=True)
         state = {"kind": kind, "rev": rev, "options": options, "state": "start", "percent": 0}
@@ -184,6 +197,8 @@ def start(
             _write(_file(project, "state.json"), failed)
             keep_waiting(project, add=_links(state))
             raise ProjectError(why) from error
+        if fresh:
+            _forget(project, call)
     end = time.monotonic() + wait
     while time.monotonic() < end:
         now = status(project)
@@ -283,20 +298,24 @@ def ask_later(project: Project, call: dict) -> None:
     videos = ("draft", "final")
 
     def replaced(old: dict) -> bool:  # of two wishes about the video the last one counts
-        same = (old["what"], old.get("font")) == (call["what"], call.get("font"))
-        return same or (old["what"] in videos and call["what"] in videos)
+        return _same(old, call) or (old["what"] in videos and call["what"] in videos)
 
     with hold(_file(project, "waiting.lock"), wait=10):
         rest = [old for old in asked(project) if not replaced(old)]
         _write(_file(project, "asked.json"), {"calls": [*rest, call]})
 
 
-def _forget(project: Project, kind: str, font: str | None = None) -> None:
-    """It is being made now. A draft that goes first does not take the place of a final."""
-    done = [("setup" if font else kind, font)] + [("draft", None)] * (kind == "final")
+def _same(one: dict, other: dict) -> bool:
+    return all(one.get(name) == other.get(name) for name in ("what", "font", "source"))
+
+
+def _forget(project: Project, call: dict) -> None:
+    """It has been answered. A draft that goes first does not take the place of a final."""
     with hold(_file(project, "waiting.lock"), wait=10):
         before = asked(project)
-        now = [call for call in before if (call["what"], call.get("font")) not in done]
+        now = [old for old in before if not _same(old, call)]
+        if call["what"] == "final":
+            now = [old for old in now if old["what"] != "draft"]
         if now != before:
             _write(_file(project, "asked.json"), {"calls": now})
 
@@ -314,8 +333,11 @@ def is_that(project: Project, work: dict, kind: str, options: dict) -> bool:
         return False
     if kind in ("draft", "final"):
         return shows_now(project, work)
-    told = {name: options.get(name) for name in ("font", "lang", "model", "source")}
-    return all(work["options"].get(name) == value for name, value in told.items() if value)
+    has = work["options"]
+    if options.get("source") != has.get("source"):  # none is all of them
+        return False
+    told = {name: options.get(name) for name in ("font", "lang", "model", "download", "anyway")}
+    return all(has.get(name) == value for name, value in told.items() if value)
 
 
 def names(project: Project) -> dict[str, list[str]]:
@@ -423,8 +445,9 @@ def _spawn(project: Project, python: str, state: dict) -> None:
 def stop(project: Project, wait: float = 10.0) -> dict | None:
     """Ask the worker to stop. It does so by itself, so that no half of its work is left open.
     What was to come after it is not wanted either."""
-    if asked(project):
-        _write(_file(project, "asked.json"), {"calls": []})
+    with hold(_file(project, "waiting.lock"), wait=10):
+        if asked(project):
+            _write(_file(project, "asked.json"), {"calls": []})
     state = status(project)
     if state is None or state["state"] not in (*BUSY, "cut_off"):
         return state
@@ -471,7 +494,8 @@ def work(folder: Path, launch: str) -> None:
             reporter.last(state="done", percent=100, **done)
         except Stopped:
             keep_waiting(project, stopped=_links(state))
-            reporter.last(state="stopped")
+            refused = state["options"].get("refused")
+            reporter.last(state="stopped", **({"refused": refused} if refused else {}))
         except Exception as error:  # whatever it was, the person has to hear about it
             code = getattr(error, "code", "error")
             reporter.last(state="failed", error=str(error)[:800] or repr(error), code=code)
@@ -531,7 +555,9 @@ def _fetch(project: Project, state: dict, say: _Reporter) -> dict:
     links = state["options"]["links"]  # what has come leaves it: see `_links`
     total = sum(found["size"] for found in links)
     before = 0
-    taken, refused = [], []
+    # Beside the links and for the same reason: another worker may have to finish this.
+    taken = state["options"].setdefault("taken", [])
+    refused = state["options"].setdefault("refused", [])
     while links:
         found = links[0]
 
@@ -673,15 +699,17 @@ def _prepare(project: Project, state: dict, say: _Reporter) -> dict:
         if not words and "transcript" in source:
             refused.append(f"{who}: not a word was recognised this time, the words before it stay")
             continue
-        # Before the transcript: a transcript without its doubtful words would look certain.
         known = analysis(project, source["id"])
-        _write(_analysis_path(project, source["id"]), note)
         if words:
             cuts = speech.edges(words, talk, speech.loudness(sound), source["frames"])
             transcript = project.write_transcript(
                 (word.text, word.start, word.end, *cut)
                 for word, cut in zip(words, cuts, strict=True)
             )
+            note["transcript"] = transcript
+        # Before the reel has the words: without the doubtful ones they would look certain.
+        _write(_analysis_path(project, source["id"]), note)
+        if words:
             fields = {"src": source["id"], "transcript": transcript}
             try:
                 edit_now(project, "agent", [{"op": "set_transcript", **fields}])
@@ -727,18 +755,18 @@ def _cut_from(reel: Reel) -> set[str]:
 def to_hear(project: Project, options: dict) -> list[dict]:
     """The videos a `prepare` with these options has to listen to.
 
-    A language or a model that the person has named is for the files nobody has heard yet. When
+    A language or a model that the person has named is for the files that have no words yet. When
     there are none, it corrects those heard in another way, as long as nothing is cut from them."""
     lang, model, only = (options.get(name) for name in ("lang", "model", "source"))
     reel = project.load()
     if only and only not in reel.sources:
-        raise ProjectError(f"There is no source {only}.")
+        raise CannotHear(f"There is no source {only}.")
 
     def named(sources: list[dict]) -> list[dict]:
         return [source for source in sources if only in (None, "", source["id"])]
 
     waiting = named(unheard(project, again=bool(lang or model)))
-    if not (lang or model) or named(unheard(project)):
+    if waiting or not (lang or model):
         return waiting
     otherwise = []
     for source in named(reel.data["sources"]):
@@ -748,14 +776,14 @@ def to_hear(project: Project, options: dict) -> list[dict]:
         if "transcript" in source and (other or (model and model != known.get("model"))):
             otherwise.append(source["id"])
     free = [name for name in otherwise if name not in _cut_from(reel)]
-    if otherwise and not free and not waiting:
-        raise ProjectError(
+    if otherwise and not free:
+        raise CannotHear(
             f"{', '.join(otherwise)} cannot be heard anew: the reel is cut from its words, and "
             "another hearing has other words. Tell the person and let them choose: a new reel "
             "(reelsmaker_open with new=true and the same file, then prepare with this `lang`), or "
             "`undo` with `to` the revision before the first clip, which takes the whole cut back."
         )
-    return waiting + [reel.sources[name] for name in free]
+    return [reel.sources[name] for name in free]
 
 
 def _free_memory() -> int:
@@ -895,8 +923,12 @@ def analysis(project: Project, source_id: str) -> dict | None:
     """What was learned about the speech of a source, besides the words themselves."""
     note = _read(_analysis_path(project, source_id))
     film = project.load().sources.get(source_id)
-    # After a recovery the same name may belong to another film.
-    return note if note and film and note.get("sha256") == film["sha256"] else None
+    # After a recovery the same name may belong to another film, and after a work that was cut off
+    # the reel may still have the words of the hearing before.
+    if not (note and film and note.get("sha256") == film["sha256"]):
+        return None
+    words = film.get("transcript")
+    return note if words is None or note.get("transcript", words) == words else None
 
 
 def heard_otherwise(project: Project, reel: Reel, source_id: str) -> list[dict]:

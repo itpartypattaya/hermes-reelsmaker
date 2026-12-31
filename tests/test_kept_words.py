@@ -147,6 +147,7 @@ def test_with_a_ready_video_the_first_thing_asked_is_to_mark_the_points(cut, wor
     assert answer["tasks_open"][0]["quote"] == "Фото первым"
     first = answer["next"].split(". ")[0]
     assert "tasks_open" in first and "one reelsmaker_edit" in first and "change_task" in first
+    assert "without `waits_for`" in first, "it does not answer for the person"
     assert "Send `work.file`" in answer["next"], "and the video is still sent"
 
 
@@ -230,6 +231,49 @@ def test_a_better_draft_first_does_not_take_the_place_of_the_final(cut, worker):
     make(cut, "draft")
     worker.done()
     assert "what=final" in ask(cut)["next"]
+
+
+def test_requests_to_listen_are_kept_apart_by_file_and_by_consent(cut, worker):
+    """Two languages for two files, and a yes to a download that the work going on has not had."""
+    make(cut, "prepare", source="s1")
+    assert make(cut, "prepare", source="s1").get("not_started") is None
+    assert "not_started" in make(cut, "prepare"), "all the files are more than one"
+    assert "not_started" in make(cut, "prepare", source="s1", download=True)
+    worker.done()
+    asked = [{"what": "prepare"}, {"what": "prepare", "source": "s1", "download": True}]
+    assert ask(cut)["asked_meanwhile"] == asked
+    make(cut, **asked[1])
+    assert ask(cut)["asked_meanwhile"] == asked[:1]
+
+
+def test_a_request_that_cannot_be_fulfilled_is_refused_at_once(cut, worker):
+    """Written down, it would be named by `next` and refused, again and again."""
+    make(cut, "draft")
+    answer = make(cut, "prepare", lang="en", source="s7")
+    assert isinstance(answer, ToolError) and "s7" in answer.message
+    assert "asked_meanwhile" not in ask(cut)
+
+
+def test_a_final_that_could_not_start_is_still_asked_for(cut, worker, monkeypatch):
+    make(cut, "draft")
+    make(cut, "final")
+    worker.done()
+
+    def refuse(*arguments):
+        raise OSError("no memory for a new process")
+
+    monkeypatch.setattr(worker.jobs, "_spawn", refuse)
+    assert isinstance(make(cut, "final"), ToolError)
+    assert ask(cut)["asked_meanwhile"] == [{"what": "final"}]
+
+
+def test_a_ready_draft_is_shown_although_something_else_was_asked_for(cut, worker):
+    make(cut, "draft")
+    make(cut, "prepare", source="s1", lang="en")
+    worker.done()
+    said = ask(cut)["next"]
+    assert "Send `work.file`" in said
+    assert "what=prepare lang=en source=s1" in said
 
 
 def test_the_same_draft_asked_for_twice_is_one_draft(cut, worker):
@@ -321,6 +365,10 @@ def test_a_work_that_died_while_it_was_being_stopped_does_not_go_on(cut, worker)
     assert make(cut, "stop")["work"]["state"] == "stopped"
     assert ask(cut)["work"]["state"] == "stopped"
     assert len(worker.started) == 1
+    # The Studio stops it while an answer to the chat is on its way to take it up again.
+    project = worker.jobs.Project(folder_of(cut, ask(cut)))
+    worker.jobs.start(project, "draft", tries=2, rev=project.load().rev)
+    assert len(worker.started) == 1
     make(cut, "draft")
     assert len(worker.started) == 2, "and a new request is a new request"
 
@@ -346,6 +394,24 @@ def test_with_several_reels_an_edit_and_a_draft_need_the_name_of_one(host, photo
     assert ask(host)["project"] == second["project"], "looking is free"
     asked = {"rev": first["rev"], "edits": [CLIP], "project": first["project"]}
     assert host.call_tool("reelsmaker_edit", asked)["rev"] == first["rev"] + 1
+
+
+def test_the_next_step_can_be_done_as_it_is_told_when_there_are_other_reels(cut, photo, worker):
+    mine = ask(cut)
+    assert "project=" not in mine["next"], "one reel needs no name"
+    ask(cut, new=True, files=[photo])
+    assert f"project={mine['project']}" in ask(cut, project=mine["project"])["next"]
+    make(cut, "draft", project=mine["project"])
+    told = make(cut, "final", project=mine["project"])["next"]
+    assert f"reelsmaker_open with project={mine['project']}" in told
+
+
+def test_stop_without_a_name_is_for_the_only_reel_that_is_being_made(cut, photo, worker):
+    mine = ask(cut)["project"]
+    ask(cut, new=True, files=[photo])
+    make(cut, "draft", project=mine)
+    answer = stop(cut, worker)
+    assert (answer["project"], answer["work"]["state"]) == (mine, "stopped")
 
 
 # --- the same instruction ---------------------------------------------------------------------

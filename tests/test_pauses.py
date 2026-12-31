@@ -178,9 +178,22 @@ def test_a_cut_of_new_passes_by_what_is_cut_already(spoken):
         {"op": "cut", "clip": "new", "from": "w3", "to": "w4"},
         {"op": "tighten", "clip": "new"},
         {"op": "cut", "clip": "new", "from": "w3", "to": "w7"},
+        {"op": "cut", "clip": "new", "from": "w7", "to": "w8"},
     )
     said = [clip.split(":")[1] for clip in spoken.clips()][1:]
-    assert said == ["w1-w2", "w8-w9"]
+    assert said == ["w1-w2", "w9-w9"]
+
+
+def test_a_cut_of_new_takes_the_words_and_not_what_stands_between(spoken):
+    """The pieces may have been moved in the same batch: a range of words is still those words."""
+    spoken.edit(
+        {"op": "add_clip", "src": "s1", "from": "w1", "to": "w9", "after": "end"},
+        {"op": "tighten", "clip": "new"},
+        {"op": "move", "clip": "new", "after": "end"},
+        {"op": "cut", "clip": "new", "from": "w2", "to": "w5"},
+    )
+    said = [clip.split(":")[1] for clip in spoken.clips()][1:]
+    assert said == ["w6-w6", "w7-w9", "w1-w1"]
 
 
 def test_join_gives_the_pause_back(spoken):

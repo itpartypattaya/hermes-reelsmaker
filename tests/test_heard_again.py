@@ -102,6 +102,24 @@ def test_a_clip_made_while_the_file_was_heard_again_keeps_its_words(heard, monke
     assert jobs.analysis(heard, "s1")["words"] == 3, "the doubts belong to these words"
 
 
+def test_a_work_killed_between_the_doubts_and_the_words_is_done_anew(heard, monkeypatch):
+    """The doubts are written first. Those of the English words must not lie on the Russian ones,
+    and the same call has to finish the work and not find that it is done."""
+
+    def killed(project, by, edits):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs, "edit_now", killed)
+        with pytest.raises(KeyboardInterrupt):
+            prepare(heard, lang="en")
+    assert said(heard) == "хеллоу май френдс"
+    assert jobs.analysis(heard, "s1") is None
+    assert jobs.heard_otherwise(heard, heard.load(), "s1") == []
+    assert prepare(heard, lang="en")["heard"] == ["s1"]
+    assert said(heard) == "hello my friends bye"
+
+
 def test_a_language_in_which_nothing_is_heard_leaves_the_words_as_they_were(heard):
     answer = prepare(heard, lang="de", model="small")
     assert answer["heard"] == []
@@ -119,6 +137,17 @@ def test_one_file_of_several_is_heard_again_alone(heard, tmp_path):
     assert said(heard) == "хеллоу май френдс"
     with pytest.raises(ProjectError, match="s7"):
         jobs.start(heard, "prepare", lang="en", source="s7")
+
+
+def test_a_language_for_the_unclear_file_leaves_the_clear_one_alone(heard, tmp_path, monkeypatch):
+    """Nobody has understood the second file, and the person has said what language it is in."""
+    media.take(heard, film(tmp_path / "b.mp4", 2))
+    with monkeypatch.context() as patch:
+        patch.setitem(SAID, "ru", [])
+        prepare(heard)
+    assert "transcript" not in heard.load().sources["s2"]
+    assert prepare(heard, lang="en")["heard"] == ["s2"]
+    assert (said(heard), heard.load().data["lang"]) == ("хеллоу май френдс", "ru")
 
 
 def test_an_undo_does_not_bring_a_cut_made_of_other_words(heard):

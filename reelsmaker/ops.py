@@ -122,18 +122,20 @@ def _of_new(reel: Reel, new: list[str], args: dict) -> dict:
     ends = args.get("words") or [args[name] for name in ("from", "to") if name in args]
     if args["op"] == "tighten" and not ends:
         return {**_without(args, "clip"), "among": new}
-
-    def has(clip: dict, word: str) -> bool:
-        lo, hi = reel.units(clip)
-        return "from" in clip and lo <= reel.words_of(clip).index.get(word, -1) < hi
-
-    pieces = [item for item in reel.order if item["id"] in new]
-    at = [i for word in ends for i, piece in enumerate(pieces) if has(piece, word)]
-    if args["op"] == "cut" and at and at[0] < at[-1]:
-        there = [piece["id"] for piece in pieces[at[0] : at[-1] + 1]]
-        if playing := [name for name in there if name in reel.on_reel]:
-            return {**_without(args, "clip"), "among": playing}
-    return {**args, "clip": pieces[at[0]]["id"] if at else new[0]}
+    pieces = [reel.clips[name] for name in new]
+    if not ends or "from" not in pieces[0]:
+        return {**args, "clip": new[0]}
+    index = reel.words_of(pieces[0]).index  # they are all of one file
+    first, last = (index.get(word, -1) for word in (ends[0], ends[-1]))
+    there = [
+        piece["id"]
+        for piece in pieces
+        if reel.units(piece)[0] <= last and first < reel.units(piece)[1]
+    ]
+    playing = [name for name in there if name in reel.on_reel]
+    if args["op"] == "cut" and first >= 0 and playing and len(there) > 1:
+        return {**_without(args, "clip"), "among": playing}
+    return {**args, "clip": (playing or there or new)[0]}
 
 
 def _undo(project: Project, reel: Reel, to: int | None) -> tuple[dict, dict, int]:

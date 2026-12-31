@@ -114,13 +114,14 @@ class WhichReel(ProjectError):
 
 def _the_one(ctx: ToolCall, project: str) -> Project:
     """The reel to change. The one touched last may not be the one that is meant."""
-    if not project and len(mine := _projects(ctx)) > 1:
+    mine = [] if project else _projects(ctx)
+    if len(mine) > 1:
         rows = [f"{folder.name} ({_about(folder)})" for folder in mine[:10]]
         raise WhichReel(
             f"There are {len(mine)} reels, and none is named: nothing was done. Call again with "
             f"`project`. The one touched last goes first: {'; '.join(rows)}."
         )
-    return _project(ctx, project)
+    return Project(mine[0]) if mine else _project(ctx, project)
 
 
 def _about(folder: Path) -> str:
@@ -348,6 +349,8 @@ def _overview(ctx: ToolCall, project: Project) -> dict:
             "The person has stopped this: start nothing unasked, ask what they want. When they "
             f"ask to go on: {step}"
         )
+    if others and "reelsmaker_" in step:
+        step += f" There are other reels: name this one, project={project.id}."
     out["next"] = step
     return out
 
@@ -434,6 +437,10 @@ def _in_telegram(ctx: ToolCall) -> bool:
     return origin is not None and origin.platform == "telegram"
 
 
+def _is_busy(project: Project) -> bool:
+    return (jobs.status(project) or {}).get("state") in jobs.BUSY
+
+
 def _going(state: dict) -> str:
     kind, percent = state.get("kind", ""), state.get("percent", 0)
     return f"{GOING.get(kind, 'another work is going on')} ({percent} %)"
@@ -452,7 +459,7 @@ def _next(project: Project, reel: Reel, state: dict | None, telegram: bool) -> s
         return "Work is going on. Tell the person the percent and end the turn."
     if how == "stopped":
         if kind == "fetch" and jobs.put_off(project):
-            return "call reelsmaker_open with files=links_stopped."
+            return "call reelsmaker_open with files=links_stopped, those that are still wanted."
         if kind in ("draft", "final") and reel.data["clips"]:
             return f"call reelsmaker_make with what={kind}."
     step = _step(project, reel, state, telegram)
@@ -464,7 +471,8 @@ def _next(project: Project, reel: Reel, state: dict | None, telegram: bool) -> s
             f"While another work was going on the person asked for this too: call {_call(asked)} "
             "now, unless they have changed their mind since."
         )
-        return f"{step} {later}" if how == "failed" else later
+        shown = kind in ("draft", "final") and asked["what"] not in ("draft", "final")
+        return f"{step} {later}" if how == "failed" or shown else later
     return step
 
 
@@ -490,8 +498,8 @@ def _step(project: Project, reel: Reel, state: dict | None, telegram: bool) -> s
         tasks = _tasks_open(reel)
         if any("waits_for" not in task for task in tasks):
             seen = (
-                "First mark the points in `tasks_open` by one reelsmaker_edit: a `change_task` "
-                "for each, `done` or `failed` with `why`, as this very video shows it. "
+                "First mark the points in `tasks_open` without `waits_for` by one reelsmaker_edit: "
+                "a `change_task` for each, `done` or `failed` with `why`, as this video shows it. "
             )
         if any("waits_for" in task for task in tasks):
             seen += (
@@ -815,6 +823,9 @@ def reelsmaker_make(
 
     Returns within seconds. A notice starts a new turn at the end; then call reelsmaker_open."""
     try:
+        if what == "stop" and not project:  # of several reels only one may be meant
+            busy = [f.name for f in _projects(ctx) if _is_busy(Project(f))]
+            project = busy[0] if len(busy) == 1 else ""
         opened = _the_one(ctx, project)
         if what == "stop":
             jobs.stop(opened)
@@ -855,8 +866,8 @@ def reelsmaker_make(
             out["next"] = (
                 f"This has not started: {_going(going)}, and a reel has one work at a time. Tell "
                 "the person what is being made now and that you will do this right after it. It "
-                "does not begin by itself: when the notice comes, call reelsmaker_open, and its "
-                "`next` will name this call."
+                "does not begin by itself: when the notice comes, call reelsmaker_open with "
+                f"project={opened.id}, and its `next` will name this call."
             )
         if what in ("draft", "final"):  # known before a picture is drawn: time to put it right
             out["findings"] = checks.written(opened, opened.load())
