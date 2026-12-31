@@ -14,7 +14,7 @@ from conftest import Bench
 from disk import DATA, OTHER, Disk, lead
 from test_letters import KETTLE, speaking
 
-from reelsmaker import brand, checks, fetch, fonts, jobs, noto, render
+from reelsmaker import brand, checks, fetch, fonts, jobs, noto, render, texts
 
 THAI = "สวั สดี ครั บ".split()
 
@@ -174,7 +174,7 @@ def test_the_page_gets_the_font_only_for_a_reel_that_needs_it(root, talk, monkey
     name = noto.family("noto-sans-sc")
     assert render.stage_of(bench.project, bench.reel)["fonts"] == {**plain, "more": [name]}
     look = brand.Look(bench.project, None)
-    assert render.more_fonts(bench.project, bench.reel, look) == {name: path}
+    assert texts.more_fonts(bench.project, bench.reel, look) == {name: path}
     assert jobs.result_path(bench.project, "draft", bench.reel) != before, "the draft is an old one"
     assert render.stage_of(talk.project, talk.reel)["fonts"] == plain
     assert jobs.result_path(talk.project, "draft", talk.reel) == russian

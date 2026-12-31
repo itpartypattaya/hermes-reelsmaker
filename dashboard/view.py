@@ -35,7 +35,7 @@ def describe(project: Project, engine: Engine, seen: dict) -> dict:
             seen.clear()
         seen[key] = still
     out = {**still, "written": written}
-    edit = _origin(project, reel.rev)
+    edit = project.origin(reel.rev)
     bases, finals = engine.videos(project, "base"), engine.videos(project, "final")
     out["video"] = _video(project, reel.rev, edit, bases, engine)
     out["final"] = _video(project, reel.rev, edit, finals, engine)
@@ -47,7 +47,7 @@ def describe(project: Project, engine: Engine, seen: dict) -> dict:
     # Its own video is there a moment before the work ends: that is not yet an update of a draft.
     again = bool(bases)
     if work and work["state"] in BUSY and work.get("rev", reel.rev + 1) <= reel.rev:
-        again = any(number != _origin(project, work["rev"]) for number in bases)
+        again = any(number != project.origin(work["rev"]) for number in bases)
     out["phase"] = _phase(reel, work, out["video"], out["final"], again)
     return out
 
@@ -81,13 +81,6 @@ def _work(work: dict | None) -> dict | None:
         return None
     names = ("kind", "state", "step", "percent", "ready", "error", "code", "at")
     return {name: work[name] for name in names if name in work}
-
-
-def _origin(project: Project, rev: int) -> int:
-    """The revision whose edit `rev` shows: files are named by it."""
-    while (same := project.entry(rev)["same_as"]) != rev:
-        rev = same
-    return rev
 
 
 def _video(project: Project, rev: int, edit: int, files: dict, engine: Engine) -> dict | None:
@@ -141,7 +134,7 @@ def _still_part(project: Project, reel: Reel, engine: Engine) -> dict:
         "stage": engine.stage(project, reel),
         "last": changed,
         "history": _history(project, reel.rev),
-        "can_undo": _origin(project, reel.rev) > 1,
+        "can_undo": project.origin(reel.rev) > 1,
     }
 
 
@@ -323,9 +316,7 @@ def _sources(project: Project, reel: Reel, engine: Engine) -> list[dict]:
 
 def _last_change(project: Project, reel: Reel, engine: Engine) -> dict | None:
     """The last revision that changed the edit, and the first moment where it shows."""
-    rev, edit = reel.rev, _origin(project, reel.rev)
-    while rev > 1 and _origin(project, rev - 1) == edit:
-        rev -= 1
+    rev = project.last_change(reel.rev)
     if rev == 1:
         return None
     entry = project.entry(rev)

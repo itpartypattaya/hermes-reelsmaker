@@ -1020,3 +1020,7 @@ def test_a_font_that_has_come_reaches_the_screen_without_an_edit(screen, talk, m
     assert "more" not in reel["stage"]["fonts"]
     assert reel["last"]["before"]["stage"]["fonts"]["more"] == [name]
     assert fetched(screen, talk, name) == content
+    for text in ("Ещё одно", "И ещё"):  # paperwork makes no new picture "before"
+        talk.edit({"op": "add_brief", "text": text})
+    assert look(screen, talk)["last"]["before"]["stage"]["fonts"]["more"] == [name]
+    assert fetched(screen, talk, name) == content

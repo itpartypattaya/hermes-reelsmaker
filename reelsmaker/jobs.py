@@ -28,6 +28,7 @@ from .brand import Look, home_of
 from .ops import edit_now, names_in, with_names
 from .project import FPS, Project, ProjectError, Reel, _patiently, _try_lock, _unlock, _write
 from .schema import montage
+from .texts import more_fonts
 
 KINDS = ("setup", "font", "fetch", "prepare", "draft", "final")
 BARE = ("setup", "font")  # these need nothing but Python itself
@@ -112,17 +113,13 @@ def result_path(project: Project, kind: str, reel: Reel, look: Look | None = Non
     And by the edit itself with the films it is made of: after a recovery the same number and the
     same name of a source may stand for something else.
     """
-    rev = reel.rev
-    while (same := project.entry(rev)["same_as"]) != rev:
-        rev = same
+    rev = project.origin(reel.rev)
     films = {source["id"]: source["sha256"] for source in reel.data["sources"]}
     used = {item["src"] for item in reel.data["clips"] + reel.data["inserts"]}
     shown: list = [montage(reel.data), {name: films[name] for name in sorted(used)}]
     if "brand" in reel.data:  # another colour of the brand is another reel
         shown.append((look or Look(project, reel.data["brand"])).mark())
     if noto.installed(home_of(project)):
-        from .render import more_fonts
-
         # a font that has come draws the characters otherwise
         look = look or Look(project, reel.data.get("brand"))
         shown += sorted(more_fonts(project, reel, look))

@@ -1,5 +1,9 @@
 """What is said about a reel before a person sees it."""
 
+import subprocess
+import sys
+from pathlib import Path
+
 import pytest
 from conftest import words
 from test_faces import box, saw
@@ -164,3 +168,15 @@ def test_nobody_has_looked_for_faces(talk):
 def test_what_a_viewer_could_not_read(talk, text, code):
     saw(talk, "s1", [[]] * 30)
     assert [each["code"] for each in drawn(talk, **text)] == [code]
+
+
+def test_the_tools_of_the_chat_need_only_what_python_has():
+    """The libraries live in an environment of their own, and Hermes loads these before it is made.
+    `psutil` and `PIL` are what our own code imports from outside."""
+    code = "import sys; sys.modules.update(psutil=None, PIL=None)\n"
+    code += (
+        "from reelsmaker import brand, checks, cutting, environment, faces, fetch, framing, jobs"
+    )
+    root = Path(__file__).resolve().parent.parent
+    done = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True)
+    assert done.returncode == 0, done.stderr

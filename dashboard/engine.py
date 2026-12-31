@@ -17,6 +17,7 @@ from ..reelsmaker import checks, environment, framing, jobs, media, noto, render
 from ..reelsmaker.brand import Look, family, home_of, layout_of, stamp
 from ..reelsmaker.ops import names_in
 from ..reelsmaker.project import Project, ProjectError, Reel
+from ..reelsmaker.texts import more_fonts
 
 BUSY = jobs.BUSY
 STILLS_LIMIT = 25  # s; eight pictures take two or three, and somebody is waiting
@@ -101,10 +102,11 @@ class Engine:
         """The files of the fonts by their names on the page: of this reel, and of the edit before
         it, which the Studio shows beside."""
         reel, out = project.load(), {}
-        for each in [reel] if reel.rev < 2 else [project.revision(reel.rev - 1), reel]:
+        change = project.last_change(reel.rev)
+        for each in [reel] if change == 1 else [project.revision(change - 1), reel]:
             look = self.look(project, each)
             out |= {family(path): path for path in look.fonts.values()}
-            out |= render.more_fonts(project, each, look)
+            out |= more_fonts(project, each, look)
         return out
 
     def aim(self, project: Project, reel: Reel, item: dict, first: int, last: int) -> list[float]:

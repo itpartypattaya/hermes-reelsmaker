@@ -10,7 +10,7 @@ from test_noto import borrowed, comes
 from test_render import exe  # noqa: F401  the same browser
 from test_render_words import MARK, SEEN, said_at, watched
 
-from reelsmaker import brand, render
+from reelsmaker import brand, render, texts
 
 pytestmark = needs_ffmpeg
 BEGINS = "。，、！？；：》」』）”,.!?"  # no line begins with these
@@ -138,7 +138,7 @@ def test_the_font_that_came_draws_what_ours_lacks_and_nothing_else(root, exe, mo
     def widths() -> dict[str, float]:
         look = render.Look(bench.project, None)
         files = {render.family(path): path for path in look.fonts.values()}
-        files |= render.more_fonts(bench.project, bench.reel, look)
+        files |= texts.more_fonts(bench.project, bench.reel, look)
         stage = render.stage_of(bench.project, bench.reel)
         page = render.Stage(exe, stage, files, bench.project.folder)
         try:

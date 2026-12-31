@@ -16,12 +16,13 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from . import brand, faces, framing, noto, render
+from . import brand, faces, framing, noto
 from .fonts import BadFont, missing
 from .letters import SIGN, SIGNS, joined, size
 from .project import ENTRANCE, EXIT, FPS, Project, Reel, reading_time
 from .repeats import tokens
 from .schema import SCENES
+from .texts import more_fonts, texts_of
 
 EDGE = 20  # px a text may come near to a face before it is said to touch it
 SAFE = (40, 240, 980, 1510)  # what the interface of the apps leaves free: left, top, right, bottom
@@ -67,7 +68,7 @@ def written(project: Project, reel: Reel, look: brand.Look | None = None) -> lis
 
 def _other_writing(project: Project, reel: Reel, look: brand.Look) -> list[dict]:
     """Chinese, Thai and others in a font without them, and a font to download that has them."""
-    texts = render.texts_of(reel, look)
+    texts = texts_of(reel, look)
     out = []
     for name, signs in _to_offer(project, reel, texts).items():
         found = [(where, at) for _, where, at, text in texts if set(signs) & set(text)]
@@ -387,8 +388,8 @@ def _pale(texts: list[dict]) -> list[dict]:
 
 def _letters(project: Project, reel: Reel, texts: list[dict], look: brand.Look) -> list[dict]:
     """What no font of ours has drawn. What a font to download would draw is told by `written`."""
-    more = render.more_fonts(project, reel, look).values()
-    told = "".join(_to_offer(project, reel, render.texts_of(reel, look)).values())
+    more = more_fonts(project, reel, look).values()
+    told = "".join(_to_offer(project, reel, texts_of(reel, look)).values())
     lacks: dict[Path, dict] = {}
     for text in texts:
         path = look.fonts["body" if text["kind"] == "captions" else "heading"]
