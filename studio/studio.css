@@ -186,6 +186,11 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 .insp p{line-height:1.4;color:var(--portal-text-secondary);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .stepper{display:grid;grid-template-columns:1fr 28px 28px;gap:4px;align-items:center}
 .stepper span b{display:block;font:400 12px/1.2 var(--portal-font-mono)}
+.colour summary{cursor:pointer;min-height:28px;display:flex;align-items:center;gap:6px}
+.colour summary::before{content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+.colour[open] summary::before{transform:rotate(45deg)}
+.colour summary i{width:6px;height:6px;border-radius:50%;background:var(--portal-text-brand)}
+.colour .tick{display:flex;align-items:center;gap:8px;min-height:28px}
 .insp input[type=range]{width:100%;accent-color:var(--portal-text-brand);height:24px;margin:0}
 .man .trans{padding:0;border:0}
 .man .trans .sp{flex:1}

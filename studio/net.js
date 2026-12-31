@@ -114,8 +114,9 @@ export function connect(ctx) {
 
     // A picture of a source. The address is kept as long as the Studio lives: sources never change.
     // An error that is `later` says that nothing is wrong with the film and it is worth asking again.
-    still(reel, source, frame) {
-      const name = `${source}:${Math.max(0, Math.round(frame))}`, key = `${reel}/${name}`
+    // Neither does what a `shade`, the numbers of a colour, makes of them.
+    still(reel, source, frame, shade = '') {
+      const name = `${source}:${Math.max(0, Math.round(frame))}${shade && `:${shade}`}`, key = `${reel}/${name}`
       if (!pictures.has(key)) {
         const asked = new Promise((done, fail) => wanted.push({ reel, name, done, fail }))
         asked.catch(() => pictures.delete(key))

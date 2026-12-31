@@ -14,7 +14,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from ..reelsmaker import checks, environment, framing, jobs, media, noto, render
+from ..reelsmaker import checks, color, environment, framing, jobs, media, noto, render
 from ..reelsmaker.brand import Look, default, family, home_of, layout_of, stamp
 from ..reelsmaker.fetch import is_link
 from ..reelsmaker.ops import names_in
@@ -132,6 +132,10 @@ class Engine:
         layout = layout_of(project, reel)
         return framing.shot(project, reel, item, first, last, layout)["aim"]
 
+    def shade(self, project: Project, reel: Reel, item: dict, first: int, last: int) -> str:
+        """The colour of these frames of a source as the renderer takes it, in short."""
+        return color.in_short(color.of(project, reel, item, first, last))
+
     def level(self, reel: Reel) -> float:
         return render.music_level(reel)
 
@@ -186,7 +190,8 @@ class Engine:
             out[source["id"]] = list(dict.fromkeys(names))
         return out
 
-    def stills(self, project: Project, wanted: list[tuple[Path, int, Path]]) -> None:
-        """Write small pictures: (source, its frame, the JPEG to write) for each."""
+    def stills(self, project: Project, wanted: list[tuple[Path, int | str, Path]]) -> None:
+        """Write small pictures: (source, its frame, the JPEG to write) for each. After the frame
+        and a colon may stand a colour, as `shade` gives it."""
         facts = [each for one in wanted for each in one]
         self._ask(project, "stills", *facts, limit=STILLS_LIMIT)
