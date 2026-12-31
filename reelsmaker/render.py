@@ -30,7 +30,7 @@ import psutil
 
 from . import environment, faces, framing, media, sound
 from .brand import Look, family, layout_of, mark_of
-from .chrome import PROFILE, Chrome, ChromeError, find_chromium
+from .chrome import PROFILE, Chrome, ChromeError, find_chromium, start
 from .framing import HEIGHT, WIDTH
 from .project import FPS, Project, ProjectError, Reel
 from .schema import SCENES, accent_at, cover_accent
@@ -539,7 +539,7 @@ class Stage:
     def open(self) -> Chrome:
         if self.chrome is not None:
             return self.chrome
-        chrome = Chrome(self.exe, self.folder, self.extra)
+        chrome = start(self.exe, self.folder, self.extra)
         try:
             clear = {"r": 0, "g": 0, "b": 0, "a": 0}
             size = {"width": WIDTH, "height": HEIGHT, "deviceScaleFactor": 1, "mobile": False}

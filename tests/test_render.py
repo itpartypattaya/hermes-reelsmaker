@@ -9,6 +9,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import time
 from pathlib import Path
 
@@ -266,6 +267,21 @@ def test_the_browser_starts_when_many_files_are_open(exe, tmp_path):
     finally:
         for file in files:
             file.close()
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="only Linux takes the sandbox")
+def test_the_browser_starts_where_the_system_refuses_its_sandbox(exe, tmp_path):
+    """A server of root, Docker, Ubuntu since 23.10. There the profile of AppArmor lets only the
+    Chrome of the system have a sandbox, and that of Hermes, as this copy, lies elsewhere."""
+    from reelsmaker.chrome import start
+
+    own = exe.resolve()
+    shutil.copytree(own.parent, tmp_path / "chrome", symlinks=True)
+    chrome = start(tmp_path / "chrome" / own.name, tmp_path)
+    try:
+        assert chrome.js("1 + 1") == 2
+    finally:
+        chrome.close()
 
 
 def windows_of(pid: int) -> set[str]:
