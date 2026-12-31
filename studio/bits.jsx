@@ -29,9 +29,12 @@ export function nameOf(t, item) {
 export function describe(t, changes) {
   const lines = changes.map(change => {
     const fields = change.fields ?? {}
-    if (fields.music?.level != null && fields.music.src == null) return t('musicLevel', fields.music.level)
-    if (fields.music?.at != null && fields.music.src == null) return t('musicFrom', clock(fields.music.at))
-    if ('music' in fields) return t(fields.music ? 'musicAdded' : 'musicGone')
+    if ('music' in fields) {
+      const { src, file, level, at } = fields.music ?? {}
+      if (!fields.music || src || file) return t(fields.music ? 'musicAdded' : 'musicGone')
+      const parts = [level != null && t('musicLevel', level), at != null && t('musicFrom', clock(at))].filter(Boolean)
+      if (parts.length) return parts.join('. ')
+    }
     if ('cover' in fields) return t('coverChanged')
     if ('accent' in fields) return t(fields.accent === false ? 'accentOff' : 'accentOn')
     if ('names' in fields) return t(fields.names === 'russian' ? 'namesRussian' : fields.names === 'heard' ? 'namesHeard' : 'namesOwn')

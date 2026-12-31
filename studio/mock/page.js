@@ -16,6 +16,7 @@ const rest = async (path, options = {}) => {
   if (query.get('none') && path === '/reels' && options.method !== 'POST' && !mock.created) return { reels: [] }
   if (path === '/reels' && options.method === 'POST') mock.created = true
   if (mock.broken) throw new Error('fetch failed')
+  if (mock.fail?.(path)) throw new Error('500: Internal Server Error') // as Hermes says it
   const slow = mock.slow // how long this answer will be on its way
   const answer = await fetch(`/api/plugins/hermes-reelsmaker${path}`, { method: options.method ?? 'GET', headers: options.body ? { 'content-type': 'application/json' } : {}, body: options.body ? JSON.stringify(options.body) : undefined })
   const late = mock.late?.(path) || slow

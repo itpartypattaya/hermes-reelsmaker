@@ -11,8 +11,14 @@ export class Refused extends Error {
 
 export const wait = ms => new Promise(done => setTimeout(done, ms))
 // The answer will be the same however often it is asked: 408 and 429 pass, the other 4xx do not.
-const forGood = error => /\b4(?!08|29)\d\d\b/.test(String(error?.message))
-export const notThere = error => !(error instanceof Refused) && /\b(404|409)\b/.test(String(error?.message))
+const statusOf = error => (error instanceof Refused ? 0 : Number(/\b[45]\d\d\b/.exec(String(error?.message))?.[0] ?? 0))
+const forGood = error => statusOf(error) >= 400 && statusOf(error) < 500 && ![408, 429].includes(statusOf(error))
+export const notThere = error => [404, 409].includes(statusOf(error))
+// The agent's side has heard the question and broke over it. 502-504 and 52x are said by those on
+// the way to it: the line is broken, or the agent is starting anew.
+export const serverBroke = error => statusOf(error) >= 500 && ![502, 503, 504].includes(statusOf(error)) && !(statusOf(error) >= 520 && statusOf(error) < 530)
+const STUMBLES = 5 // times in a row that the agent's side may break over a piece of a file
+const LATE = 10 // times that a picture is asked for, over some eight minutes
 
 const bytesOf = base64 => {
   const text = atob(base64), out = new Uint8Array(text.length)
@@ -75,7 +81,12 @@ export function connect(ctx) {
     for (let i = wanted.length - 1; i >= 0 && batch.length < 8; i--) if (wanted[i].reel === reel) batch.push(...wanted.splice(i, 1))
     try {
       const answer = await ask(`/reel/${reel}/stills?want=${batch.map(each => each.name).join()}`, { timeoutMs: 150000 })
-      for (const each of batch) { const data = answer.pictures[each.name]; data ? each.done(`data:image/jpeg;base64,${data}`) : each.fail(new Error('no picture')) }
+      for (const each of batch) {
+        const data = answer.pictures[each.name]
+        if (data) each.done(`data:image/jpeg;base64,${data}`)
+        else if (answer.late?.includes(each.name) && ++each.asked < LATE) setTimeout(() => { wanted.unshift(each); draw() }, Math.min(60000, 5000 * 2 ** (each.asked - 1))) // the machine is busy
+        else each.fail(new Error('no picture'))
+      }
     } catch (error) { for (const each of batch) each.fail(error) }
     drawing = false
     draw()
@@ -103,7 +114,7 @@ export function connect(ctx) {
     still(reel, source, frame) {
       const name = `${source}:${Math.max(0, Math.round(frame))}`, key = `${reel}/${name}`
       if (!pictures.has(key)) {
-        const asked = new Promise((done, fail) => wanted.push({ reel, name, done, fail }))
+        const asked = new Promise((done, fail) => wanted.push({ reel, name, done, fail, asked: 0 }))
         asked.catch(() => pictures.delete(key))
         draw()
         pictures.set(key, asked)
@@ -136,7 +147,7 @@ export function connect(ctx) {
         started ??= { at: performance.now(), have }
       }
       const speed = () => (have - started.have) / Math.max(1, performance.now() - started.at)
-      let fails = 0
+      let fails = 0, stumbles = 0, trouble = ''
       for (;;) {
         if (control.state === 'leave') return null
         if (control.state === 'drop') { if (upload) await post(`/reel/${reel}/upload/${upload}/forget`).catch(() => {}); return null }
@@ -144,7 +155,7 @@ export function connect(ctx) {
         try {
           if (!upload) await begin()
           if (have < file.size) {
-            say({ state: fails ? 'broken' : 'go', have, left: speed() > 0 ? (file.size - have) / speed() / 60000 : null })
+            say({ state: trouble || 'go', have, left: speed() > 0 ? (file.size - have) / speed() / 60000 : null })
             const piece = new Uint8Array(await read(have))
             have = (await post(`/reel/${reel}/upload/${upload}`, { at: have, data: base64Of(piece) }, 120000)).have
           } else {
@@ -153,15 +164,18 @@ export function connect(ctx) {
             if (answer.source) return answer
             have = answer.have
           }
-          fails = 0
+          fails = stumbles = 0
+          trouble = ''
         } catch (error) {
           const code = error instanceof Refused ? error.code : ''
           if (code === 'no_libraries') { say({ state: 'libraries', have: 0 }); await wait(3000); continue }
           if (code === 'taking') { say({ state: 'check', have: file.size }); await wait(2000); continue }
           if (code === 'gone' && upload) { upload = ''; continue } // another window has cancelled the same file
           if (code || forGood(error)) throw error
+          if (serverBroke(error) && ++stumbles >= STUMBLES) throw Object.assign(error, { code: 'server' })
           fails++
-          say({ state: 'broken', have })
+          trouble = serverBroke(error) ? 'stumbled' : 'broken'
+          say({ state: trouble, have })
           for (let i = Math.min(50, 4 * fails); i > 0 && control.state === 'go'; i--) await wait(300)
           if (control.state === 'go') upload = '' // it is asked anew where to go on from
         }

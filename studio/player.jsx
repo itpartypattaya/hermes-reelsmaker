@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './bits.jsx'
-import { clamp, FPS, pictureAt, plan, spanAt, standing, withCard } from './model.js'
+import { clamp, contentOf, FPS, pictureAt, plan, spanAt, standing, withCard } from './model.js'
 import { createStage } from '../stage/stage.ts'
 
 // The place in the reel. It changes 30 times a second, so it lives beside React: only what depends
@@ -87,7 +87,8 @@ export function useDrawings(props, ready, frames) {
 
 export function Player({ net, reel, clock, video, loading, fontReady, t, children, big }) {
   const film = useRef(null), layer = useRef(null), box = useRef(null), stage = useRef(null)
-  const spans = useMemo(() => (video ? withCard(plan(reel.clips, video.pieces), reel, video) : []), [reel, video])
+  const content = contentOf(reel)
+  const spans = useMemo(() => (video ? withCard(plan(reel.clips, video.pieces), reel, video) : []), [content, video])
   const playing = useClock(clock, now => now.playing)
   const covered = useClock(clock, now => Boolean(spanAt(spans, now.frame)?.from != null))
   const place = useClock(clock, now => { const seen = covered ? null : pictureAt(reel, now.frame); return seen && now.playing ? holdOf(reel, seen, now.frame) : seen && placeKey(seen, seen.frame) })
@@ -99,7 +100,7 @@ export function Player({ net, reel, clock, video, loading, fontReady, t, childre
     if (!fontReady || !reel.stage) { stage.current = null; layer.current.textContent = ''; return }
     stage.current = createStage(layer.current, reel.stage)
     stage.current.seek(clock.frame)
-  }, [reel, fontReady])
+  }, [content, fontReady])
   useEffect(() => clock.hear(() => stage.current?.seek(clock.frame)), [clock])
 
   // The video follows the clock when it was moved by hand, and leads it while playing.

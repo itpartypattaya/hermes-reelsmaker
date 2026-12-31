@@ -1,14 +1,14 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Bar, describe, findingOf, Icon, nameOf } from './bits.jsx'
-import { clock as clockText, find, pictureAt, shots, tenths } from './model.js'
+import { clock as clockText, contentOf, find, pictureAt, shots, tenths } from './model.js'
 import { Picture, Player, useClock, useDrawings } from './player.jsx'
 
 const STEPS = 6
 
 // Where the work is, from what is there already: nothing here is remembered by the screen, so after
 // a restart it shows the same.
-export function stepOf(reel, phase) {
-  const step = reel.work?.step ?? ''
+export function stepOf(reel, work, phase) {
+  const step = work?.step ?? ''
   if (phase === 'fetch') return 0
   if (phase === 'transcribe') return 1
   if (!reel.clips.length) return reel.sources.some(source => source.kind === 'video' && !source.said && !source.heard) && phase !== 'work' ? 1 : 2
@@ -25,17 +25,17 @@ function Steps({ t, now }) {
   })}</ol>
 }
 
-function readyShots(reel, list) {
-  const { ready, percent = 0 } = reel.work ?? {}
+function readyShots(reel, work, list) {
+  const { ready, percent = 0 } = work ?? {}
   return list.filter(shot => shot.card ? false : ready ? ready.includes(shot.clip) : shot.end <= (percent / 90) * reel.footage).length
 }
 
 export function Storyboard({ studio, limit, onPick }) {
   const { t, reel, net, clock, fontReady, lang } = studio
-  const list = useMemo(() => shots(reel), [reel])
+  const list = useMemo(() => shots(reel), [contentOf(reel)])
   const busy = limit != null
   const shown = busy ? list.slice(0, limit) : list
-  const titles = useMemo(() => (reel.stage && (reel.stage.scenes || reel.stage.frame) ? { ...reel.stage, captions: undefined } : null), [reel])
+  const titles = useMemo(() => (reel.stage && (reel.stage.scenes || reel.stage.frame) ? { ...reel.stage, captions: undefined } : null), [contentOf(reel)])
   const middles = shown.map(shot => Math.floor(Math.min(shot.start + 20, (shot.start + shot.end) / 2)))
   const [drawings, offstage] = useDrawings(titles, fontReady, middles)
   const now = useClock(clock, at => list.findIndex(shot => at.frame >= shot.start && at.frame < shot.end))
@@ -66,7 +66,8 @@ function BeforeAfter({ studio }) {
   const { t, reel, net, fontReady } = studio
   const last = reel.last, moment = last?.frame
   const frames = useMemo(() => (moment == null ? [] : [moment]), [moment])
-  const [old, offstage] = useDrawings(last?.before?.stage, fontReady, frames)
+  const before = useMemo(() => last?.before?.stage, [contentOf(reel)])
+  const [old, offstage] = useDrawings(before, fontReady, frames)
   const compare = Boolean(last?.before)
   return <div className={`top2 ${compare ? '' : 'one'}`}>{offstage}
     {compare && <Picture net={net} reel={reel.id} place={pictureAt(last.before, moment)} stage={last.before.stage} drawing={old[moment]}><span className="tag old">{t('before')}</span></Picture>}
@@ -98,13 +99,13 @@ function Cover({ studio }) {
 }
 
 export function Auto({ studio, note, onPick }) {
-  const { t, reel, phase, lang, agentBusy } = studio
+  const { t, reel, work, phase, lang, agentBusy } = studio
   const [done, setDone] = useState(false), [past, setPast] = useState(false)
-  if (phase === 'setup') return <div className="auto"><div className="now" role="status"><div className="l"><b>{t('setupTitle')}</b><span className="mono">{t('percent', reel.work.percent ?? 0)}</span></div><Bar value={reel.work.percent ?? 0} /><p>{t(reel.work.kind === 'font' ? 'setupFont' : (reel.work.step ?? '').startsWith('downloading') ? 'setupModel' : 'setupLibraries')}</p><p className="dim">{t('setupNote')}</p></div></div>
+  if (phase === 'setup') return <div className="auto"><div className="now" role="status"><div className="l"><b>{t('setupTitle')}</b><span className="mono">{t('percent', work.percent ?? 0)}</span></div><Bar value={work.percent ?? 0} /><p>{t(work.kind === 'font' ? 'setupFont' : (work.step ?? '').startsWith('downloading') ? 'setupModel' : 'setupLibraries')}</p><p className="dim">{t('setupNote')}</p></div></div>
   const working = phase === 'fetch' || phase === 'transcribe' || phase === 'work' || (phase === 'waiting' && agentBusy)
   if (working) {
-    const now = stepOf(reel, phase), percent = reel.work && phase !== 'waiting' ? reel.work.percent ?? 0 : 0
-    const list = shots(reel), limit = phase === 'work' ? readyShots(reel, list) : list.length
+    const now = stepOf(reel, work, phase), percent = work && phase !== 'waiting' ? work.percent ?? 0 : 0
+    const list = shots(reel), limit = phase === 'work' ? readyShots(reel, work, list) : list.length
     return <div className="auto"><div className="now" role="status"><div className="l"><b>{t(`now.${now}`)}</b><span className="mono">{t('stepOf', now + 1, STEPS)}</span></div><Bar value={((now + percent / 100) / STEPS) * 100} /></div>
       <div className="frames">{reel.clips.length ? <Storyboard studio={studio} limit={limit} /> : <><Materials studio={studio} /><p className="hint">{t('firstFrames')}</p></>}</div><Steps t={t} now={now} /></div>
   }
