@@ -268,6 +268,50 @@ def test_the_browser_starts_when_many_files_are_open(exe, tmp_path):
             file.close()
 
 
+def windows_of(pid: int) -> set[str]:
+    """The kinds of windows a process has, hidden ones too."""
+    import ctypes
+    from ctypes import wintypes
+
+    user32 = ctypes.WinDLL("user32")
+    found = set()
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    def look(window, _):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(wintypes.HWND(window), ctypes.byref(owner))
+        if owner.value == pid:
+            name = ctypes.create_unicode_buffer(256)
+            user32.GetClassNameW(wintypes.HWND(window), name, len(name))
+            found.add(name.value)
+        return True
+
+    user32.EnumWindows(look, 0)
+    return found
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows keeps the icon of a killed program")
+def test_the_browser_puts_no_icon_beside_the_clock(exe, tmp_path):
+    """We kill the browser, so its icon would stay until the mouse passes over it.
+
+    The icon itself comes a little late or not at all; the hidden window that serves it is there
+    within half a second of every start.
+    """
+    from reelsmaker.chrome import Chrome
+
+    chrome = Chrome(exe, tmp_path)
+    try:
+        seen = set()
+        end = time.monotonic() + 3
+        while time.monotonic() < end and "Chrome_StatusTrayWindow" not in seen:
+            seen |= windows_of(chrome.process.pid)
+            time.sleep(0.1)
+    finally:
+        chrome.close()
+    assert seen  # its other windows are there: we looked at the right process
+    assert "Chrome_StatusTrayWindow" not in seen
+
+
 def test_the_studio_gets_the_graphics_without_opening_a_single_film(bench):
     bench.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w3", "after": "end"})
     bench.edit({"op": "add_scene", "type": "hook", "at": "start", "props": {"text": "Раз"}})

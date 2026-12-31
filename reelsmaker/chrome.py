@@ -25,11 +25,12 @@ from typing import Any
 import psutil
 
 # Without --disable-gpu one capture on Windows takes 950 ms instead of 46. The features are the
-# ones through which a fresh Chromium asks for google.com by itself.
+# ones through which a fresh Chromium asks for google.com by itself; OmniboxEverywhere is the one
+# that puts an icon beside the clock of Windows, and there it stays, for we kill the browser.
 QUIET_FEATURES = (
     "AimEnabled,AimServerEligibilityEnabled,AimServerRequestOnStartupEnabled,PreconnectToSearch,"
     "NavigationPredictor,OptimizationHints,MediaRouter,Translate,DialMediaRouteProvider,"
-    "AutofillServerCommunication"
+    "AutofillServerCommunication,OmniboxEverywhere"
 )
 FLAGS = [
     "--headless=new",
