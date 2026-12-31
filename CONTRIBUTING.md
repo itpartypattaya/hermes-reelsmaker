@@ -34,4 +34,4 @@ The page of the Studio runs outside Hermes too: see the head of `studio/mock/ser
 
 ## A security hole
 
-Do not describe it in public. Open an issue that says only that you have found one, and you will be given a private way to tell the rest.
+Do not describe it in public. [Report it privately](https://github.com/itpartypattaya/hermes-reelsmaker/security/advisories/new) on GitHub: only the maintainer sees it until it is fixed.
