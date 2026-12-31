@@ -206,7 +206,7 @@ def test_a_corrected_word_costs_only_its_own_piece(bench, exe):
         assert made["reused"] == 2
 
 
-def test_a_new_title_costs_only_the_pieces_where_it_is_seen(bench, exe):
+def test_another_text_of_the_card_leaves_every_other_piece(bench, exe):
     """The page keeps every title from the start: one that is hidden must not name the picture."""
     for first, last in (("w1", "w3"), ("w4", "w5"), ("w7", "w8")):
         bench.edit({"op": "add_clip", "src": "s1", "from": first, "to": last, "after": "end"})
