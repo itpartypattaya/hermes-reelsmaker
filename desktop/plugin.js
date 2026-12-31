@@ -37,6 +37,10 @@ function written(words) {
   }
   return out;
 }
+var short = (name) => {
+  const letters = [...name];
+  return letters.length > 60 ? `${letters.slice(0, 36).join("")}…${letters.slice(-20).join("")}` : name;
+};
 var allWords = (reel) => reel.clips.flatMap((clip) => clip.words.filter((word) => word.end > word.start).map((word) => ({ ...word, clip: clip.clip })));
 var find = (reel, id) => {
   if (!id)
@@ -2447,27 +2451,16 @@ function BriefTab({ studio }) {
       className: "hint",
       children: t("noBrief")
     });
-  const pieces = [];
-  let rest = text;
-  for (const gap of gaps) {
-    const at = rest.indexOf(gap);
-    if (at < 0)
-      continue;
-    pieces.push(rest.slice(0, at), /* @__PURE__ */ jsx4("mark", {
-      children: gap
-    }, gap));
-    rest = rest.slice(at + gap.length);
-  }
+  const pieces = (reel.brief.pieces ?? [[text, false]]).map(([words, missing], i) => missing ? /* @__PURE__ */ jsx4("mark", {
+    children: words
+  }, i) : words);
   const ready = doneTasks(reel);
   return /* @__PURE__ */ jsxs4("div", {
     className: "wrap",
     children: [
-      /* @__PURE__ */ jsxs4("p", {
+      /* @__PURE__ */ jsx4("p", {
         className: "quote",
-        children: [
-          pieces,
-          rest
-        ]
+        children: pieces
       }),
       tasks.length > 0 && /* @__PURE__ */ jsxs4("div", {
         className: "sec",
@@ -2574,7 +2567,7 @@ function Upload({ t, lang, each, control, install }) {
       /* @__PURE__ */ jsx4("span", {
         className: "t name",
         title: each.name,
-        children: each.name
+        children: short(each.name)
       }),
       /* @__PURE__ */ jsx4("span", {
         className: "mono",
@@ -2616,7 +2609,6 @@ function Upload({ t, lang, each, control, install }) {
     ]
   });
 }
-var called = (source) => (source.names ?? []).join(" / ");
 function FilesTab({ studio, uploads, control, onFiles, install }) {
   const { t, reel, lang } = studio;
   return /* @__PURE__ */ jsxs4("div", {
@@ -2652,8 +2644,8 @@ function FilesTab({ studio, uploads, control, onFiles, install }) {
               }),
               /* @__PURE__ */ jsx4("span", {
                 className: "t name",
-                title: called(source) || undefined,
-                children: called(source) || t(source.kind)
+                title: (source.names ?? []).join(" / ") || undefined,
+                children: (source.names ?? []).map(short).join(" / ") || t(source.kind)
               }),
               /* @__PURE__ */ jsx4("span", {
                 className: "mono",
@@ -4181,6 +4173,7 @@ function Studio({ ctx, net, news }) {
   return /* @__PURE__ */ jsx6("section", {
     className: "reel-studio",
     lang,
+    "data-cyrillic": lang === "ru" || /[а-яё]/i.test(title + (reel?.brief.text ?? "")) || undefined,
     "data-touch": touch || undefined,
     "data-phase": phase,
     "aria-label": t("studio"),
@@ -5180,7 +5173,7 @@ var studio_default = `/* The Studio. The colours, faces and corners are the role
 /* Mona Sans of Hermes has no Cyrillic. Segoe UI draws it, has no weight 500 and takes its 600, so in
    one line the Russian letters are bolder than the Latin ones. At 555 the stems of both are the same.
    A font that the person has chosen in Hermes is left alone: it may have only 400 and 700. */
-@container not style(--dt-font-chosen){:root[data-shell=portal] .reel-studio[lang=ru]{--st-text:555}}
+@container not style(--dt-font-chosen){:root[data-shell=portal] .reel-studio[data-cyrillic]{--st-text:555}}
 /* the classic interface of Hermes has no --portal-* roles */
 :root:not([data-shell=portal]) .reel-studio{
   --portal-surface-stage:var(--background);--portal-surface-floating:var(--popover,var(--background));--portal-surface-card:var(--ui-bg-tertiary);--portal-surface-control:var(--ui-bg-tertiary);
@@ -5282,7 +5275,8 @@ var studio_default = `/* The Studio. The colours, faces and corners are the role
 
 /* Авто */
 .auto{display:grid;gap:14px;align-content:start}
-.whole>.col{display:contents}.whole .frames{order:1}.whole .cover{order:2}.whole .attn:not([data-findings]){order:3}.whole .histo{order:4}
+/* the keys and a screen reader go in the order that is seen */
+.whole{reading-flow:grid-order}.whole>.col{display:contents}.whole .frames{order:1}.whole .cover{order:2}.whole .attn:not([data-findings]){order:3}.whole .histo{order:4}
 .now{display:grid;gap:7px}
 .now .l{display:flex;gap:10px;align-items:baseline}
 .now b{font-size:15px;font-weight:600;line-height:1.3;text-wrap:balance}
@@ -5424,7 +5418,7 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 .files li{grid-template-columns:18px 34px minmax(0,1fr) auto;align-items:center;gap:3px 9px}
 .files .th{width:34px;height:46px;border-radius:3px;overflow:hidden;background:var(--portal-surface-selected);display:grid;place-items:center;color:var(--portal-text-tertiary)}
 .files .th img{width:100%;height:100%;object-fit:cover}
-.files .name{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.files .name{overflow-wrap:anywhere}
 .files .why{grid-column:3/-1}
 .files .bar{grid-column:3/-1}
 .empty{display:grid;justify-items:center;align-content:center;gap:12px;text-align:center;min-height:100%;padding:12px 8px;font-size:14px}
@@ -5470,9 +5464,10 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 @container studio (min-width:62rem){.man-side{display:block}}
 /* between them the instruction goes under both columns: beside the frames it would be a narrow strip */
 @container studio (46rem<=width<62rem){
-  .auto.whole{gap:0 32px}.whole>.col{display:contents}.whole>.col>*{margin-bottom:20px}.whole>.col:first-child>*{grid-column:1}
+  /* the last row takes what the frames are longer by: the blocks beside them stay together */
+  .auto.whole{gap:0 32px;grid-template-rows:repeat(4,auto) 1fr}.whole>.col{display:contents}.whole>.col>*{margin-bottom:20px}.whole>.col:first-child>*{grid-column:1}
   .whole .shots:has(li:nth-child(13)){grid-template-columns:repeat(auto-fill,minmax(88px,1fr));row-gap:12px}.whole .shots:has(li:nth-child(13)) .ph{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
-  .whole .frames{grid-column:2;grid-row:1/span 4}.whole .attn:not([data-findings]),.whole .histo{grid-column:1/-1}
+  .whole .frames{grid-column:2;grid-row:1/span 5}.whole .attn:not([data-findings]),.whole .histo{grid-column:1/-1}
 }
 
 /* палец: телефон */

@@ -854,6 +854,10 @@ for(const e of b.querySelectorAll('img,button,span,p,h3,li')){const r=e.getBound
  const at=[r.top-B.top+b.scrollTop,r.bottom-B.top+b.scrollTop];if(r.left<middle-40)sides[0].push(at);if(r.right>middle+40)sides[1].push(at)}
 return sides.map(all=>{let bare=0,n=0;for(let y=0;y<down;y+=120){n++;if(!all.some(([a,z])=>a<y+120&&z>y))bare++}return bare/n})}"""
 
+# How far each block of the first column ends above the next one, by what is written in it.
+APART = """()=>{const all=[...document.querySelectorAll('.whole>.col:first-child>*')].filter(e=>e.offsetHeight&&!e.matches('.offstage')),end=e=>Math.max(...[...e.querySelectorAll('*')].map(x=>x.getBoundingClientRect().bottom))
+return [0,...all.slice(1).map((e,i)=>Math.round(e.getBoundingClientRect().top-end(all[i])))]}"""
+
 # Text that is hard to tell from what is behind it, and text that lies over other text.
 SEEN = """()=>{const s=document.querySelector('.reel-studio .studio'),out=[],x=document.createElement('canvas').getContext('2d',{willReadFrequently:true})
 const lum=()=>[...x.getImageData(0,0,1,1).data].slice(0,3).map(v=>(v/=255)<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0),put=c=>{x.fillStyle=c;x.fillRect(0,0,1,1)}
@@ -915,6 +919,8 @@ def life(bench: Bench) -> None:
         for i in range(30 - len(bench.look(many)["clips"]))
     ]
     agent(many, *more)
+    for reel in (long, many):
+        bench.ask(f"/mock/cover/{reel}", {})
 
     sizes = (
         ("phone", 360, 640),
@@ -950,6 +956,9 @@ def life(bench: Bench) -> None:
                         if max(sides) > 0.3:
                             left, right = sides
                             found.append(f"a half stands empty: {left:.2f}, {right:.2f}")
+                        apart = page.evaluate(APART)
+                        if max(apart) > 45:
+                            found.append(f"the blocks beside the frames stand apart: {apart}")
                     seen += 1
                     if found:
                         bad += 1
@@ -957,6 +966,16 @@ def life(bench: Bench) -> None:
                     bench.shot(page, f"life-{theme}-{tongue}-{view}{w}-{what}-{mode}-{tab}")
             page.context.close()
     ok(f"{seen} screens of real reels stand well", not bad, f"{bad} with remarks")
+    page = bench.page(long, "phone", (360, 640), touch=True)
+    page.wait_for_selector(".cover a")
+    page.locator(".whole .shot").last.focus()
+    page.keyboard.press("Tab")
+    ok(
+        "the keys go in the order that is seen",
+        page.evaluate("document.activeElement.dataset.act") == "cover",
+        page.evaluate("document.activeElement.outerHTML.slice(0,80)"),
+    )
+    page.context.close()
     said_in_life(bench, long, last["clip"], number)
 
 
@@ -977,12 +996,23 @@ def said_in_life(bench: Bench, reel: str, clip: str, number: int) -> None:
     ok("hidden captions are named in the versions", "Субтитры убраны" in said and "«»" not in said)
     page.click("[data-tab=files]")
     names = page.locator(".files .name").all_inner_texts()
-    ok("the files have their names", names == [NAME, "Видео", "Фото"], str(names))
+    whole = page.locator(".files .name").first.get_attribute("title")
+    ends = names[0].startswith("мельница") and names[0].endswith("_0007.mov")
+    ok(
+        "the files have their names",
+        ends and whole == NAME and names[1:] == ["Видео", "Фото"],
+        str(names),
+    )
     page.click("[data-tab=text]")
     said = page.locator(".wrap .note").inner_text()
     ok("a made final is not asked to wait for the reading", "до финала" not in said, said)
-    stems = page.evaluate(STEMS)
-    ok("Russian and Latin letters are of one weight", abs(stems[0] / stems[1] - 1) < 0.05, stems)
+    if page.evaluate("[...document.fonts].some(font=>font.family.includes('Mona Sans'))"):
+        for tongue in ("ru", "en"):
+            page.evaluate(f"mock.lang.set('{tongue}')")
+            stems = page.evaluate(STEMS)
+            even = abs(stems[0] / stems[1] - 1) < 0.05
+            ok(f"Russian and Latin letters are of one weight, {tongue}", even, stems)
+        page.evaluate("mock.lang.set('ru')")
     row = page.locator(".read .par").nth(number - 1)
     ok(
         "a clip with hidden captions says so",

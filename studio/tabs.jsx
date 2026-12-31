@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useRef, useState } from 'react'
 import { doneTasks, Gap, Score, Task } from './auto.jsx'
 import { Bar, cardOf, Icon, megabytes, nameOf } from './bits.jsx'
-import { allWords, clock as clockText, find, tenths, written } from './model.js'
+import { allWords, clock as clockText, find, short, tenths, written } from './model.js'
 import { Player, useClock, useStill } from './player.jsx'
 
 export function Read({ studio, side, word, setWord, cuts = true, onCut, mark, edit }) {
@@ -48,11 +48,10 @@ export function BriefTab({ studio }) {
   const { t, reel } = studio, { text, tasks, gaps } = reel.brief
   if (!text) return <p className="hint">{t('noBrief')}</p>
   // the parts that no task speaks of are underlined in the person's own words
-  const pieces = []
-  let rest = text
-  for (const gap of gaps) { const at = rest.indexOf(gap); if (at < 0) continue; pieces.push(rest.slice(0, at), <mark key={gap}>{gap}</mark>); rest = rest.slice(at + gap.length) }
+  // (an older plugin at a remote agent does not say where they stand)
+  const pieces = (reel.brief.pieces ?? [[text, false]]).map(([words, missing], i) => (missing ? <mark key={i}>{words}</mark> : words))
   const ready = doneTasks(reel)
-  return <div className="wrap"><p className="quote">{pieces}{rest}</p>{tasks.length > 0 && <div className="sec"><h3>{t('points')}</h3><Score t={t} brief={reel.brief} /></div>}<ul className="list">{gaps.map(gap => <Gap t={t} text={gap} key={gap} />)}{[...tasks].sort((a, b) => ready.includes(a) - ready.includes(b)).map(task => <Task studio={studio} task={task} key={task.id} />)}</ul></div>
+  return <div className="wrap"><p className="quote">{pieces}</p>{tasks.length > 0 && <div className="sec"><h3>{t('points')}</h3><Score t={t} brief={reel.brief} /></div>}<ul className="list">{gaps.map(gap => <Gap t={t} text={gap} key={gap} />)}{[...tasks].sort((a, b) => ready.includes(a) - ready.includes(b)).map(task => <Task studio={studio} task={task} key={task.id} />)}</ul></div>
 }
 
 export function Drop({ t, onFiles, children, first }) {
@@ -73,19 +72,17 @@ export function Upload({ t, lang, each, control, install }) {
   const text = each.state === 'failed' ? each.why : each.state === 'broken' ? t('broken') : each.state === 'stumbled' ? t('stumbled') : each.state === 'paused' ? t('paused') : each.state === 'libraries' ? t(install ? 'refused.no_libraries' : 'libraries') : each.state === 'read' ? t('reading') : each.state === 'check' ? t('checking') : each.state === 'done' ? each.why
     : t('uploading', megabytes(each.have, lang), total, each.left == null ? '' : t('minutes', each.left))
   const percent = Math.round((100 * each.have) / each.size)
-  return <li className={bad ? 'bad' : ''} data-upload={each.state}><span className="mono" /><span className="th"><Icon name="up" /></span><span className="t name" title={each.name}>{each.name}</span><span className="mono">{t('percent', percent)}</span>
+  return <li className={bad ? 'bad' : ''} data-upload={each.state}><span className="mono" /><span className="th"><Icon name="up" /></span><span className="t name" title={each.name}>{short(each.name)}</span><span className="mono">{t('percent', percent)}</span>
     {each.state !== 'done' && each.state !== 'failed' && <Bar value={percent} />}<span className="why" role="status">{text}</span>
     <div className="acts">{each.state === 'libraries' && install && <button className="btn sm" data-act="install" onClick={install}>{t('install')}</button>}{each.state === 'paused' ? <button className="btn sm" onClick={() => control(each, 'go')}>{t('resume')}</button> : ['go', 'broken', 'stumbled'].includes(each.state) ? <button className="btn sm" onClick={() => control(each, 'pause')}>{t('pauseUpload')}</button> : null}
       {each.state !== 'check' && <button className="btn sm" onClick={() => control(each, 'drop')}>{t(each.state === 'done' || each.state === 'failed' ? 'close' : 'drop_it')}</button>}</div></li>
 }
 
 // A remote agent may still run an older plugin than this screen: it sends no names.
-const called = source => (source.names ?? []).join(' / ')
-
 export function FilesTab({ studio, uploads, control, onFiles, install }) {
   const { t, reel, lang } = studio
   return <div className="wrap"><Drop t={t} onFiles={onFiles}><span className="dim">{t('bigFiles')}</span></Drop><ul className="list files">{uploads.map(each => <Upload t={t} lang={lang} each={each} control={control} install={studio.phase === 'setup' ? null : install} key={each.key} />)}
-    {reel.sources.map(source => <li key={source.id}><span className="mono">{source.number}</span><Thumb studio={studio} source={source} /><span className="t name" title={called(source) || undefined}>{called(source) || t(source.kind)}</span><span className="mono">{[source.frames && t('seconds', tenths(source.frames, lang)), source.size != null && t('mb', megabytes(source.size, lang))].filter(Boolean).join(' · ')}</span>{(source.said || source.heard) && <span className="why">{source.said ? `«${source.said}»` : t(`heard.${source.heard}`)}</span>}</li>)}</ul>
+    {reel.sources.map(source => <li key={source.id}><span className="mono">{source.number}</span><Thumb studio={studio} source={source} /><span className="t name" title={(source.names ?? []).join(' / ') || undefined}>{(source.names ?? []).map(short).join(' / ') || t(source.kind)}</span><span className="mono">{[source.frames && t('seconds', tenths(source.frames, lang)), source.size != null && t('mb', megabytes(source.size, lang))].filter(Boolean).join(' · ')}</span>{(source.said || source.heard) && <span className="why">{source.said ? `«${source.said}»` : t(`heard.${source.heard}`)}</span>}</li>)}</ul>
     {reel.sources.length > 0 && <p className="hint">{t('numbers')}</p>}</div>
 }
 

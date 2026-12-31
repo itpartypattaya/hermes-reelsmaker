@@ -126,6 +126,12 @@ def make(view, tempo: float = 0.4):
             subprocess.run([*command, str(part)], check=True, stdin=subprocess.DEVNULL)
             part.replace(out)
 
+        def cover(self, project, picture: Path):
+            """As the renderer leaves it beside a draft."""
+            out = real.jobs.result_path(project, "cover", project.load())
+            out.parent.mkdir(exist_ok=True)
+            out.write_bytes(picture.read_bytes())
+
         def suffixes(self):
             return {".mp4", ".mov", ".jpg", ".png", ".mp3"}
 

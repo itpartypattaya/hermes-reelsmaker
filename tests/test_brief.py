@@ -62,6 +62,7 @@ def test_pieces_of_the_instruction_without_a_task_are_visible(empty):
         ("а) вывеска\nб) паузы короче", ["вывеска", "паузы короче"], []),
         ("1️⃣ Вывеска 2️⃣ Паузы короче", ["Вывеска", "Паузы короче"], []),
         ("Сделай так.\n1. Вывеска первой", ["Сделай так", "Вывеска первой"], []),
+        ("- 1. Вывеска\n- 2. Паузы короче", ["Вывеска", "Паузы короче"], []),
         ("1.Вывеска\n2.Паузы короче", ["Вывеска", "Паузы короче"], []),
         # The list goes on in the next message.
         ("1. Вывеска\n\n2. Паузы короче", ["Вывеска", "Паузы короче"], []),
@@ -80,6 +81,37 @@ def test_pieces_of_the_instruction_without_a_task_are_visible(empty):
             ["?\n3.", "?\n4. Тише"],
         ),
         ("Титр (кадр 1) и (кадр 2) тише", ["Титр (кадр", "и (кадр", "тише"], ["1)", "2)"]),
+        # A list stands before it, and still this is an answer, not the third point.
+        (
+            "1. Титр\n2. Паузы короче\nГромкость: 3. Голос оставь",
+            ["Титр", "Паузы короче", "Громкость", "Голос оставь"],
+            [": 3."],
+        ),
+        (
+            "1. Titles\n2. Shorter pauses\nHow many scenes? 3. Keep the voice",
+            ["Titles", "Shorter pauses", "How many scenes", "Keep the voice"],
+            ["? 3."],
+        ),
+        (
+            "1. Оставь дубли 1, 2. Остальные убери\n2. Музыку тише",
+            ["Оставь дубли", "Остальные убери", "Музыку тише"],
+            ["1, 2."],
+        ),
+        (
+            "1. Вывеска\n2. Титр: 3. 2. 1. Поехали",
+            ["Вывеска", "Титр", "Поехали"],
+            [": 3. 2. 1."],
+        ),
+        # Of another list, in the middle of a sentence.
+        (
+            "Как в пункте 2) тогда, а 3) не надо",
+            ["Как в пункте", "тогда, а", "не надо"],
+            ["2)", "3)"],
+        ),
+        ("Вариант а) сюда и б) туда", ["Вариант", "сюда и", "туда"], ["а)", "б)"]),
+        ("1.mp4 в начало, 2.mp4 в конец", ["в начало", "в конец"], ["1.mp4", ", 2.mp4"]),
+        ("1.MOV в начало, 2.MOV в конец", ["в начало", "в конец"], ["1.MOV", ", 2.MOV"]),
+        ("İ) Titles\nB) Pauses", ["Titles", "Pauses"], ["İ)", "B)"]),
         ("Титр: 2027\nМузыку тише", ["Титр", "Музыку тише"], [": 2027"]),
         ("Ускорь в\n1.5 раза", ["Ускорь в"], ["1.5 раза"]),
         ("Какой длины?\n40. Музыку тише", ["Какой длины", "Музыку тише"], ["?\n40."]),
@@ -88,6 +120,14 @@ def test_pieces_of_the_instruction_without_a_task_are_visible(empty):
 def test_the_number_of_a_point_is_not_an_instruction(empty, text, quotes, left):
     empty.edit({"op": "add_brief", "text": text}, *(task(quote) for quote in quotes))
     assert empty.reel.brief_gaps() == left
+
+
+def test_the_place_of_a_piece_is_its_own_when_the_same_word_stands_earlier(empty):
+    text = "1. Оставь логотип 📍\n2. логотип"
+    empty.edit({"op": "add_brief", "text": text}, task("Оставь логотип"))
+    assert empty.reel.brief_gaps() == ["логотип"]
+    start, end = empty.reel.gap_places()[0]
+    assert (text[start:end], start) == ("логотип", text.rindex("логотип"))
 
 
 @pytest.mark.parametrize("quote", ["фото вывесок", "в начале", "", "  ", "начал" + "ь"])

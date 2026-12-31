@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { describe, dropClip, marks, moveOver, pictureAt, plan, shiftClip, shiftMusic, shots, standing, stepOver, textOf, trimClip, withCard, written } from '../model.js'
+import { describe, dropClip, marks, moveOver, pictureAt, plan, shiftClip, shiftMusic, short, shots, standing, stepOver, textOf, trimClip, withCard, written } from '../model.js'
 import { STRINGS } from '../strings.js'
 
 // c1: words w1..w4 of s1; c2: a silent shot; c3: words w9..w11 of s1. 10 frames a word.
@@ -212,6 +212,13 @@ test('captions that were hidden or given back are called so, not by empty quotes
     assert.equal(say({}), heard)
     assert.equal(say({ said: 'Кофе' }), fixed)
   }
+})
+
+test('a long name of a file keeps its end, where takes differ', () => {
+  const name = number => `${'мельница_крупно_'.repeat(9)}${number}.mov`
+  assert.notEqual(short(name('0007')), short(name('0008')))
+  assert.ok(short(name('0007')).endsWith('_0007.mov') && short(name('0007')).length < 60)
+  assert.equal(short('кухня.mp4'), 'кухня.mp4')
 })
 
 test('hidden captions leave no blanks where the words are quoted', () => {

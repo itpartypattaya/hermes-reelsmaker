@@ -28,7 +28,7 @@ VIDEO = re.compile(r"(\d+)-[0-9a-f]+\.mp4")
 # Hermes puts a number of its own before the name of a file that came into a chat, or gives it
 # nothing but the number. "file.mp4" is what `fetch` says of a file whose link names none.
 IN_CHAT = re.compile(r"^doc_[0-9a-f]{12}_")
-NO_NAME = re.compile(r"[a-z]+_[0-9a-f]{12}\.\w+|file\.\w*")
+NO_NAME = re.compile(r"[a-z]+_(?!\d+\.)[0-9a-f]{12}\.\w+|file\.\w*")
 
 
 class Late(ProjectError):

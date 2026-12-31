@@ -30,6 +30,9 @@ export function written(words) {
   return out
 }
 
+// A long name of a file without its middle: takes of one scene differ at the end.
+export const short = name => { const letters = [...name]; return letters.length > 60 ? `${letters.slice(0, 36).join('')}…${letters.slice(-20).join('')}` : name }
+
 // A shift by hand may have taken a word out of its clip: it has no length then and holds nothing.
 export const allWords = reel => reel.clips.flatMap(clip => clip.words.filter(word => word.end > word.start).map(word => ({ ...word, clip: clip.clip })))
 

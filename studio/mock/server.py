@@ -81,6 +81,11 @@ def app(data: Path, tempo: float, tokens: Path | None, real: bool = False):
         engine.join(backend.Project.open(projects, reel), kind)
         return {}
 
+    @page.post("/mock/cover/{reel}")
+    def cover(reel: str):
+        engine.cover(backend.Project.open(projects, reel), data / "material" / "beans.png")
+        return {}
+
     @page.post("/mock/lacks")
     def lacks(facts: dict = given):
         engine.lacks = facts["text"]

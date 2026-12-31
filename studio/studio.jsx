@@ -283,7 +283,7 @@ export function Studio({ ctx, net, news }) {
   }
   const escape = event => { if (event.key === 'Escape') { if (menu) return close(); select(null); setWord('') } }
 
-  return <section className="reel-studio" lang={lang} data-touch={touch || undefined} data-phase={phase} aria-label={t('studio')} ref={box} onKeyDown={escape}><div className="studio">
+  return <section className="reel-studio" lang={lang} data-cyrillic={lang === 'ru' || /[а-яё]/i.test(title + (reel?.brief.text ?? '')) || undefined} data-touch={touch || undefined} data-phase={phase} aria-label={t('studio')} ref={box} onKeyDown={escape}><div className="studio">
     <header className="st-head"><button className="st-title" onClick={() => { setMenu(!menu); net.reels().then(setList, () => {}) }} disabled={!list?.length && !reel} aria-expanded={Boolean(menu && list)} ref={opener} aria-haspopup="menu" aria-label={reel ? t('otherReels', title) : title}><b>{title}</b>{reel && <Icon name="down" />}</button>
       {reel && <div className="seg" role="group" aria-label={t('who')}>{['auto', 'manual'].map(value => <button key={value} data-mode={value} onClick={() => turn(value)} aria-pressed={mode === value}>{t(value)}</button>)}</div>}</header>
     {(reel || offline) && <div className="st-status" style={{ '--c': tone }} data-live={alive || undefined}><span className="dot" /><span role="status">{state}</span><span className="mono">{versions}</span></div>}

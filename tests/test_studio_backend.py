@@ -628,6 +628,15 @@ def test_a_file_from_the_studio_keeps_the_names_the_person_knows(screen, stock):
     assert jobs.names(stock.project) == {source["sha256"]: known}
 
 
+def test_the_screen_is_told_where_the_missing_words_stand(screen, talk):
+    text = "📍 1. Оставь логотип\n2. логотип"
+    point = {"op": "add_task", "quote": "Оставь логотип", "check": "look"}
+    talk.edit({"op": "add_brief", "text": text}, point)
+    brief = look(screen, talk)["brief"]
+    assert brief["gaps"] == ["логотип"]
+    assert brief["pieces"] == [["📍 1. Оставь логотип\n2. ", False], ["логотип", True], ["", False]]
+
+
 def test_the_files_are_shown_under_the_names_the_person_knows(screen, stock):
     """The name comes a moment after the file itself, when the screen may have looked already."""
     from reelsmaker import jobs
@@ -635,12 +644,13 @@ def test_the_files_are_shown_under_the_names_the_person_knows(screen, stock):
     source = stock.reel.data["sources"][0]
     before = screen.get(f"/reel/{stock.project.id}")
     assert before["reel"]["sources"][0]["names"] == []
-    shown = ["Кухня утром.mp4", "kitchen.mp4"]
+    shown = ["Кухня утром.mp4", "kitchen.mp4", "clip_202612311200.mp4"]
     told = {
         "Кухня утром.mp4": ["Кухня утром.mp4"],
         # as Hermes keeps what came into a chat
         "doc_0a1b2c3d4e5f_kitchen.mp4": ["kitchen.mp4"],
         "video_0a1b2c3d4e5f.mp4": [],
+        "clip_202612311200.mp4": ["clip_202612311200.mp4"],  # the time of a phone
         # an address, and what is said of a file that came by a link without a name
         "https://for-an-hour.example/a1/film.mp4": [],
         "file.mp4": [],
