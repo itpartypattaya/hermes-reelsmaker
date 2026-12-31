@@ -76,6 +76,10 @@ class Engine:
     def video(self, project: Project, kind: str, rev: int) -> Path:
         return jobs.result_path(project, kind, project.revision(rev))
 
+    def font_has_come(self, project: Project, reel: Reel) -> bool:
+        """Whether the last video of this edit was drawn without a font that is here now."""
+        return jobs.font_has_come(project, reel)
+
     def doubts(self, project: Project, source_id: str) -> set[str]:
         """Words that the recogniser was not sure of, and those that may be a name or not."""
         known = jobs.analysis(project, source_id) or {}

@@ -57,7 +57,7 @@ Data from outside is checked once, where it comes in.
 | A film, a photo, a font, a logo | opened outside of the process of Hermes, `__main__.py`; `media.py` names the containers it takes, ffmpeg may open files only |
 | A request of the Studio | `dashboard/plugin_api.py`: numbers of reels, files and revisions, never paths, and a short list of edits. Hermes checks who is asking |
 | An edit | `schema.py` and `ops.py`; paths in a project cannot lead out of it |
-| Words of a person on the screen | put in as text, never as markup, `stage/stage.ts`; the page of the renderer has no network |
+| Words of a person on the screen | put in as text, never as markup, `stage/stage.ts`; the browser of the renderer looks up no addresses, by its settings in `chrome.py` |
 | Libraries, models, Noto Sans | named versions; TinyASR, YuNet and Noto Sans are also checked by their sums. Packages of PyPI and Whisper are not |
 | Somebody else in the same messenger bot | `_mine` in `__init__.py`: a reel opens only for the one who began it, known by the number of the sender, or of the chat when there is none. The Studio shows all the reels, and brands are common |
 
