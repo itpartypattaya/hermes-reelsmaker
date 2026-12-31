@@ -48,6 +48,14 @@ CARD = """()=>{const g=document.querySelector('.pl[data-live] .gr'),r=e=>e.getBo
 const l=r(g.querySelector('img')),w=document.createTreeWalker(g,4),t=[];while(w.nextNode())if(/Сохрани|рецепт/.test(w.currentNode.data))t.push(r(w.currentNode.parentElement))
 return [[l.top,l.bottom,l.left,l.width],[Math.min(...t.map(b=>b.top)),Math.max(...t.map(b=>b.bottom))]]}"""
 
+# how well the text of an element stands out from what is really behind it: 1 is not at all, 21 most
+CONTRAST = """q=>{const x=document.createElement('canvas').getContext('2d',{willReadFrequently:true}),all=[]
+let e=document.querySelector(q);const text=getComputedStyle(e).color
+for(;e;e=e.parentElement)all.unshift(getComputedStyle(e).backgroundColor)
+const lum=()=>[...x.getImageData(0,0,1,1).data].slice(0,3).map(v=>(v/=255)<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0)
+const put=c=>{x.fillStyle=c;x.fillRect(0,0,1,1)};['white',...all].forEach(put);const back=lum();put(text);const front=lum()
+return (Math.max(back,front)+.05)/(Math.min(back,front)+.05)}"""
+
 failed: list[str] = []
 
 
@@ -321,6 +329,10 @@ def hand(bench: Bench) -> None:
     page.click(".trans .play")
 
     page.click("[data-tab=text]")
+    page.locator(".w").nth(2).click()  # chosen, and said now: the player goes there
+    page.wait_for_selector(".w[data-sel][data-on]")
+    contrast = page.evaluate(CONTRAST, ".w[data-sel][data-on]")
+    ok("the chosen word is readable", contrast > 4.5, f"{contrast:.1f}")
     page.click(".note .btn")
     ok("the next doubtful word is shown", page.locator(".w[data-sel][data-doubt]").count() == 1)
     page.click(".pop .btn")
@@ -337,6 +349,11 @@ def hand(bench: Bench) -> None:
     ok("the draft is updated", bench.look(reel)["video"]["current"])
     page.click("[data-act=final]")
     page.wait_for_selector(".reel-studio[data-phase=final]", timeout=20000)
+    page.hover("[data-act=download]")
+    page.evaluate("document.querySelector('[data-act=download]').disabled=true")
+    contrast = page.evaluate(CONTRAST, "[data-act=download]")
+    page.evaluate("document.querySelector('[data-act=download]').disabled=false")
+    ok("a busy button is readable under the mouse", contrast > 4.5, f"{contrast:.1f}")
     with page.expect_download() as given:
         page.click("[data-act=download]")
     size = bench.look(reel)["final"]["size"]
