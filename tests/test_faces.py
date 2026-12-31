@@ -252,8 +252,9 @@ def test_faces_stand_at_their_moment_when_the_picture_begins_after_the_sound(fin
 
 @needs_ffmpeg
 def test_the_face_on_a_standing_screen_stays_there_to_the_end(finder, tmp_path):
+    """What stands there is the very last picture, and there was no look at it before."""
     seen = lefts(faces.measure(standing(tmp_path / "screen.mp4"), False, tmp_path / "model"))
-    assert seen == [*range(0, 90, 8), *[88] * 18]
+    assert seen == [*range(0, 90, 8), *[89] * 18]
 
 
 @needs_ffmpeg

@@ -33,6 +33,7 @@ PICTURES = ("JPEG", "PNG", "WEBP", "HEIF", "AVIF", "GIF", "BMP", "TIFF")
 PHOTO_BOX = (2160, 3840)  # twice the reel: enough for any zoom
 SPARE = 1 << 30  # bytes that must stay free on the disk
 STANDS = 1.0  # s: a sound that is longer than the picture by more goes on over the last picture
+LASTS = "tpad=stop_duration=1:stop_mode=clone,"  # the last picture of a film for a second more
 HDR = {18: "arib-std-b67", 16: "smpte2084"}  # transfer curves by their number in the file
 
 
@@ -60,10 +61,11 @@ def probe(path: Path) -> Video:
             stream = _picture_of(file, path)
             origin = (file.start_time or 0) / av.time_base
             tracks = [stream, *file.streams.audio[:1]]
-            if stream.duration:
+            if stream.duration:  # a plain sound in an AVI has only the number of its samples
+                longs = [track.duration or track.frames for track in tracks]
                 ends = [
-                    float(((track.start_time or 0) + (track.duration or 0)) * track.time_base)
-                    for track in tracks
+                    float(((track.start_time or 0) + long) * track.time_base)
+                    for track, long in zip(tracks, longs, strict=True)
                 ]
             else:  # MKV and WebM: some count their length from zero, some from the first picture
                 last = {track.index: 0.0 for track in tracks}
@@ -77,7 +79,9 @@ def probe(path: Path) -> Video:
                 file.seek(0)
             end = ends[0]
             # A recorder of the screen writes no picture while nothing moves, and the voice goes on.
-            whole = max(ends) if max(ends) > end + STANDS else end
+            # Not where the sound is only promised: an AVI that broke off still has its old length.
+            stands = max(ends) > end + STANDS and _sounds(path, max(ends) - origin - STANDS)
+            whole = max(ends) if stands else end
             codec = stream.codec_context
             width, height = codec.width, codec.height
             matrix = ""
@@ -180,6 +184,19 @@ def _reading(path: Path, moment: float) -> Iterator[Any]:
         if at > 0:
             file.seek(int((file.start_time or 0) + at * av.time_base))
         yield file
+
+
+def _sounds(path: Path, moment: float) -> bool:
+    """Whether the sound still goes on at this moment, in seconds."""
+    import av
+
+    with av.open(str(path), options=LOCAL) as file:
+        if not file.streams.audio:
+            return False
+        moment += (file.start_time or 0) / av.time_base
+        file.seek(int(moment * av.time_base))
+        packets = (p for p in file.demux(file.streams.audio[0]) if p.pts is not None)
+        return any((p.pts + (p.duration or 0)) * p.time_base > moment for p in packets)
 
 
 def take(project: Project, path: Path, by: str = "agent") -> dict:
@@ -328,7 +345,7 @@ def still(path: Path, frame: int = 0):
         # The last one may stand for long, where nothing moves on a screen.
         long = float((shown.duration or 0) * shown.time_base) if shown else 0
         ended = shown is not None and picture.time < moment - max(2, long)
-        if shown is None or (ended and frame >= probe(path).frames):
+        if shown is None or (ended and not _sounds(path, frame / FPS)):
             raise BadFile(f"{path.name} is shorter than {frame / FPS:.1f} s.")
         return shown.to_image().rotate(shown.rotation, expand=True)
 

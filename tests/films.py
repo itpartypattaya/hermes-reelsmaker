@@ -75,15 +75,18 @@ def number(picture: bytes, width: int = 1080, height: int = 1920) -> int:
     return value
 
 
-def standing(path: Path, moves: float = 3, sounds: float = 8) -> Path:
+def standing(path: Path, moves: float = 3, sounds: float = 8, rate: int = 30) -> Path:
     """A recording of a screen that stands still from `moves` on while somebody goes on talking:
     not one picture more is written. A name with "browser" is written without any length in it, as
-    a browser does that sends it out while it records."""
-    whole = film(path.with_name(f"moving-{path.stem}.mp4"), moves)
-    small = path.suffix == ".webm"
+    a browser does that sends it out while it records. `rate`: so many different pictures a second,
+    each with the next number."""
+    whole = film(path.with_name(f"moving-{path.stem}.mp4"), moves * rate / 30)
+    small, plain = path.suffix == ".webm", path.suffix == ".avi"
     how = "-c:v libvpx -deadline realtime -cpu-used 8 -b:v 4M -c:a libopus" if small else ""
-    how = how or "-c:v copy -c:a aac"
-    kind = {".mp4": "mp4", ".mkv": "matroska", ".webm": "webm"}[path.suffix]
+    how = how or f"-c:v libx264 -preset ultrafast -c:a {'pcm_s16le' if plain else 'aac'}"
+    if rate != 30:
+        how += f" -vf setpts=N/{rate}/TB,fps={rate}"
+    kind = {".mp4": "mp4", ".mkv": "matroska", ".webm": "webm", ".avi": "avi"}[path.suffix]
     tracks = ("-i", whole, "-f", "lavfi", "-t", sounds, "-i", BEEP, "-map", "0:v", "-map", "1:a")
     if "browser" in path.name:
         path.write_bytes(ffmpeg(*tracks, *how.split(), "-f", kind, "-"))
