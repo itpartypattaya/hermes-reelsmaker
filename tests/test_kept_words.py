@@ -254,6 +254,32 @@ def test_a_request_that_cannot_be_fulfilled_is_refused_at_once(cut, worker):
     assert "asked_meanwhile" not in ask(cut)
 
 
+def test_a_refused_request_does_not_take_another_one_with_it(cut, worker, monkeypatch):
+    """Both are about one file, and only the second cannot be done."""
+    make(cut, "draft")
+    make(cut, "prepare", source="s1")
+    real = worker.jobs.to_hear
+
+    def to_hear(project, options):
+        if options.get("lang"):
+            raise worker.jobs.CannotHear("the reel is cut from its words")
+        return real(project, options)
+
+    monkeypatch.setattr(worker.jobs, "to_hear", to_hear)
+    assert isinstance(make(cut, "prepare", source="s1", lang="en"), ToolError)
+    assert ask(cut)["asked_meanwhile"] == [{"what": "prepare", "source": "s1"}]
+
+
+def test_a_ready_draft_is_shown_although_files_wait(cut, worker):
+    make(cut, "draft")
+    project = worker.jobs.Project(folder_of(cut, ask(cut)))
+    worker.jobs.keep_waiting(project, add=["https://files.example/b.mov"])
+    worker.done()
+    said = ask(cut)["next"]
+    assert "Send `work.file`" in said
+    assert said.index("Send `work.file`") < said.index("files=files_waiting")
+
+
 def test_a_final_that_could_not_start_is_still_asked_for(cut, worker, monkeypatch):
     make(cut, "draft")
     make(cut, "final")

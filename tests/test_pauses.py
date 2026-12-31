@@ -208,6 +208,16 @@ def test_new_is_still_known_after_its_pieces_were_joined(spoken):
     assert said == ["w1-w4", "w8-w9"]
 
 
+def test_a_cut_of_new_does_not_reach_outside_of_it(spoken):
+    """The first word was never added: a part of the range must not be cut as if it were all."""
+    with pytest.raises(EditRefused, match="w1"):
+        spoken.edit(
+            {"op": "add_clip", "src": "s1", "from": "w2", "to": "w9", "after": "end"},
+            {"op": "tighten", "clip": "new"},
+            {"op": "cut", "clip": "new", "from": "w1", "to": "w5"},
+        )
+
+
 def test_join_gives_the_pause_back(spoken):
     before = spoken.content()
     spoken.edit({"op": "tighten", "clip": "c1"})

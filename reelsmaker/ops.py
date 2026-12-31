@@ -134,7 +134,8 @@ def _of_new(reel: Reel, new: list[str], args: dict) -> dict:
         if reel.units(piece)[0] <= last and first < reel.units(piece)[1]
     ]
     playing = [name for name in there if name in reel.on_reel]
-    if args["op"] == "cut" and first >= 0 and playing and len(there) > 1:
+    held = {i for piece in pieces for i in range(*reel.units(piece))}
+    if args["op"] == "cut" and {first, last} <= held and playing and len(there) > 1:
         return {**_without(args, "clip"), "among": playing}
     return {**args, "clip": (playing or there or new)[0]}
 
