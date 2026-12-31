@@ -302,14 +302,19 @@ def bare(word: str) -> str:
 
 def accent_at(props: dict) -> int | list | None:
     """Which word of the text stands out, counted from 0; None when it is not there. In a line
-    without spaces it is a part of a word: [the number of the word, the part]."""
-    accent = str(props.get("accent") or "").strip()  # scenes of a file have not been checked
-    wanted = bare(accent)
-    said = [bare(word) for word in str(props.get("text", "")).split()]
+    without spaces it is a part of a word: [the number of the word, the part as the text has it]."""
+    accent = str(props.get("accent") or "")  # scenes of a file have not been checked
+    wanted, words = bare(accent), str(props.get("text", "")).split()
+    said = [bare(word) for word in words]
     if wanted and wanted in said:
         return said.index(wanted)
     if SIGN.search(wanted):
-        return next(([i, accent] for i, word in enumerate(said) if wanted in word), None)
+        # Not `bare`: it would take the last vowel or tone of a Thai word for a mark.
+        part = [i for i, char in enumerate(accent) if char.isalnum() or SIGN.match(char)]
+        same = re.compile(re.escape(accent[part[0] : part[-1] + 1]), re.IGNORECASE)
+        for i, word in enumerate(words):
+            if found := same.search(word):
+                return [i, found[0]]
     return None
 
 
