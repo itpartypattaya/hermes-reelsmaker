@@ -27,7 +27,15 @@ from .reelsmaker import (
     noto,
 )
 from .reelsmaker.ops import edit, edit_now, names_in
-from .reelsmaker.project import FPS, NotFound, Project, ProjectError, Reel, _write
+from .reelsmaker.project import (
+    FPS,
+    BrokenProject,
+    NotFound,
+    Project,
+    ProjectError,
+    Reel,
+    _write,
+)
 
 plugin = Plugin()
 plugin.skill(
@@ -37,7 +45,18 @@ plugin.skill(
 )
 
 PROJECT = Annotated[str, Field(description="Project id like r-7f3a. Empty: the latest one.")]
+THE_ONE = Annotated[
+    str, Field(description="Project id like r-7f3a. May be empty only while there is one reel.")
+]
 PAGE = 60  # phrases in one answer of reelsmaker_read
+GOING = {
+    "setup": "the libraries are being installed",
+    "font": "a font is being downloaded",
+    "fetch": "files are being downloaded",
+    "prepare": "the speech is being listened to",
+    "draft": "a draft is being made",
+    "final": "the final video is being made",
+}
 
 
 def _root(ctx: ToolCall) -> Path:
@@ -89,6 +108,48 @@ def _project(ctx: ToolCall, project: str) -> Project:
     return found
 
 
+class WhichReel(ProjectError):
+    code = "which_reel"
+
+
+def _the_one(ctx: ToolCall, project: str) -> Project:
+    """The reel to change. The one touched last may not be the one that is meant."""
+    mine = [] if project else _projects(ctx)
+    if len(mine) > 1:
+        rows = [f"{folder.name} ({_about(folder)})" for folder in mine[:10]]
+        raise WhichReel(
+            f"There are {len(mine)} reels, and none is named: nothing was done. Call again with "
+            f"`project`. The one touched last goes first: {'; '.join(rows)}."
+        )
+    return Project(mine[0]) if mine else _project(ctx, project)
+
+
+def _about(folder: Path) -> str:
+    try:
+        reel = Project(folder).load().data
+    except ProjectError:
+        return "damaged"
+    text = " ".join(reel["brief"]["text"].split())
+    if not text:
+        return f"no instruction, files: {len(reel['sources'])}"
+    return f"“{text}”" if len(text) <= 60 else f"“{text[:60].rstrip()}…”"
+
+
+def _whole(project: Project) -> str:
+    """Bring a damaged reel back to its last good revision. What to say about it, or ""."""
+    try:
+        project.load()
+        return ""
+    except BrokenProject:
+        rev = project.recover().rev
+    newest = max(int(path.stem) for path in (project.folder / "history").glob("*.json"))
+    lost = "nothing is lost" if newest == rev else f"the changes {rev + 1} to {newest} are lost"
+    return (
+        f"The file of this reel was damaged. The reel is back as it was in revision {rev}: {lost}. "
+        "The videos, photos and music were not touched. Tell the person."
+    )
+
+
 def _refused(error: ProjectError) -> ToolError:
     return ToolError(str(error), {"code": error.code})
 
@@ -134,6 +195,7 @@ def reelsmaker_open(
             (opened.folder / "owner").write_text(_owner(ctx), encoding="utf-8")
         else:
             opened = _project(ctx, project)
+        recovered = _whole(opened)
         taken, refused = [], []
         files = [name.strip() for name in files or []]
         if from_inbox:
@@ -162,9 +224,18 @@ def reelsmaker_open(
             except ProjectError as error:
                 refused.append(str(error))
             jobs.keep_waiting(opened, drop=[name])
+        again = False
         if instruction.strip():
-            edit_now(opened, "agent", [{"op": "add_brief", "text": instruction}])
+            kept = edit_now(opened, "agent", [{"op": "add_brief", "text": instruction}])
+            again = kept["unchanged"]
         answer = _overview(ctx, opened)
+        if recovered:
+            answer["recovered"] = recovered
+        if again:
+            answer["same_instruction"] = (
+                "These words are in the instruction already and were not added again. If the "
+                "person repeats a wish because it was not done, set its task to `todo`."
+            )
         if refused:
             answer["refused_files"] = refused
         if files:
@@ -227,6 +298,8 @@ def _remove(ctx: ToolCall, project: str) -> dict:
 def _overview(ctx: ToolCall, project: Project) -> dict:
     reel = project.load()
     state = jobs.status(project)
+    if state and state["rev"] > reel.rev and state["state"] not in jobs.BUSY:
+        state = None  # its revision was lost in a recovery
     if state and state["state"] == "cut_off":
         python = sys.executable if state["kind"] in jobs.BARE else _python(ctx)
         state = jobs.go_on(project, python)
@@ -257,16 +330,39 @@ def _overview(ctx: ToolCall, project: Project) -> dict:
         "other_projects": others,
         "inbox": str(inbox.folder(project)),
     }
-    out["next"] = _next(project, reel, state, _in_telegram(ctx))
+    if tasks := _tasks_open(reel):
+        out["tasks_open"] = tasks
+    if asked := jobs.asked(project):
+        out["asked_meanwhile"] = asked
+    if links := jobs.put_off(project):
+        out["links_stopped"] = links
+    step = _next(project, reel, state, _in_telegram(ctx))
     if state and state.get("refused"):
-        first = "First tell the person which files did not come and why (`work.refused`). "
-        out["next"] = first + out["next"]
+        what = "did not come" if state["kind"] == "fetch" else "could not be heard"
+        step = f"First tell the person which files {what} and why (`work.refused`). {step}"
     if waiting := jobs.waiting(project):
         out["files_waiting"] = waiting
         if state is None or state["state"] not in jobs.BUSY:
-            take = "Call reelsmaker_open with files=files_waiting."
-            out["next"] = _lacks(ctx) or take
+            step = _lacks(ctx) or "Call reelsmaker_open with files=files_waiting."
+    if state and state["state"] == "stopped":
+        step = (
+            "The person has stopped this: start nothing unasked, ask what they want. When they "
+            f"ask to go on: {step}"
+        )
+    if others and "reelsmaker_" in step:
+        step += f" There are other reels: name this one, project={project.id}."
+    out["next"] = step
     return out
+
+
+def _tasks_open(reel: Reel) -> list[dict]:
+    """The points of the instruction that have no mark yet, or one that an edit has put in doubt."""
+    rows = []
+    for task in reel.data["brief"]["tasks"]:
+        if task["state"] in ("todo", "recheck"):
+            row = {"task": task["id"], **{name: task[name] for name in ("quote", "check", "state")}}
+            rows.append(row | ({"waits_for": "the person"} if task["check"] == "person" else {}))
+    return rows
 
 
 def _faces(project: Project, source: dict) -> str:
@@ -282,6 +378,8 @@ def _faces(project: Project, source: dict) -> str:
 def _without_words(known: dict | None) -> str:
     if not known or known["words"]:
         return "not listened to yet: call reelsmaker_make what=prepare"
+    if known.get("unreadable"):
+        return "its sound cannot be read: it can go into the reel without words"
     if known["speech"]:
         return (
             "somebody speaks, but not a word was recognised: ask what language it is and call "
@@ -322,7 +420,7 @@ def _state(ctx: ToolCall, project: Project, state: dict | None) -> dict | None:
     if "findings" in out:  # the instruction and the rules may have changed since
         out["findings"] = jobs.found(project, project.revision(state["rev"]))["findings"]
     if state["state"] in jobs.BUSY:
-        out |= _watch(ctx, project)
+        out |= _watch(ctx, project, state)
     if "file" in state:
         size = Path(state["file"]).stat().st_size if Path(state["file"]).exists() else 0
         out["megabytes"] = round(size / (1 << 20), 1)
@@ -339,11 +437,47 @@ def _in_telegram(ctx: ToolCall) -> bool:
     return origin is not None and origin.platform == "telegram"
 
 
+def _is_busy(project: Project) -> bool:
+    return (jobs.status(project) or {}).get("state") in jobs.BUSY
+
+
+def _going(state: dict) -> str:
+    kind, percent = state.get("kind", ""), state.get("percent", 0)
+    return f"{GOING.get(kind, 'another work is going on')} ({percent} %)"
+
+
+def _call(asked: dict) -> str:
+    """A call of reelsmaker_make in words."""
+    given = {name: str(value).lower() if value is True else value for name, value in asked.items()}
+    return "reelsmaker_make with " + " ".join(f"{name}={value}" for name, value in given.items())
+
+
 def _next(project: Project, reel: Reel, state: dict | None, telegram: bool) -> str:
     """What to do now, so that nobody has to explain the task again after a break."""
     kind, how = (state["kind"], state["state"]) if state else ("", "")
     if how in jobs.BUSY:
         return "Work is going on. Tell the person the percent and end the turn."
+    if how == "stopped":
+        if kind == "fetch" and jobs.put_off(project):
+            return "call reelsmaker_open with files=links_stopped, those that are still wanted."
+        if kind in ("draft", "final") and reel.data["clips"]:
+            return f"call reelsmaker_make with what={kind}."
+    step = _step(project, reel, state, telegram)
+    can_draw = reel.data["clips"] and not jobs.unheard(project)
+    for asked in jobs.asked(project):
+        if asked["what"] in ("draft", "final") and not can_draw:
+            continue  # the usual way leads there
+        later = (
+            f"While another work was going on the person asked for this too: call {_call(asked)} "
+            "now, unless they have changed their mind since."
+        )
+        shown = kind in ("draft", "final") and asked["what"] not in ("draft", "final")
+        return f"{step} {later}" if how == "failed" or shown else later
+    return step
+
+
+def _step(project: Project, reel: Reel, state: dict | None, telegram: bool) -> str:
+    kind, how = (state["kind"], state["state"]) if state else ("", "")
     if how == "failed":
         if state.get("code") == "no_model":
             return "Do what `error` says about the model. A download needs the person's yes."
@@ -361,9 +495,20 @@ def _next(project: Project, reel: Reel, state: dict | None, telegram: bool) -> s
         )
     if kind in ("draft", "final") and how == "done" and jobs.is_current(project, state):
         seen = ""
-        if state.get("findings"):
+        tasks = _tasks_open(reel)
+        if any("waits_for" not in task for task in tasks):
             seen = (
-                "First look at `work.findings`: put right what the instruction lets you and make "
+                "First mark the points in `tasks_open` without `waits_for` by one reelsmaker_edit: "
+                "a `change_task` for each, `done` or `failed` with `why`, as this video shows it. "
+            )
+        if any("waits_for" in task for task in tasks):
+            seen += (
+                "Name the points with `waits_for` to the person and mark them after the answer; "
+                "an OK to the whole reel is an answer. "
+            )
+        if state.get("findings"):
+            seen += (
+                "Look at `work.findings`: put right what the instruction lets you and make "
                 "the draft again; tell the person the rest in plain words, each of them. "
             )
         cover = "Send `work.cover` too. " if state.get("cover") else ""
@@ -542,13 +687,13 @@ def reelsmaker_edit(
         list[dict],
         Field(description="Edits in order, applied all together or not at all. See the skill."),
     ],
-    project: PROJECT = "",
+    project: THE_ONE = "",
 ) -> dict | ToolError:
     """Edit the vertical video: cut, restore, move, tighten pauses, fix captions, add clips,
     inserts, titles and the final card, the camera, the frame, music, the cover, tasks of the
     instruction, undo. Tell the person what `notes` say."""
     try:
-        opened = _project(ctx, project)
+        opened = _the_one(ctx, project)
         for each in edits:
             if each.get("op") in ("add_source", "set_transcript"):
                 return ToolError("Files come in through reelsmaker_open.")
@@ -557,6 +702,15 @@ def reelsmaker_edit(
         for name in ("before", "after"):
             answer["length"][name] = round(answer["length"][name] / FPS, 1)
         answer["length_seconds"] = answer.pop("length")
+        state = jobs.status(opened) or {}
+        if state.get("state") in jobs.BUSY:
+            answer["during"] = f"The edit is saved. Meanwhile {_going(state)}"
+            if state["kind"] in ("draft", "final") and not jobs.shows_now(opened, state):
+                answer["during"] += (
+                    " of the reel as it was before this edit. Tell the person. When it has ended, "
+                    "call reelsmaker_make with what=draft"
+                )
+            answer["during"] += "."
         return answer
     except ProjectError as error:
         return _refused(error)
@@ -632,8 +786,17 @@ def reelsmaker_make(
             "prepare: speech to words. draft: quick video. final: full quality."
         ),
     ],
-    project: PROJECT = "",
-    lang: Annotated[str, Field(description="Language of the speech, like ru. Empty: detect.")] = "",
+    project: THE_ONE = "",
+    lang: Annotated[
+        str,
+        Field(
+            description="Language of the speech, like ru. Empty: detect. Heard in a wrong one: "
+            "prepare again with the right one before anything is cut from the file."
+        ),
+    ] = "",
+    source: Annotated[
+        str, Field(description="For prepare: this file alone, like s2. Empty: all that need it.")
+    ] = "",
     model: Annotated[
         str,
         Field(
@@ -660,9 +823,15 @@ def reelsmaker_make(
 
     Returns within seconds. A notice starts a new turn at the end; then call reelsmaker_open."""
     try:
-        opened = _project(ctx, project)
+        if what == "stop" and not project:  # of several reels only one may be meant
+            busy = [f.name for f in _projects(ctx) if _is_busy(Project(f))]
+            project = busy[0] if len(busy) == 1 else ""
+        opened = _the_one(ctx, project)
         if what == "stop":
-            return {"project": opened.id, "work": _state(ctx, opened, jobs.stop(opened))}
+            jobs.stop(opened)
+            answer = _overview(ctx, opened)
+            names = ("project", "work", "links_stopped", "next")
+            return {name: answer[name] for name in names if name in answer}
         options: dict = {}
         python, kind = sys.executable, what
         if font:
@@ -676,12 +845,30 @@ def reelsmaker_make(
             python = _python(ctx)
         if what == "prepare":
             options = {"download": download, "lang": lang or None, "model": model or None}
-            options["anyway"] = anyway
+            options |= {"anyway": anyway, "source": source or None}
         if what in ("draft", "final"):
             options = {"telegram": _in_telegram(ctx)}
-        jobs.start(opened, kind, python, **options)
+        going = jobs.start(opened, kind, python, **options)
+        call = {"what": what, "font": font}
+        if what == "prepare":
+            call |= {"lang": lang, "model": model, "source": source}
+            call |= {"download": download, "anyway": anyway}
+        call = {name: value for name, value in call.items() if value}
+        later = going.get("already") and not jobs.is_that(opened, going, kind, options)
+        if later:
+            jobs.ask_later(opened, call)
         answer = _overview(ctx, opened)
         out = {name: answer[name] for name in ("project", "work", "next")}
+        if "tasks_open" in answer:
+            out["tasks_open"] = answer["tasks_open"]
+        if later:
+            out["not_started"] = call
+            out["next"] = (
+                f"This has not started: {_going(going)}, and a reel has one work at a time. Tell "
+                "the person what is being made now and that you will do this right after it. It "
+                "does not begin by itself: when the notice comes, call reelsmaker_open with "
+                f"project={opened.id}, and its `next` will name this call."
+            )
         if what in ("draft", "final"):  # known before a picture is drawn: time to put it right
             out["findings"] = checks.written(opened, opened.load())
         return out
@@ -756,11 +943,16 @@ def _may_read(ctx: ToolCall, name: str) -> None:
         raise ProjectError(f"{Path(name).name}: {why}")
 
 
-def _watch(ctx: ToolCall, project: Project) -> dict:
+def _watch(ctx: ToolCall, project: Project, state: dict) -> dict:
     """Keep a watcher in the terminal: its end is the notice that wakes the chat.
 
     The only command that goes through a shell. All of it is ours; the id has been checked."""
     if jobs.held(project.folder / "jobs" / "watch.lock"):
+        return {"notice": True}
+    # It needs a moment to take its lock. A second one would end at once: a notice about nothing.
+    note = project.folder / "jobs" / "watch.json"
+    sent = jobs._read(note) or {"launch": "", "at": 0}
+    if sent["launch"] == state["launch"] and time.time() - sent["at"] < jobs.SLOW_START:
         return {"notice": True}
     waiter = Path(__file__).resolve().parent / "reelsmaker" / "wait.py"
     # Forward slashes: the terminal of Hermes on Windows is Git Bash.
@@ -771,6 +963,7 @@ def _watch(ctx: ToolCall, project: Project) -> dict:
             "terminal", {"command": line, "background": True, "notify": True}
         )
         if isinstance(answer, dict) and not answer.get("error"):
+            _write(note, {"launch": state["launch"], "at": time.time()})
             return {"notice": True}
     except Exception as error:  # no terminal here: the reel is still made, only nobody calls
         _write(project.folder / "jobs" / "no-notice.json", {"error": repr(error)[:300]})

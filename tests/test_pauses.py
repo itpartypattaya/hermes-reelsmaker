@@ -139,6 +139,75 @@ def test_new_names_a_clip_only_after_one_was_added(spoken):
         spoken.edit({"op": "cut", "clip": "new", "from": "w1", "to": "w1"})
 
 
+def test_new_is_the_piece_that_has_the_named_words(spoken):
+    """The offered batch with two wishes of the person after it: each cut leaves two pieces, and
+    the second wish lies in the later one."""
+    spoken.edit(
+        {"op": "add_clip", "src": "s1", "from": "w1", "to": "w5", "after": "end"},
+        {"op": "tighten", "clip": "new"},
+        {"op": "cut", "clip": "new", "from": "w2", "to": "w2"},
+        {"op": "cut", "clip": "new", "from": "w5", "to": "w5"},
+        {"op": "caption", "clip": "new", "words": ["w4"], "text": "Чай"},
+    )
+    said = [clip.split(":")[1] for clip in spoken.clips()][1:]
+    assert said == ["w1-w1", "w3-w3", "w4-w4"]
+    assert spoken.reel.data["captions"]["edits"][-1]["words"] == ["w4"]
+
+
+def test_a_cut_of_new_may_go_over_a_shortened_pause(spoken):
+    """The one who names words w2 to w4 does not know that the clip was divided between them."""
+    answer = spoken.edit(
+        {"op": "add_clip", "src": "s1", "from": "w1", "to": "w5", "after": "end"},
+        {"op": "tighten", "clip": "new"},
+        {"op": "cut", "clip": "new", "from": "w2", "to": "w4", "why": "off topic"},
+    )
+    said = [clip.split(":")[1] for clip in spoken.clips()][1:]
+    assert said == ["w1-w1", "w5-w5"]
+    cut = answer["changes"][-1]
+    assert len(answer["changes"]) == 3, "one change for one edit: the history counts them"
+    for piece in cut["pieces"]:
+        spoken.edit({"op": "restore", "piece": piece})
+    said = [clip.split(":")[1] for clip in spoken.clips()][1:]
+    assert said == ["w1-w3", "w4-w5"]
+
+
+def test_a_cut_of_new_passes_by_what_is_cut_already(spoken):
+    """The offer has cut a repeated take, and the person's "drop the beginning" goes over it."""
+    spoken.edit(
+        {"op": "add_clip", "src": "s1", "from": "w1", "to": "w9", "after": "end"},
+        {"op": "cut", "clip": "new", "from": "w3", "to": "w4"},
+        {"op": "tighten", "clip": "new"},
+        {"op": "cut", "clip": "new", "from": "w3", "to": "w7"},
+        {"op": "cut", "clip": "new", "from": "w7", "to": "w8"},
+    )
+    said = [clip.split(":")[1] for clip in spoken.clips()][1:]
+    assert said == ["w1-w2", "w9-w9"]
+
+
+def test_a_cut_of_new_takes_the_words_and_not_what_stands_between(spoken):
+    """The pieces may have been moved in the same batch: a range of words is still those words."""
+    spoken.edit(
+        {"op": "add_clip", "src": "s1", "from": "w1", "to": "w9", "after": "end"},
+        {"op": "tighten", "clip": "new"},
+        {"op": "move", "clip": "new", "after": "end"},
+        {"op": "cut", "clip": "new", "from": "w2", "to": "w5"},
+    )
+    said = [clip.split(":")[1] for clip in spoken.clips()][1:]
+    assert said == ["w6-w6", "w7-w9", "w1-w1"]
+
+
+def test_new_is_still_known_after_its_pieces_were_joined(spoken):
+    spoken.edit(
+        {"op": "add_clip", "src": "s1", "from": "w1", "to": "w9", "after": "end"},
+        {"op": "tighten", "clip": "new"},
+        {"op": "join", "clip": "new"},
+        {"op": "look", "clip": "new", "sound": "off"},
+        {"op": "cut", "clip": "new", "from": "w5", "to": "w7"},
+    )
+    said = [clip.split(":")[1] for clip in spoken.clips()][1:]
+    assert said == ["w1-w4", "w8-w9"]
+
+
 def test_join_gives_the_pause_back(spoken):
     before = spoken.content()
     spoken.edit({"op": "tighten", "clip": "c1"})
