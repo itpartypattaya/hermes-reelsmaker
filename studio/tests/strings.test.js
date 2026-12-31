@@ -31,9 +31,12 @@ test('every phrase the screen asks for exists', () => {
   assert.deepEqual([...asked].filter(key => !known.has(key)), [])
 })
 
-test('the question about the setup names everything that will be downloaded', () => {
-  for (const [lang, sizes] of [['en', ['450 MB', '40 MB', '0.2 MB']], ['ru', ['450 МБ', '40 МБ', '0,2 МБ']]]) {
-    const { setupLibraries, setupModel } = STRINGS[lang]
-    for (const size of sizes) assert.ok(`${setupLibraries} ${setupModel}`.includes(size), `${lang}: ${size}`)
+test('the setup is asked about, and shown at work, with every download by name', () => {
+  const all = { en: ['libraries, about 450 MB', 'speech into words, 40 MB', 'finds faces, 0.2 MB'], ru: ['видео, около 450 МБ', 'речь в текст, 40 МБ', 'находит лица, 0,2 МБ'] }
+  for (const [lang, downloads] of Object.entries(all)) {
+    const { refused, setupLibraries, setupModel } = STRINGS[lang]
+    const question = refused.no_libraries() // stands beside the button that begins the download
+    for (const text of [question, `${setupLibraries} ${setupModel}`]) for (const each of downloads) assert.ok(text.includes(each), `${lang}: ${each} | ${text}`)
+    for (const place of ['pypi.org', 'github.com']) assert.ok(question.includes(place), `${lang}: ${place}`)
   }
 })
