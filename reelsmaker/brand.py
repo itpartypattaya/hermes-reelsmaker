@@ -344,8 +344,10 @@ def _logo(path: Path) -> bytes:
 
     from PIL import Image, UnidentifiedImageError
 
+    from .media import open_picture
+
     try:
-        with Image.open(path) as opened:
+        with open_picture(path) as opened:
             image = opened.convert("RGBA")
     except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as error:
         raise BadBrand(f"{path.name} cannot be opened as a picture: {error}.") from error

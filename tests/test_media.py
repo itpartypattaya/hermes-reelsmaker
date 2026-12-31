@@ -216,3 +216,46 @@ def test_a_file_comes_in_while_the_person_edits_in_the_studio(empty, films, monk
     assert source["new"]
     assert [each["id"] for each in empty.reel.data["sources"]] == [source["id"]]
     assert empty.reel.data["max_frames"] == 600
+
+
+POSTSCRIPT = b"""%!PS-Adobe-3.0 EPSF-3.0
+%%BoundingBox: 0 0 40 40
+%%EndComments
+0 0 40 40 rectfill
+showpage
+%%EOF
+"""
+
+
+@pytest.mark.parametrize("what", ["photo", "logo"])
+def test_a_program_under_the_name_of_a_picture_is_never_run(tmp_path, monkeypatch, what):
+    """PostScript is a program: Pillow gives it to Ghostscript when that is on the machine."""
+    from PIL import EpsImagePlugin
+
+    from reelsmaker import brand
+
+    given = []
+
+    def ghostscript(*each, **more):
+        given.append(each)
+        raise OSError("this test has none")
+
+    monkeypatch.setattr(EpsImagePlugin, "Ghostscript", ghostscript)
+    path = tmp_path / "holiday.jpg"
+    path.write_bytes(POSTSCRIPT)
+    with pytest.raises((media.BadFile, brand.BadBrand), match="holiday.jpg cannot be opened"):
+        media.upright(path) if what == "photo" else brand._logo(path)
+    assert given == []
+
+
+@pytest.mark.parametrize("kind", ["PNG", "WEBP", "GIF", "BMP", "TIFF", "AVIF", "HEIF"])
+def test_a_picture_under_a_wrong_name_is_still_a_picture(tmp_path, kind):
+    """Sites and messengers name anything .jpg, and an iPhone makes HEIC."""
+    if kind == "HEIF":
+        pytest.importorskip("pillow_heif").register_heif_opener()
+    Image.init()
+    if kind not in Image.SAVE:
+        pytest.skip(f"this Pillow cannot write {kind}")
+    path = tmp_path / "picture.jpg"
+    Image.new("RGB", (30, 20), "#20C040").save(path, kind)
+    assert Image.open(io.BytesIO(media.upright(path))).size == (30, 20)

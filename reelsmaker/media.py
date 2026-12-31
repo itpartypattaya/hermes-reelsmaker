@@ -25,6 +25,9 @@ VIDEOS = {".mp4", ".mov", ".m4v", ".mkv", ".webm", ".avi", ".3gp", ".ts", ".mts"
 MUSIC = {".mp3", ".m4a", ".aac", ".wav", ".flac", ".ogg", ".opus"}
 TRACKS = {**LOCAL, "format_whitelist": "mp3,mov,mp4,m4a,aac,wav,flac,ogg"}
 PHOTOS = {".jpg", ".jpeg", ".png", ".heic", ".heif", ".webp"}
+# What may lie in a photo or a logo, whatever its name says. Pillow knows many more kinds and hands
+# one of them, PostScript, to a program of the system.
+PICTURES = ("JPEG", "PNG", "WEBP", "HEIF", "AVIF", "GIF", "BMP", "TIFF")
 PHOTO_BOX = (2160, 3840)  # twice the reel: enough for any zoom
 SPARE = 1 << 30  # bytes that must stay free on the disk
 HDR = {18: "arib-std-b67", 16: "smpte2084"}  # transfer curves by their number in the file
@@ -207,18 +210,26 @@ def _copy(source: Path, target: Path) -> str:
     return digest.hexdigest()
 
 
-def upright(path: Path) -> bytes:
-    """A photo as PNG: turned the right way, in sRGB, opaque, no larger than needed."""
-    from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
+def open_picture(path: Path) -> Any:
+    """A picture from outside as Pillow opens it, if it is of an ordinary kind."""
+    from PIL import Image
 
     try:
         from pillow_heif import register_heif_opener
 
         register_heif_opener()
-    except ImportError:  # Hermes has it; without it only HEIC photos are refused, below
+    except ImportError:  # Hermes has it; without it only HEIC photos are refused
         pass
+    Image.init()  # only now it knows all its kinds
+    return Image.open(path, formats=[kind for kind in PICTURES if kind in Image.OPEN])
+
+
+def upright(path: Path) -> bytes:
+    """A photo as PNG: turned the right way, in sRGB, opaque, no larger than needed."""
+    from PIL import Image, ImageCms, ImageOps, UnidentifiedImageError
+
     try:
-        with Image.open(path) as opened:
+        with open_picture(path) as opened:
             profile = opened.info.get("icc_profile")
             image = ImageOps.exif_transpose(opened)
             image.load()
