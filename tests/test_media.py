@@ -251,6 +251,8 @@ def test_a_program_under_the_name_of_a_picture_is_never_run(tmp_path, monkeypatc
 @pytest.mark.parametrize("kind", ["PNG", "WEBP", "GIF", "BMP", "TIFF", "AVIF", "HEIF"])
 def test_a_picture_under_a_wrong_name_is_still_a_picture(tmp_path, kind):
     """Sites and messengers name anything .jpg, and an iPhone makes HEIC."""
+    from reelsmaker import brand
+
     if kind == "HEIF":
         pytest.importorskip("pillow_heif").register_heif_opener()
     Image.init()
@@ -258,4 +260,8 @@ def test_a_picture_under_a_wrong_name_is_still_a_picture(tmp_path, kind):
         pytest.skip(f"this Pillow cannot write {kind}")
     path = tmp_path / "picture.jpg"
     Image.new("RGB", (30, 20), "#20C040").save(path, kind)
-    assert Image.open(io.BytesIO(media.upright(path))).size == (30, 20)
+    for made in (media.upright(path), brand._logo(path)):
+        picture = Image.open(io.BytesIO(made))
+        assert (picture.format, picture.size) == ("PNG", (30, 20))
+        colour = picture.convert("RGB").getpixel((15, 10))
+        assert max(abs(a - b) for a, b in zip(colour, (0x20, 0xC0, 0x40), strict=True)) < 12

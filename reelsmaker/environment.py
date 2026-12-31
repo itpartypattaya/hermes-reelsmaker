@@ -61,10 +61,11 @@ def python_for_media(home: Path, named: str = "") -> str:
     if all(find_spec(name) for name in NEEDED):
         return sys.executable
     raise NoLibraries(
-        f"The media libraries are not installed yet: about {MEGABYTES} MB from pypi.org, and the "
-        f"speech model for Russian and English, {tinyasr.MEGABYTES} MB from github.com. Both once, "
-        "into a folder of their own. Any other language will need a larger model, which is asked "
-        "about when it is met. Ask the person; after a yes call reelsmaker_make with what=setup."
+        f"The media libraries are not installed yet: about {MEGABYTES} MB from pypi.org, the "
+        f"speech model for Russian and English, {tinyasr.MEGABYTES} MB from github.com, and a "
+        "model that finds faces, 0.2 MB from there too. All once, into a folder of their own. Any "
+        "other language will need a larger model, which is asked about when it is met. Ask the "
+        "person; after a yes call reelsmaker_make with what=setup."
     )
 
 
