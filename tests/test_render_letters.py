@@ -169,7 +169,8 @@ TALL = {
 }
 # Every plate and line that is seen: its room above and below the baseline, in sizes of its letters.
 ROOM = """[...document.querySelectorAll('#stage *')].filter(e => e.style.fontSize && e.textContent
-  && e.getClientRects().length && e.getBoundingClientRect().left >= 0).map(e => { const mark = document.createElement('span');
+  && e.getClientRects().length && e.getBoundingClientRect().left >= 0).map(e => {
+  const mark = document.createElement('span');
   mark.style.cssText = 'display:inline-block;width:0;height:0'; e.prepend(mark);
   const line = mark.getBoundingClientRect().bottom, box = e.getBoundingClientRect(); mark.remove();
   const size = parseFloat(e.style.fontSize);

@@ -391,12 +391,15 @@ def go_on(project: Project, python: str = sys.executable) -> dict:
         return state or {}
     tries = state.get("tries", 1) + 1
     if tries > TRIES:
-        return {
-            **state,
-            "state": "failed",
-            "error": f"The work was cut off {TRIES} times in a row. Most likely the machine has "
-            "too little free memory: close other programs and try again.",
-        }
+        why = "Most likely the machine has too little free memory: close other programs and try "
+        why += "again."
+        log = _file(project, "worker.log")
+        if log.exists() and log.stat().st_mtime >= state["at"]:
+            # A work killed for want of memory says nothing. This one did.
+            said = log.read_text(encoding="utf-8", errors="replace").strip()[-300:]
+            why = f"The last it said: {said}" if said else why
+        error = f"The work was cut off {TRIES} times in a row. {why}"
+        return {**state, "state": "failed", "error": error}
     again = {"tries": tries, "rev": state["rev"], **state["options"]}
     return start(project, state["kind"], python, **again)
 

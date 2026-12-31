@@ -529,7 +529,7 @@ def lighten(file: Path, out: Path, most: int, work: Path, say: Say) -> bool:
         got = frames_in(part, say)
         if got != total:
             raise RenderError(f"The copy for Telegram has {got} frames instead of {total}")
-        os.replace(part, out)
+        _patiently(lambda: os.replace(part, out))
         return True
     finally:
         shutil.rmtree(own, ignore_errors=True)
@@ -801,7 +801,7 @@ class _Maker:
             got = frames_in(part, self.say)
             if got != piece["n"]:
                 raise RenderError(f"{got} frames instead of {piece['n']}")
-            os.replace(part, made[kind])
+            _patiently(lambda part=part, done=made[kind]: os.replace(part, done))
         return made
 
     def _name(self, piece: dict, quality: dict, graphics: Any) -> str:

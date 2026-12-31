@@ -39,8 +39,8 @@ def answer(command: str, folder: Path, rest: list[str]) -> Any:
     if command == "brand":  # `folder` is the data folder; fonts and logos are opened here
         action, *values = rest
         if action == "import":
-            return brand.take_folder(folder, Path(values[0]))
-        return brand.save(folder, values[0], json.loads(values[1]))
+            return brand.take_folder(folder, Path(values[0]), *values[1:])
+        return brand.save(folder, values[0], json.loads(values[1]), *values[2:])
     project = Project.open(folder.parent, folder.name)
     from . import media
 

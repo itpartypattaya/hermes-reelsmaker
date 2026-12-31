@@ -121,11 +121,23 @@ def names(home: Path) -> list[str]:
     return sorted(path.parent.name for path in (home / "brands").glob("*/brand.json"))
 
 
-def default(home: Path) -> str:
-    """The brand of new reels, or ""."""
+def _defaults(home: Path) -> dict[str, str]:
+    """{who chose it: the brand of their new reels}, the last choice last. The one of "" was made
+    by somebody signed in to Hermes. In the file: a line for each, the brand, a tab, the person."""
     path = home / "brands" / "default"
-    slug = path.read_text(encoding="utf-8").strip() if path.exists() else ""
-    return slug if slug in names(home) else ""
+    lines = path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+    known = names(home)
+    rows = [line.strip().partition("\t") for line in lines]
+    return {owner: slug for slug, _, owner in rows if slug in known}
+
+
+def default(home: Path, owner: str = "") -> str:
+    """The brand of new reels, or "". In a messenger the choice of one person does not dress the
+    reels of another; that of the owner of Hermes is for everybody who has made none."""
+    chosen = _defaults(home)
+    if owner:
+        return chosen.get(owner) or chosen.get("", "")
+    return chosen.get("") or next(reversed(chosen.values()), "")
 
 
 def rules(home: Path, slug: str, waiting: bool = False) -> str:
@@ -261,7 +273,7 @@ def files_in(fields: dict) -> list[str]:
     return out
 
 
-def save(home: Path, slug: str, fields: dict) -> dict:
+def save(home: Path, slug: str, fields: dict, owner: str = "") -> dict:
     """Make a brand or change it. null removes a field; a font or a logo is given by its path."""
     files_in(fields)
     place = folder(home, slug)
@@ -284,9 +296,9 @@ def save(home: Path, slug: str, fields: dict) -> dict:
         raise BadBrand(f"{error}. The brand was not saved.") from error
     place.mkdir(parents=True, exist_ok=True)
     _write(place / "brand.json", data)
-    if not default(home):
-        make_default(home, slug)
-    return show(home, slug)
+    if not default(home, owner):
+        make_default(home, slug, owner)
+    return show(home, slug, owner)
 
 
 def _take(place: Path, path: Path, allowed: set[str]) -> str:
@@ -359,9 +371,11 @@ def _logo(path: Path) -> bytes:
     return out.getvalue()
 
 
-def make_default(home: Path, slug: str) -> None:
+def make_default(home: Path, slug: str, owner: str = "") -> None:
     load(home, slug)
-    _put(home / "brands" / "default", slug.encode())
+    chosen = {who: which for who, which in _defaults(home).items() if who != owner} | {owner: slug}
+    lines = [f"{which}\t{who}".rstrip() for who, which in chosen.items()]
+    _put(home / "brands" / "default", "\n".join(lines).encode())
 
 
 def add_rule(home: Path, slug: str, rule: str) -> None:
@@ -393,10 +407,10 @@ def accept_rules(home: Path, slug: str) -> None:
     waiting.unlink()
 
 
-def show(home: Path, slug: str) -> dict:
+def show(home: Path, slug: str, owner: str = "") -> dict:
     data = load(home, slug)
     out: dict = {"brand": slug, **data, "colors": complete(data["colors"])}
-    out |= {"default": default(home) == slug, "rules": rules(home, slug)}
+    out |= {"default": default(home, owner) == slug, "rules": rules(home, slug)}
     if waiting := rules(home, slug, waiting=True):
         out["rules_waiting_for_a_yes"] = waiting
     if problems := pale(out["colors"]):
@@ -407,7 +421,7 @@ def show(home: Path, slug: str) -> dict:
 # --- a folder made for it-reelsmaker ----------------------------------------------------------
 
 
-def take_folder(home: Path, source: Path) -> dict:
+def take_folder(home: Path, source: Path, owner: str = "") -> dict:
     """Import `brand.json` with the files it names, and `rules.md` beside it. Nothing else is read,
     and nothing in the folder is run or followed. Reads the form of it-reelsmaker and our own."""
     source = source.resolve()
@@ -483,7 +497,7 @@ def take_folder(home: Path, source: Path) -> dict:
             except BadBrand as error:
                 left.append(str(error))
                 del fields[kind][role]
-    save(home, slug, fields)
+    save(home, slug, fields, owner)
     said = source / "rules.md"
     if ours(said):
         with open(said, encoding="utf-8", errors="replace") as file:
@@ -495,7 +509,7 @@ def take_folder(home: Path, source: Path) -> dict:
             _put(folder(home, slug) / "new-rules.md", (text + "\n").encode("utf-8"))
     elif said.exists():
         left.append("rules.md: it leads out of the folder")
-    return {**show(home, slug), "left_out": left}
+    return {**show(home, slug, owner), "left_out": left}
 
 
 def _font_in(source: Path, given: Any, inside: Any, ours: Any, left: list[str]) -> Path | None:
@@ -534,7 +548,6 @@ def _font_in(source: Path, given: Any, inside: Any, ours: Any, left: list[str]) 
 
 def remove(home: Path, slug: str) -> None:
     load(home, slug)
-    was = default(home) == slug
     shutil.rmtree(folder(home, slug))
-    if was:
+    if not _defaults(home):  # or a brand of this name made later would be chosen by nobody
         (home / "brands" / "default").unlink(missing_ok=True)

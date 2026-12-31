@@ -78,6 +78,24 @@ def test_a_wide_film_is_cropped_around_the_speaker(talk, face):
         assert (left + right) / 2 == pytest.approx(540, abs=2)
 
 
+def test_a_short_piece_without_a_face_keeps_the_camera_where_it_was(talk):
+    """After the pauses are cut every phrase is a clip. The speaker looked down for one of them,
+    and the crop of a wide film jumped to the wall in the middle."""
+    here = [box(0.2, 0.4, wide=0.08)]
+    size = (1920, 1080)
+    saw(talk, "s1", [here] * 10 + [[]] * 6 + [here] * 14, size=size)
+    note = faces.known(talk.project, talk.reel.sources["s1"])
+    clip, step = talk.reel.data["clips"][0], note["step"]
+
+    def aim(first: int, last: int) -> list[float]:
+        return framing.shot(talk.project, talk.reel, clip, first, last, "full")
+
+    assert aim(10 * step, 16 * step)["aim"] == aim(0, 10 * step)["aim"] != [0.5, 0.5]
+    assert aim(10 * step, 16 * step)["who"] is None, "the checks still know that nobody is seen"
+    saw(talk, "s1", [here] * 3 + [[]] * 27, size=size)
+    assert aim(4 * step, 28 * step)["aim"] == [0.5, 0.5], "a long shot of something else"
+
+
 def test_the_zoom_brings_the_face_to_the_middle_as_far_as_the_picture_reaches(talk):
     saw(talk, "s1", [[box(0.3, 0.55)]] * 30)
     clip = {**talk.reel.data["clips"][0], "camera": {"zoom": [1.0, 1.25], "focus": "face"}}

@@ -19,6 +19,7 @@ PUSH = [1.0, 1.08]
 # Where a zoom brings the face, in parts of the window: the eyes a little above the middle.
 AIM = (0.5, 0.42)
 SIDES = ("left", "right")
+SHORT, NEAR = 150, 90  # frames: a piece where a face may be missed, and where else to look for it
 SPARE = 0.92  # how much of the window several people may take when the camera is at its closest
 
 Box = tuple[float, float, float, float]  # left, top, right, bottom
@@ -45,12 +46,18 @@ def shot(project: Project, reel: Reel, item: dict, first: int, last: int, layout
     out: dict = {"fit": item.get("fit", "cover"), "window": window, "who": who and who.people}
     out |= {"size": size, "aim": [0.5, 0.5], "only": ""}
     if out["fit"] == "cover":
+        seen = (first, last)
+        if who is None and last - first <= SHORT:
+            # The face was turned away for a phrase. The camera stays where it was a moment ago:
+            # in the middle of a wide film there may be a wall.
+            seen = (max(0, first - NEAR), last + NEAR)
+            who = faces.subject(note, *seen)
         if who and who.people > 1:
             if focus in SIDES:
                 out["only"] = focus
             elif focus != "center" and (who.box[2] - who.box[0]) * _shares(size, window) > SPARE:
-                out["only"] = faces.larger(note, first, last)  # a half of each is nobody
-            one = out["only"] and faces.subject(note, first, last, out["only"])
+                out["only"] = faces.larger(note, *seen)  # a half of each is nobody
+            one = out["only"] and faces.subject(note, *seen, out["only"])
             if one:
                 who = one
             else:  # hardly ever there: better all of them than an empty place

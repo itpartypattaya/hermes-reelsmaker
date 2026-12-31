@@ -362,3 +362,33 @@ def test_a_font_comes_only_by_its_name_after_a_yes(host, photo, plugin, monkeypa
         assert isinstance(host.call_tool("reelsmaker_make", wrong), ToolError)
     assert len(started) == 3
     assert not noto.folder(Path(host.services.data_dir)).exists()
+
+
+def test_a_file_for_a_reel_that_is_not_named_is_not_put_into_the_last_one(host, photo):
+    """An instruction cannot be taken back: undo leaves it alone."""
+    bikes = host.call_tool("reelsmaker_open", {"new": True, "instruction": "Про велосипеды"})
+    tea = host.call_tool("reelsmaker_open", {"new": True, "instruction": "Про чай"})
+    for given in ({"files": [photo]}, {"instruction": "Добавь фото"}, {"from_inbox": True}):
+        answer = host.call_tool("reelsmaker_open", given)
+        assert isinstance(answer, ToolError) and bikes["project"] in answer.message, given
+    now = host.call_tool("reelsmaker_open", {"project": tea["project"]})
+    assert (now["sources"], now["instruction"]) == ([], "Про чай")
+    assert host.call_tool("reelsmaker_open", {})["project"] == tea["project"], "a look is free"
+    named = {"project": bikes["project"], "files": [photo]}
+    assert host.call_tool("reelsmaker_open", named)["taken"] == ["s1"]
+
+
+def test_a_setup_that_failed_is_told_though_files_wait(host, photo, monkeypatch):
+    """The answer was the same question once more, and nobody heard why it had not worked."""
+    from reel_plugin.reelsmaker import environment, jobs
+
+    monkeypatch.setattr(environment, "NEEDED", ("no_such_module",))
+    opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
+    project = Path(host.services.data_dir) / "projects" / opened["project"]
+    state = {"kind": "setup", "state": "failed", "error": "No route to pypi.org", "launch": "x"}
+    state |= {"rev": opened["rev"], "options": {}, "code": "error"}
+    jobs._write(project / "jobs" / "state.json", state)
+    answer = host.call_tool("reelsmaker_open", {})
+    assert answer["work"]["error"] == "No route to pypi.org"
+    told, asked = answer["next"].index("what failed"), answer["next"].index("Ask the person")
+    assert told < asked

@@ -256,6 +256,29 @@ def test_a_new_colour_makes_the_old_video_outdated(home, branded):
     assert name() != before
 
 
+def test_the_brand_of_one_person_does_not_dress_the_reels_of_another(home):
+    """Two people write to one bot: the second got the closing words and the phone of the first."""
+    brand.save(home, "kettle", {"colors": GREEN}, "telegram:1")
+    assert brand.default(home, "telegram:1") == "kettle"
+    assert brand.default(home, "telegram:2") == ""
+    assert brand.default(home) == "kettle", "whoever is signed in to Hermes sees everything"
+    brand.save(home, "tea", {"colors": GREEN}, "telegram:2")
+    assert brand.default(home, "telegram:2") == "tea"
+    assert brand.default(home, "telegram:1") == "kettle"
+
+    brand.make_default(home, "tea")  # the owner of Hermes chooses one for everybody
+    assert brand.default(home, "telegram:3") == "tea"
+    assert brand.default(home, "telegram:1") == "kettle"
+    brand.remove(home, "kettle")
+    assert brand.default(home, "telegram:1") == "tea"
+
+
+def test_a_default_brand_of_the_alpha_is_still_the_default(home):
+    brand.save(home, "kettle", {"colors": GREEN})
+    (home / "brands" / "default").write_bytes(b"kettle")
+    assert brand.default(home) == brand.default(home, "telegram:1") == "kettle"
+
+
 def test_a_reel_outlives_its_brand(home, branded):
     brand.remove(home, "kettle")
     look = brand.Look(branded.project, "kettle")
