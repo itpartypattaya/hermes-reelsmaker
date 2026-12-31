@@ -3,7 +3,7 @@
     python -m reelsmaker work <project folder> <launch>                the worker, see `jobs`
     python -m reelsmaker take <project folder> <file> [agent|person]   copy a file in
     python -m reelsmaker look <project folder> <picture> [file frame...]     a picture
-    python -m reelsmaker stills <project folder> [file frame picture...]     small ones
+    python -m reelsmaker stills <project folder> [file frame[:colour] picture...]     small
     python -m reelsmaker model <project folder>              download the speech and face models
     python -m reelsmaker brand <data folder> import <folder>           take a brand in
     python -m reelsmaker brand <data folder> save <slug> <json>        make or change a brand
@@ -21,7 +21,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from . import brand, faces
+from . import brand, color, faces
 from .project import Project, ProjectError
 
 
@@ -58,8 +58,10 @@ def answer(command: str, folder: Path, rest: list[str]) -> Any:
         for file, frame, out in zip(rest[0::3], rest[1::3], rest[2::3], strict=True):
             draft = Path(out).with_suffix(".part")
             try:
-                picture = media.still(Path(file), int(frame))
+                place, _, tones = frame.partition(":")
+                picture = media.still(Path(file), int(place))
                 picture.thumbnail((960, 480))
+                picture = color.painted(picture, color.from_short(tones))
                 picture.save(draft, "JPEG", quality=80)
                 draft.replace(out)
             except Exception as error:  # one place of one film: the others are still wanted

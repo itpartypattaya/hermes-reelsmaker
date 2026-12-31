@@ -16,7 +16,7 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from . import brand, faces, framing, noto
+from . import brand, color, faces, framing, noto
 from .fonts import BadFont, missing
 from .letters import SIGN, SIGNS, joined, size
 from .project import ENTRANCE, EXIT, FPS, Project, Reel, reading_time
@@ -61,6 +61,7 @@ def written(project: Project, reel: Reel, look: brand.Look | None = None) -> lis
     out += _time_to_read(reel)
     out += _forbidden(reel, look)
     out += _people(project, reel, brand.layout_of(project, reel, look))
+    out += _light(project, reel)
     out += _music(reel)
     out += _other_writing(project, reel, look)
     return out
@@ -265,6 +266,57 @@ def _people(project: Project, reel: Reel, layout: str) -> list[dict]:
             "or right."
         )
         out.append(finding("one_of_two", text, beside[0][0], [name for _, name in beside]))
+    return out
+
+
+TINTS = {name: f"has a strong {name} tint" for name in ("yellow", "green", "pink")}
+SEEN = {"dark": "is dark", **TINTS}
+
+
+def _light(project: Project, reel: Reel) -> list[dict]:
+    """Films and photos that anybody would call dark or yellow, and nobody has touched the colour
+    of; and those whose light could not be measured for the correction that was asked for."""
+    out = []
+    odd: dict[str, list[tuple[int, str]]] = {}
+    blind: list[tuple[int, str]] = []
+    auto: list[tuple[int, str, bool]] = []
+    places = [(clip, reel.starts[clip["id"]], *reel.span(clip)) for clip in reel.data["clips"]]
+    for insert in reel.data["inserts"]:
+        if place := reel.insert_frames(insert):
+            first = insert["in"]
+            places.append((insert, place[0], first, first + place[1] - place[0]))
+    for item, at, first, last in places:
+        source, want = reel.sources[item["src"]], color.wanted(reel, item)
+        if want.get("auto") and color.failed(project, source):
+            blind.append((at, item["id"]))
+        light = color.light(project, source, first, last)
+        if want.get("auto") and light:
+            auto.append((at, item["id"], bool(color.correction(light))))
+        for what in color.told(light) if light and not want else ():
+            odd.setdefault(what, []).append((at, item["id"]))
+    for what, found in odd.items():
+        at = min(at for at, _ in found)
+        more = f" and in {len(found) - 1} more places" if len(found) > 1 else ""
+        text = (
+            f"The picture at {_clock(at)}{more} {SEEN[what]}. It may be meant so, an evening or a "
+            'lamp. Offer once to correct it: {"op":"set","color":{"auto":true}}, or `color` in '
+            "`look` for a clip and in `change_insert` for an insert. It is gentle: "
+            "more by numbers. After a no leave it so."
+        )
+        out.append(finding(what, text, at, [name for _, name in found]))
+    if blind:
+        at = min(at for at, _ in blind)
+        text = (
+            f"The colour at {_clock(at)} was not corrected: the light of that film could not be "
+            "measured. Numbers set by hand work there."
+        )
+        out.append(finding("no_light", text, at, [name for _, name in blind]))
+    if auto and not any(changed for _, _, changed in auto):
+        text = (
+            "The auto colour has found nothing to correct, so it changes nothing. It leaves blue "
+            "light alone: say so, and offer `warmth` or another number."
+        )
+        out.append(finding("auto_nothing", text, auto[0][0], [name for _, name, _ in auto]))
     return out
 
 

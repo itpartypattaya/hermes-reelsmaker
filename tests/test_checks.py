@@ -6,6 +6,7 @@ from pathlib import Path
 
 import pytest
 from conftest import words
+from test_color import filmed
 from test_faces import box, saw
 
 from reelsmaker import brand, checks
@@ -180,3 +181,50 @@ def test_the_tools_of_the_chat_need_only_what_python_has():
     root = Path(__file__).resolve().parent.parent
     done = subprocess.run([sys.executable, "-c", code], cwd=root, capture_output=True, text=True)
     assert done.returncode == 0, done.stderr
+
+
+# --- the light ---
+
+
+def test_a_dark_or_yellow_film_is_told_of_until_somebody_sets_the_colour(talk):
+    filmed(talk, *[(60, 0, 0.18)] * 10)
+    found = checks.written(talk.project, talk.reel)
+    assert [each["code"] for each in found] == ["dark", "yellow"]
+    assert all(each["at"] == 0 and each["ids"] == ["c1"] for each in found)
+    assert "Offer once" in found[0]["text"] and '"auto":true' in found[0]["text"]
+    talk.edit({"op": "look", "clip": "c1", "color": {"warmth": -5}})
+    assert codes(talk) == [], "the person has the colour in hand"
+
+
+@pytest.mark.parametrize("look", [(8, 5, 0.4), (None, None, 0.5), (0, 0, 0.04)], ids=str)
+def test_an_ordinary_film_and_a_night_are_not_told_of(talk, look):
+    filmed(talk, *[look] * 10)
+    assert codes(talk) == []
+
+
+def test_a_film_nobody_has_measured_says_nothing(talk):
+    assert codes(talk) == []
+
+
+def test_auto_is_offered_only_where_it_helps(talk):
+    """The face is as it should be: the walls are yellow and not the light."""
+    filmed(talk, (60, 0, 0.4, 1.5, 0.1, 0.3, 0.2, 0.4, -0.22))
+    assert codes(talk) == []
+
+
+def test_auto_that_finds_nothing_says_so(talk):
+    """Otherwise the agent says "done", and the draft is the same."""
+    filmed(talk, *[(-60, 0, 0.5)] * 10)
+    talk.edit({"op": "set", "color": {"auto": True}})
+    found = checks.written(talk.project, talk.reel)
+    assert [each["code"] for each in found] == ["auto_nothing"]
+    assert "blue" in found[0]["text"]
+    filmed(talk, *[(30, 0, 0.5)] * 9)
+    assert codes(talk) == []
+
+
+def test_a_correction_that_could_not_be_made_is_told_of(talk):
+    filmed(talk)  # looked at, and nothing was seen
+    assert codes(talk) == []
+    talk.edit({"op": "set", "color": {"auto": True}})
+    assert codes(talk) == ["no_light"]

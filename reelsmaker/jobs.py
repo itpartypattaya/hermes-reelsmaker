@@ -23,7 +23,7 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
-from . import environment, faces, fetch, letters, noto, spelling, tinyasr
+from . import color, environment, faces, fetch, letters, noto, spelling, tinyasr
 from .brand import Look, home_of
 from .ops import EditRefused, edit_now, names_in, with_names
 from .project import FPS, Project, ProjectError, Reel, _patiently, _try_lock, _unlock, _write
@@ -643,6 +643,7 @@ def _draw(project: Project, reel: Reel, kind: str, say: _Reporter) -> dict:
     from . import checks, render
 
     _find_faces(project, reel, say)
+    color.find(project, reel, say)
     look = Look(project, reel.data.get("brand"))  # one for all: it may be changed meanwhile
     out = result_path(project, kind, reel, look)
     out.parent.mkdir(exist_ok=True)

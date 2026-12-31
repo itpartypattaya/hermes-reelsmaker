@@ -12,6 +12,7 @@ import hashlib
 import io
 import os
 import shutil
+import subprocess
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
@@ -347,7 +348,32 @@ def still(path: Path, frame: int = 0):
         ended = shown is not None and picture.time < moment - max(2, long)
         if shown is None or (ended and not _sounds(path, frame / FPS)):
             raise BadFile(f"{path.name} is shorter than {frame / FPS:.1f} s.")
-        return shown.to_image().rotate(shown.rotation, expand=True)
+        curve = HDR.get(stream.codec_context.color_trc, "")
+        image = _as_in_the_reel(shown, curve) if curve else shown.to_image()
+        return image.rotate(shown.rotation, expand=True)
+
+
+def _as_in_the_reel(shown: Any, curve: str) -> Any:
+    """A picture of an HDR film as the renderer shows it. Taken as it is, it would be pale."""
+    from PIL import Image
+
+    from .render import to_sdr
+
+    scale = min(1.0, PHOTO_BOX[0] / 2 / min(shown.width, shown.height))
+    wide, high = (max(2, round(side * scale / 2) * 2) for side in (shown.width, shown.height))
+    even = shown.reformat(width=wide, height=high, format="yuv420p10le")
+    bounds = "pc" if shown.color_range == 2 else "tv"
+    chain = f"setparams=color_primaries=bt2020:color_trc={curve}:colorspace=bt2020nc:"
+    chain += f"range={bounds},{to_sdr(curve)}"
+    chain += "scale=in_color_matrix=bt709:in_range=tv:out_range=pc,format=rgb24"
+    command = ["ffmpeg", "-v", "error", "-nostdin", "-f", "rawvideo", "-pix_fmt", "yuv420p10le"]
+    command += ["-s", f"{wide}x{high}", "-i", "pipe:0", "-vf", chain, "-f", "rawvideo", "pipe:1"]
+    raw = even.to_ndarray().tobytes()
+    done = subprocess.run(command, input=raw, capture_output=True, timeout=60)
+    if done.returncode:
+        reason = done.stderr.decode("utf-8", "replace").strip()[-200:]
+        raise BadFile(f"A picture of the film could not be made: {reason}")
+    return Image.frombytes("RGB", (wide, high), done.stdout)
 
 
 def sheet(project: Project, sources: list[dict], tile: int = 270) -> bytes:
