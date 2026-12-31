@@ -646,11 +646,11 @@ for(const e of document.querySelectorAll('.pl[data-live] .gr'))new MutationObser
 
 
 def calm(bench: Bench) -> None:
-    for act in (player, slow_video, server_error, deleted):
+    for act in (player, slow_video, late_pictures, recovered, server_error, deleted):
         try:
             act(bench)
         except Late as error:
-            ok(act.__name__, False, str(error).split("\n")[0])
+            ok(act.__name__, False, " ".join(str(error).split())[:300])
 
 
 def player(bench: Bench) -> None:
@@ -720,6 +720,48 @@ def slow_video(bench: Bench) -> None:
     )
     page.wait_for_timeout(2300)
     ok("then it is let go", not page.evaluate(alive, old))
+    page.context.close()
+
+
+def late_pictures(bench: Bench) -> None:
+    """The machine is busy: the pictures come later by themselves, and nobody asks for a closed one."""
+    reel = bench.reel()
+    page = bench.page(reel, "panel")
+    page.goto(f"{bench.address}/?view=panel&reel={reel}&open=0")
+    page.evaluate(
+        "void (mock.give=path=>path.includes('/stills')&&{pictures:{},late:path.split('want=')[1].split(',')},mock.item('palette').data.run())"
+    )
+    page.wait_for_selector(".shot")
+    page.wait_for_timeout(2000)
+    ok("no picture yet", page.locator(".shot .pl > img").count() == 0)
+    page.evaluate("mock.give=null")
+    page.wait_for_selector(".shot .pl > img", timeout=9000)
+    ok("a late picture comes by itself", True)
+    page.evaluate(
+        "void (mock.give=path=>path.includes('/stills')&&{pictures:{},late:path.split('want=')[1].split(',')})"
+    )
+    page.click("[data-mode=manual]")
+    ruler = page.locator(".ruler").bounding_box()
+    page.mouse.click(ruler["x"] + ruler["width"] * 0.4, ruler["y"] + 6)
+    page.wait_for_timeout(700)
+    page.evaluate("mock.close()")
+    count = "mock.asked.filter(each=>each.includes('/stills')).length"
+    asked = page.evaluate(count)
+    page.wait_for_timeout(6500)
+    ok("a closed Studio asks for nothing", page.evaluate(count) == asked, str(asked))
+    page.context.close()
+
+
+def recovered(bench: Bench) -> None:
+    """The reel went back to an older version: that is what the open screen shows."""
+    reel = bench.reel()
+    page = bench.page(reel, "page", (1440, 900))
+    page.wait_for_selector(".pl[data-live] video")
+    now = bench.ask(f"/mock/recover/{reel}", {})["rev"]
+    poke(page)
+    page.wait_for_timeout(1500)
+    said = page.locator(".st-status").inner_text()
+    ok("a recovered reel is shown", f"проект {now}" in said, f"{now} | {said}")
     page.context.close()
 
 

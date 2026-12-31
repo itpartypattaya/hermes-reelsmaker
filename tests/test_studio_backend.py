@@ -1099,7 +1099,33 @@ def test_pictures_that_did_not_come_in_time_come_later(
     assert "late" not in answer
 
 
-def test_a_film_that_broke_the_decoder_once_is_tried_again_after_a_while(screen, stock):
+def test_many_slow_films_are_answered_before_the_screen_gives_up(screen, stock, monkeypatch):
+    """Eight films, each with its own 25 seconds: the screen waits 150, and what it does not hear of
+    in time stays empty."""
+    clock = types.SimpleNamespace(now=time.time(), begun=time.time())
+    monkeypatch.setattr(screen.backend, "time", types.SimpleNamespace(time=lambda: clock.now))
+    films = [
+        {"op": "add_source", "file": f"sources/x{i}.jpg", "sha256": f"{i}" * 64, "kind": "photo"}
+        for i in range(5)
+    ]
+    stock.edit(*films)
+
+    def stills(project, wanted):
+        clock.now += 25
+        error = screen.backend.ProjectError("It took more than 25 s and was given up.")
+        error.code = "slow"
+        raise error
+
+    screen.engine.stills = stills
+    want = ",".join(f"s{i}:0" for i in range(1, 9))
+    answer = screen.get(f"/reel/{stock.project.id}/stills", want=want)
+    assert clock.now - clock.begun <= 130
+    assert len(answer["late"]) == 8
+
+
+def test_a_film_that_broke_the_decoder_once_is_tried_again_after_a_while(
+    screen, stock, monkeypatch
+):
     """The process may have been killed for want of memory; the film is not damaged for ever."""
     broke = screen.backend.ProjectError("The media process broke")
     path, calls = f"/reel/{stock.project.id}/stills", []
@@ -1112,10 +1138,13 @@ def test_a_film_that_broke_the_decoder_once_is_tried_again_after_a_while(screen,
             out.write_bytes(b"x")
 
     screen.engine.stills = stills
-    for _ in range(2):
+    now = time.time()
+    for minutes in (0, 1, 9):
+        later = types.SimpleNamespace(time=lambda at=now + minutes * 60: at)
+        monkeypatch.setattr(screen.backend, "time", later)
         assert screen.get(path, want="s1:1") == {"pictures": {}}
     assert len(calls) == 1, "nobody waits for it meanwhile"
-    screen.backend.DOUBT = 0
+    monkeypatch.setattr(screen.backend, "time", types.SimpleNamespace(time=lambda: now + 11 * 60))
     assert screen.get(path, want="s1:1")["pictures"].keys() == {"s1:1"}
 
 
@@ -1140,6 +1169,12 @@ def test_a_reel_with_a_half_written_note_does_not_hide_the_others(
     screen.engine.status = own_engine(screen, tmp_path).status  # it reads as in Hermes
     rows = {row["id"]: row["phase"] for row in screen.get("/reels")["reels"]}
     assert rows == {good: "empty", talk.project.id: "broken"}
+
+
+def test_a_reel_that_lost_a_version_is_not_called_deleted(screen, talk):
+    (talk.project.folder / "history" / f"{talk.reel.rev:06d}.json").unlink()
+    refused = screen.get(f"/reel/{talk.project.id}")["refused"]
+    assert refused["code"] == "broken"
 
 
 def test_a_reel_removed_while_the_list_is_made_does_not_hide_the_others(screen, talk, monkeypatch):
@@ -1180,14 +1215,29 @@ def test_uploads_nobody_came_back_to_are_taken_away(screen, stock):
     content = b"0123456789" * 30_000
     send(screen, stock, content, upto=200_000)
     left = stock.project.folder / "inbox"
-    mine = left / "море.mp4"  # put there by the person, by hand
-    mine.write_bytes(b"film")
+    by_hand = {left / "море.mp4", left / "u-0123456789abcdef.копия.mp4"}
+    for path in by_hand:
+        path.write_bytes(b"film")
     aged(left, 8)
     other = screen.post("/reels")["id"]
     body = {"name": "a.mp4", "size": 10, "mark": "0" * 64}
     assert screen.post(f"/reel/{other}/upload", body)["have"] == 0
-    assert list(left.iterdir()) == [mine]
+    assert set(left.iterdir()) == by_hand
     assert send(screen, stock, content)["started"] == 0, "it can be sent from its beginning"
+
+
+def test_the_copy_of_a_process_that_was_stopped_is_taken_away(screen, stock):
+    """Its time was up in the middle of ten gigabytes, and it could not clean up after itself."""
+    sources = stock.project.folder / "sources"
+    sources.mkdir(exist_ok=True)
+    dead, going, film = sources / ".411.part", sources / ".412.part", sources / "abc.mp4"
+    for path in (dead, going, film):
+        path.write_bytes(b"film")
+    then = time.time() - 2 * 3600
+    for path in (dead, film):
+        os.utime(path, (then, then))
+    screen.post(f"/reel/{screen.post('/reels')['id']}/upload", BODY)
+    assert set(sources.iterdir()) == {going, film}
 
 
 def test_uploads_that_go_on_or_are_done_stay(screen, stock):

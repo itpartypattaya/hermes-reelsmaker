@@ -1328,16 +1328,23 @@ function useScale(box, layer) {
     return () => watch.disconnect();
   }, []);
 }
+var LATE = 10;
 function useStill(net, reel, place, late = 0) {
   const key = place ? `${place.src}/${place.frame}` : "";
   const [found, setFound] = useState({ reel: "", key: "", url: "" });
   useEffect(() => {
     if (!key)
       return;
-    let live = true;
+    let live = true, tries = 0, timer = 0;
     const [source, frame] = key.split("/");
     const show = (url) => live && setFound({ reel, key, url });
-    const timer = setTimeout(() => net.still(reel, source, +frame).then(show, () => show("")), late);
+    const ask = () => net.still(reel, source, +frame).then(show, (error) => {
+      if (live && error.later && ++tries < LATE)
+        timer = setTimeout(ask, Math.min(60000, 2500 * 2 ** tries));
+      else
+        show("");
+    });
+    timer = setTimeout(ask, late);
     return () => {
       live = false;
       clearTimeout(timer);
@@ -3346,7 +3353,6 @@ var forGood = (error) => statusOf(error) >= 400 && statusOf(error) < 500 && ![40
 var notThere = (error) => [404, 409].includes(statusOf(error));
 var serverBroke = (error) => statusOf(error) >= 500 && ![502, 503, 504].includes(statusOf(error)) && !(statusOf(error) >= 520 && statusOf(error) < 530);
 var STUMBLES = 5;
-var LATE = 10;
 var bytesOf2 = (base64) => {
   const text = atob(base64), out = new Uint8Array(text.length);
   for (let i = 0;i < text.length; i++)
@@ -3417,15 +3423,11 @@ function connect(ctx) {
         const data = answer.pictures[each.name];
         if (data)
           each.done(`data:image/jpeg;base64,${data}`);
-        else if (answer.late?.includes(each.name) && ++each.asked < LATE)
-          setTimeout(() => {
-            wanted.unshift(each);
-            draw();
-          }, Math.min(60000, 5000 * 2 ** (each.asked - 1)));
         else
-          each.fail(new Error("no picture"));
+          each.fail(Object.assign(new Error("no picture"), { later: Boolean(answer.late?.includes(each.name)) }));
       }
     } catch (error) {
+      error.later = !(error instanceof Refused) && !forGood(error);
       for (const each of batch)
         each.fail(error);
     }
@@ -3455,7 +3457,7 @@ function connect(ctx) {
     still(reel, source, frame) {
       const name = `${source}:${Math.max(0, Math.round(frame))}`, key = `${reel}/${name}`;
       if (!pictures.has(key)) {
-        const asked = new Promise((done, fail) => wanted.push({ reel, name, done, fail, asked: 0 }));
+        const asked = new Promise((done, fail) => wanted.push({ reel, name, done, fail }));
         asked.catch(() => pictures.delete(key));
         draw();
         pictures.set(key, asked);
@@ -3607,7 +3609,7 @@ function Studio({ ctx, net, news }) {
     }
     if (answer.reel && (answer.reel.id !== here.current || ticket && ticket !== asking.current))
       return;
-    if (answer.reel && answer.reel.id === latest.current.id && answer.reel.rev < latest.current.rev)
+    if (!ticket && answer.reel && answer.reel.id === latest.current.id && answer.reel.rev < latest.current.rev)
       return;
     stamp.current = answer.stamp ?? "";
     if (answer.reel) {

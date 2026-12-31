@@ -75,19 +75,16 @@ test('an upload outlives a connection that is away for long', () => hurried(asyn
   assert.ok(said.includes('broken') && !said.includes('stumbled'))
 }))
 
-test('a picture that the agent had no time for is asked for again, and not for ever', () => hurried(async () => {
-  let asked = 0, ready = 3
-  const net = connect({ rest: async path => {
-    asked++
-    const names = path.split('want=')[1].split(',')
-    return asked > ready ? { pictures: Object.fromEntries(names.map(name => [name, 'AAAA'])) } : { pictures: {}, late: names }
-  } })
-  assert.match(await net.still('r-1', 's1', 5), /^data:image\/jpeg;base64,AAAA$/)
-  asked = 0
-  ready = Infinity
-  await assert.rejects(net.still('r-1', 's1', 9))
-  assert.ok(asked > 3 && asked < 20, `asked ${asked} times`)
-}))
+test('a picture that did not come says whether it is worth asking again', async () => {
+  let answer
+  const net = connect({ rest: async () => { if (answer instanceof Error) throw answer; return answer } })
+  const why = given => { answer = given; return net.still('r-1', 's1', 5).then(() => 'came', error => Boolean(error.later)) }
+  assert.equal(await why({ pictures: {}, late: ['s1:5'] }), true, 'the machine was busy')
+  assert.equal(await why(new Error('504: ')), true, 'the line broke')
+  assert.equal(await why({ pictures: {} }), false, 'the film is damaged')
+  assert.equal(await why({ refused: { code: 'no_libraries', text: '' } }), false)
+  assert.equal(await why({ pictures: { 's1:5': 'AAAA' } }), 'came', 'nothing of it is remembered')
+})
 
 test('an error of the server and a broken line are told apart', () => {
   const kind = text => serverBroke(new Error(text))

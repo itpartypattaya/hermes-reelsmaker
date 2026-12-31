@@ -18,7 +18,6 @@ export const notThere = error => [404, 409].includes(statusOf(error))
 // the way to it: the line is broken, or the agent is starting anew.
 export const serverBroke = error => statusOf(error) >= 500 && ![502, 503, 504].includes(statusOf(error)) && !(statusOf(error) >= 520 && statusOf(error) < 530)
 const STUMBLES = 5 // times in a row that the agent's side may break over a piece of a file
-const LATE = 10 // times that a picture is asked for, over some eight minutes
 
 const bytesOf = base64 => {
   const text = atob(base64), out = new Uint8Array(text.length)
@@ -84,10 +83,12 @@ export function connect(ctx) {
       for (const each of batch) {
         const data = answer.pictures[each.name]
         if (data) each.done(`data:image/jpeg;base64,${data}`)
-        else if (answer.late?.includes(each.name) && ++each.asked < LATE) setTimeout(() => { wanted.unshift(each); draw() }, Math.min(60000, 5000 * 2 ** (each.asked - 1))) // the machine is busy
-        else each.fail(new Error('no picture'))
+        else each.fail(Object.assign(new Error('no picture'), { later: Boolean(answer.late?.includes(each.name)) }))
       }
-    } catch (error) { for (const each of batch) each.fail(error) }
+    } catch (error) {
+      error.later = !(error instanceof Refused) && !forGood(error)
+      for (const each of batch) each.fail(error)
+    }
     drawing = false
     draw()
   }
@@ -111,10 +112,11 @@ export function connect(ctx) {
     cover: reel => ask(`/reel/${reel}/cover`, { timeoutMs: 60000 }).then(answer => `data:image/jpeg;base64,${answer.data}`),
 
     // A picture of a source. The address is kept as long as the Studio lives: sources never change.
+    // An error that is `later` says that nothing is wrong with the film and it is worth asking again.
     still(reel, source, frame) {
       const name = `${source}:${Math.max(0, Math.round(frame))}`, key = `${reel}/${name}`
       if (!pictures.has(key)) {
-        const asked = new Promise((done, fail) => wanted.push({ reel, name, done, fail, asked: 0 }))
+        const asked = new Promise((done, fail) => wanted.push({ reel, name, done, fail }))
         asked.catch(() => pictures.delete(key))
         draw()
         pictures.set(key, asked)

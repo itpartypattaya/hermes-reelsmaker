@@ -49,7 +49,9 @@ export function Studio({ ctx, net, news }) {
     const far = next => setWork(old => (JSON.stringify(old) === JSON.stringify(next) ? old : next))
     if (answer.same) { if (answer.work && ticket === asking.current) far(answer.work); return }
     if (answer.reel && (answer.reel.id !== here.current || (ticket && ticket !== asking.current))) return
-    if (answer.reel && answer.reel.id === latest.current.id && answer.reel.rev < latest.current.rev) return
+    // An edit has no ticket: what was read meanwhile may be newer than its answer. A look has one,
+    // and an older version in it is the truth: the reel was recovered.
+    if (!ticket && answer.reel && answer.reel.id === latest.current.id && answer.reel.rev < latest.current.rev) return
     stamp.current = answer.stamp ?? ''
     if (answer.reel) { latest.current = answer.reel; setReel(answer.reel); far(answer.reel.work) }
   }, [])

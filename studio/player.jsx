@@ -40,16 +40,22 @@ function useScale(box, layer) {
   }, [])
 }
 
+const LATE = 10 // times that a picture is asked for, over some six minutes: the machine may be busy
+
 export function useStill(net, reel, place, late = 0) {
   const key = place ? `${place.src}/${place.frame}` : ''
   const [found, setFound] = useState({ reel: '', key: '', url: '' })
   useEffect(() => {
     if (!key) return
-    let live = true
+    let live = true, tries = 0, timer = 0
     const [source, frame] = key.split('/')
     const show = url => live && setFound({ reel, key, url })
+    const ask = () => net.still(reel, source, +frame).then(show, error => {
+      if (live && error.later && ++tries < LATE) timer = setTimeout(ask, Math.min(60000, 2500 * 2 ** tries))
+      else show('')
+    })
     // A hand that winds the reel passes many places: only the one it stops at is asked for.
-    const timer = setTimeout(() => net.still(reel, source, +frame).then(show, () => show('')), late)
+    timer = setTimeout(ask, late)
     return () => { live = false; clearTimeout(timer) }
   }, [net, reel, key])
   // In the player the picture before stays until the next one comes, if it is of the same film.

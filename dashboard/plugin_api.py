@@ -52,10 +52,13 @@ Conflict, NotFound = _core.Conflict, _core.NotFound
 
 CHUNK = 1 << 20
 UPLOAD = re.compile(r"u-[0-9a-f]{16}")
+OF_AN_UPLOAD = re.compile(r"(u-[0-9a-f]{16})(\.\w+)?")  # its bytes, its record, a draft of it
 PATIENCE = 15  # s to wait for another request about the same file
 SPARE = 2 << 30  # bytes left free beside an upload: its copy in the project and a render
 DOUBT = 600  # s after which a film that broke the decoder is tried once more
+DRAWING = 75  # s after which no more films are tried one by one: the screen waits 150 s
 ABANDONED = 7 * 24 * 3600  # s without a new piece, and an upload is taken for forgotten
+STOPPED = 3600  # s without a new byte: a copy into a project is given half of it at most
 STILLS = 600  # small pictures kept with a project, about 20 KB each
 # What a hand can do in the Studio, and with which fields. The rest belongs to the chat.
 BY_HAND = {
@@ -181,8 +184,8 @@ class Panel:
         What has become a source stays with its small record, and so does what is being taken in."""
         found: dict[Path, list[Path]] = {}
         for path in root.glob("r-*/inbox/u-*"):
-            if UPLOAD.fullmatch(path.name.partition(".")[0]):
-                found.setdefault(path.with_name(path.name.partition(".")[0]), []).append(path)
+            if own := OF_AN_UPLOAD.fullmatch(path.name):
+                found.setdefault(path.with_name(own[1]), []).append(path)
         for upload, files in found.items():
             with self.locks:
                 lock = self.files.setdefault(
@@ -200,6 +203,10 @@ class Panel:
                 continue
             finally:
                 lock.release()
+        for draft in root.glob("r-*/sources/.*.part"):  # of a process that was stopped at its work
+            with contextlib.suppress(OSError):
+                if time.time() - draft.stat().st_mtime > STOPPED:
+                    draft.unlink()
 
     def build_router(self, services: Any) -> APIRouter:
         router = APIRouter()
@@ -270,7 +277,11 @@ class Panel:
         @router.get("/reel/{reel}")
         def look(reel: str, have: str = "") -> dict:
             def act() -> dict:
-                now = show(opened(reel))
+                project = opened(reel)
+                try:
+                    now = show(project)
+                except NotFound as error:  # a version of it is lost, the reel itself is there
+                    raise Refused("broken", str(error)) from error
                 names = ("rev", "phase", "video", "final", "findings", "cover", "written")
                 # How far a work has come is no news about the reel: it goes by itself.
                 work = now["work"] or {}
@@ -345,7 +356,7 @@ class Panel:
 
             return answer(act)
 
-        def draw(project: Any, missing: list[tuple[Path, int, Path]]) -> None:
+        def draw(project: Any, missing: list[tuple[Path, int, Path]], until: float) -> None:
             """All together; when that breaks, file by file, so a damaged one hides only itself."""
             try:
                 engine().stills(project, missing)
@@ -360,7 +371,8 @@ class Panel:
                         self.damaged |= {file: time.time() for file in files}
                     return
                 for file in files:
-                    draw(project, [each for each in missing if each[0] == file])
+                    if time.time() < until:
+                        draw(project, [each for each in missing if each[0] == file], until)
 
         @router.get("/reel/{reel}/stills")
         def stills(reel: str, want: str = Query(max_length=400)) -> dict:
@@ -397,7 +409,7 @@ class Panel:
                 if lacking():
                     with self.drawing:
                         if missing := lacking():  # another window may have asked for the same
-                            draw(project, missing)
+                            draw(project, missing, time.time() + DRAWING)
                         old = sorted(folder.glob("*.jpg"), key=lambda path: path.stat().st_mtime)
                         for path in set(old[:-STILLS]) - {each[2] for each in asked.values()}:
                             path.unlink(missing_ok=True)
