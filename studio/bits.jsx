@@ -1,4 +1,4 @@
-import { clock, hasCard } from './model.js'
+import { hasCard } from './model.js'
 
 const P = {
   play: <path d="M7 4.8v14.4L19 12z" fill="currentColor" stroke="none" />, pause: <path d="M8 5v14M16 5v14" strokeWidth="3" />,
@@ -24,27 +24,6 @@ export function nameOf(t, item) {
   if (item.type === 'music') return t('music')
   if (item.type === 'scene') { const own = t(`scenes.${item.scene}`); return own.startsWith('scenes.') ? t('scene') : own }
   return ''
-}
-
-export function describe(t, changes) {
-  const lines = changes.map(change => {
-    const fields = change.fields ?? {}
-    if ('music' in fields) {
-      const { src, file, level, at } = fields.music ?? {}
-      if (!fields.music || src || file) return t(fields.music ? 'musicAdded' : 'musicGone')
-      const parts = [level != null && t('musicLevel', level), at != null && t('musicFrom', clock(at))].filter(Boolean)
-      if (parts.length) return parts.join('. ')
-    }
-    if ('cover' in fields) return t('coverChanged')
-    if ('accent' in fields) return t(fields.accent === false ? 'accentOff' : 'accentOn')
-    if ('names' in fields) return t(fields.names === 'russian' ? 'namesRussian' : fields.names === 'heard' ? 'namesHeard' : 'namesOwn')
-    if ('highlight' in fields) return t(fields.highlight === false ? 'markOff' : 'markOn')
-    if ('brand' in fields || 'layout' in fields) return t('brandChanged')
-    const text = t(`did.${change.op}`, change.op === 'undo' ? change.to : change.said ?? '')
-    return text.startsWith('did.') ? change.op : text
-  })
-  const once = [...new Set(lines)]
-  return once.length > 3 ? `${once.slice(0, 3).join('. ')}…` : once.join('. ')
 }
 
 // What the checks have found, in the person's language; the words of the core are for the agent.

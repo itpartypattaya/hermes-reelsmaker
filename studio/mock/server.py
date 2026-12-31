@@ -4,9 +4,9 @@
         [--real]
 
 NODE_MODULES is a folder with react and react-dom. FILE.css gives the roles of the Hermes theme;
-without it the page uses plain colours of its own. The page takes ?view=panel|page|phone,
-?theme=light|dark, ?lang=ru|en and ?reel=ID. With --real the work is done by the engine of the
-plugin: it takes ffmpeg, Chromium and the media libraries.
+without it the page uses plain colours of its own. The fonts that it names lie beside it. The page
+takes ?view=panel|page|phone, ?theme=light|dark, ?lang=ru|en and ?reel=ID. With --real the work is
+done by the engine of the plugin: it takes ffmpeg, Chromium and the media libraries.
 """
 
 from __future__ import annotations
@@ -20,6 +20,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent.parent
 TYPES = {".js": "text/javascript", ".css": "text/css", ".html": "text/html"}
+FONTS = (".ttf", ".woff2")
 
 
 def load(name: str, path: Path):
@@ -80,6 +81,11 @@ def app(data: Path, tempo: float, tokens: Path | None, real: bool = False):
         engine.join(backend.Project.open(projects, reel), kind)
         return {}
 
+    @page.post("/mock/cover/{reel}")
+    def cover(reel: str):
+        engine.cover(backend.Project.open(projects, reel), data / "material" / "beans.png")
+        return {}
+
     @page.post("/mock/lacks")
     def lacks(facts: dict = given):
         engine.lacks = facts["text"]
@@ -104,6 +110,11 @@ def app(data: Path, tempo: float, tokens: Path | None, real: bool = False):
         project = backend.Project.open(projects, reel)
         return backend.ops.edit(project, project.load().rev, "agent", edits)
 
+    @page.post("/mock/name/{reel}/{source}")
+    def call(reel: str, source: str, facts: dict = given):
+        engine.name(backend.Project.open(projects, reel), source, facts["names"])
+        return {}
+
     @page.post("/mock/recover/{reel}")
     def recover(reel: str):
         """The last version and the reel are spoiled, and the agent brings back the one before."""
@@ -123,6 +134,8 @@ def app(data: Path, tempo: float, tokens: Path | None, real: bool = False):
             content = tokens.read_text("utf-8") if tokens else ""
             return Response(content, media_type="text/css")
         folder = {"vendor.js": data, "desktop/plugin.js": ROOT}.get(path, HERE)
+        if tokens and path.endswith(FONTS):
+            folder = tokens.parent
         found = (folder / (path or "index.html")).resolve()
         if not found.is_relative_to(folder.resolve()) or not found.is_file():
             raise HTTPException(404)

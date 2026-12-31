@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { dropClip, marks, moveOver, pictureAt, plan, shiftClip, shiftMusic, shots, standing, stepOver, textOf, trimClip, withCard } from '../model.js'
+import { describe, dropClip, marks, moveOver, pictureAt, plan, shiftClip, shiftMusic, short, shots, standing, stepOver, textOf, trimClip, withCard, written } from '../model.js'
+import { STRINGS } from '../strings.js'
 
 // c1: words w1..w4 of s1; c2: a silent shot; c3: words w9..w11 of s1. 10 frames a word.
 const word = (n, start) => ({ id: `w${n}`, to: `w${n}`, text: `слово${n}`, start, end: start + 8 })
@@ -195,4 +196,42 @@ test('words stand with spaces between them unless the core says otherwise', () =
   said.clips[2].words = ['三', '个', 'iPhone'].map((text, i) => ({ ...word(9 + i, 100 + i * 10), text, ...(i === 1 && { glue: true }) }))
   assert.equal(textOf(said.clips[2].words), '三个 iPhone')
   assert.match(shots(said).at(-1).said, /三个 iPhone/)
+})
+
+// The phrases as Hermes gives them: a missing one comes back as its own name.
+const speak = lang => (key, ...given) => {
+  const found = key.split('.').reduce((at, part) => at?.[part], STRINGS[lang])
+  return typeof found === 'function' ? found(...given) : found ?? key
+}
+
+test('captions that were hidden or given back are called so, not by empty quotes', () => {
+  for (const [lang, hidden, heard, fixed] of [['ru', 'Субтитры убраны', 'Субтитры снова как услышаны', 'Субтитры: «Кофе»'], ['en', 'Captions hidden', 'Captions as they were heard again', 'Captions: “Кофе”']]) {
+    const say = change => describe(speak(lang), [{ op: 'caption', clip: 'c1', ...change }])
+    assert.equal(say({ said: '' }), hidden)
+    assert.equal(say({ said: ' ' }), hidden)
+    assert.equal(say({}), heard)
+    assert.equal(say({ said: 'Кофе' }), fixed)
+  }
+})
+
+test('a long name of a file keeps its end, where takes differ', () => {
+  const name = number => `${'мельница_крупно_'.repeat(9)}${number}.mov`
+  assert.notEqual(short(name('0007')), short(name('0008')))
+  assert.ok(short(name('0007')).endsWith('_0007.mov') && short(name('0007')).length < 60)
+  assert.equal(short('кухня.mp4'), 'кухня.mp4')
+})
+
+test('hidden captions leave no blanks where the words are quoted', () => {
+  const words = [{ text: '' }, { text: 'Кофе' }, { text: '' }, { text: 'горчит' }, { text: '.', glue: true }]
+  assert.equal(textOf(words), 'Кофе горчит.')
+  assert.equal(textOf([{ text: '' }, { text: ' ' }]), '')
+})
+
+test('hidden captions are one place to give back, with all their words', () => {
+  const words = [
+    { id: 'w1', text: 'Кофе' }, { id: 'w2', text: '', words: ['w2', 'w3'], heard: 'дома горчит' },
+    { id: 'w4', text: '', words: ['w4'], heard: 'всегда' }, { id: 'w5', text: 'утром' }, { id: 'w6', text: '', words: ['w6'], heard: 'и' }
+  ]
+  assert.deepEqual(written(words).map(each => each.hidden ?? each.id), ['w1', ['w2', 'w3', 'w4'], 'w5', ['w6']])
+  assert.deepEqual(written(words.slice(1, 3)).map(each => each.hidden), [['w2', 'w3', 'w4']])
 })

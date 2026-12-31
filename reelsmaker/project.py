@@ -475,7 +475,12 @@ class Reel:
     # -- the instruction
 
     def brief_gaps(self) -> list[str]:
-        """Pieces of the instruction that no task quotes. Bare punctuation does not count.
+        """Pieces of the instruction that no task quotes. Bare punctuation does not count, nor does
+        the number of a point of a list at an end of a piece."""
+        return [self.data["brief"]["text"][start:end] for start, end in self.gap_places()]
+
+    def gap_places(self) -> list[tuple[int, int]]:
+        """Where these pieces stand in the instruction.
 
         The text only ever grows at the end, so the first match is the place that was quoted.
         """
@@ -484,14 +489,79 @@ class Reel:
         for task in self.data["brief"]["tasks"]:
             start = text.index(task["quote"])
             covered[start : start + len(task["quote"])] = [True] * len(task["quote"])
+        points = _points(text)
         gaps, start = [], 0
         for i in range(len(text) + 1):
             if i == len(text) or covered[i]:
-                gap = text[start:i].strip()
-                if any(char.isalnum() for char in gap):
-                    gaps.append(gap)
+                a, b = _without_points(text, start, i, points)
+                if _says(text[a:b]):
+                    gaps.append((a, b))
                 start = i + 1
         return gaps
+
+
+# "2.", "2)", "b)" or a keycap, where a point of a list may begin, with something behind it: a
+# space, or a word at once as in "2.Pauses", but not the rest of "2.5" or of "2.mp4".
+_POINT = re.compile(
+    r"(?<!\S)(?:(\d{1,2})(?:\.(?=\s|[A-Z][a-z]|[^\W\d_a-zA-Z])|\))|([a-zA-Zа-яА-Я])\)|(\d)\ufe0f?\u20e3)"
+    r"(?=[^\S\n]*\S)"
+)
+
+
+def _points(text: str) -> list[tuple[int, int]]:
+    """Where the numbers of the points of a list stand. "Not longer than 40." ends with a number
+    too, so one counts only next to its neighbour, 1 before 2, or as the first one of a line.
+    In doubt it is no point: a number too many is seen by the person, a lost one by nobody."""
+    found = []
+    for match in _POINT.finditer(text):
+        before = text[: match.start()].rstrip(" \t")
+        begins = not _says(before.rpartition("\n")[2])  # "- 1." and a pin before it too
+        letter = match[2] and match[2].lower()
+        number = ord(letter) if letter else int(match[1] or match[3])
+        line = text.count("\n", 0, match.start())
+        last, firm = before[-1:], True
+        if not begins and match[0].endswith("."):
+            # "Scenes: 1. People: 2." and "How many? 3." are answers as likely as points.
+            firm = last not in ":?"
+            if last not in '.;!…»”")?:' or last == ":" and number > 1:
+                continue
+        elif not begins and match[0].endswith(")"):
+            if before.rfind("(") > before.rfind(")"):  # it closes "(shot 2)"
+                continue
+            # "Do 1) the title 2) the pauses", but not "as in point 2) and in point 3)"
+            counted = [each[1] for each in found if each[5] == line]
+            if last.isalnum() and (letter or number > 1 and number - 1 not in counted):
+                continue
+        first = begins and (letter in ("a", "а") if letter else number == 1)
+        found.append((match.span(), number, firm, first, begins, line))
+    out = []
+    for i, (span, number, firm, first, begins, line) in enumerate(found):
+        beside = [each for each in found[:i] if each[1] == number - 1]
+        beside += [each for each in found[i + 1 :] if each[1] == number + 1]
+        # In the middle of a line only a list of that very line goes on.
+        if first or any((firm or each[2]) and (begins or each[5] == line) for each in beside):
+            out.append(span)
+    return out
+
+
+def _says(text: str) -> bool:
+    return any(char.isalnum() for char in text)
+
+
+def _without_points(
+    text: str, start: int, end: int, points: list[tuple[int, int]]
+) -> tuple[int, int]:
+    """The place from `start` to `end` without the points and the spaces at its ends."""
+    inside = [(a, b) for a, b in points if a < end and b > start]
+    for a, b in inside:
+        if not _says(text[start:a]):
+            start = min(b, end)
+    for a, b in reversed(inside):
+        if a >= start and not _says(text[b:end]):
+            end = a
+    piece = text[start:end]
+    end = start + len(piece.rstrip())
+    return min(end, start + len(piece) - len(piece.lstrip())), end
 
 
 # --- the folder -------------------------------------------------------------------------------

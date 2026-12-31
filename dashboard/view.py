@@ -36,6 +36,9 @@ def describe(project: Project, engine: Engine, seen: dict) -> dict:
             seen.clear()
         seen[key] = still
     out = {**still, "written": written}
+    # A file gets its name a moment after it is in the project, and that makes no revision.
+    names = engine.names(project, reel)
+    out["sources"] = [{**row, "names": names.get(row["id"], [])} for row in still["sources"]]
     edit = project.origin(reel.rev)
     bases, finals = engine.videos(project, "base"), engine.videos(project, "final")
     out["video"] = _video(project, reel.rev, edit, bases, engine)
@@ -293,8 +296,16 @@ def _brief(reel: Reel, layout: dict) -> dict:
             row["at"] = min(places)
         tasks.append(row)
     # Before the agent has made its list of tasks there is nothing it could have missed.
-    gaps = reel.brief_gaps() if tasks else []
-    return {"text": reel.data["brief"]["text"], "tasks": tasks, "gaps": gaps}
+    text, places = reel.data["brief"]["text"], reel.gap_places() if tasks else []
+    # The whole instruction, [words, whether they are missing] in turn: the same words may stand in
+    # it twice, and the screen counts letters in another way than Python.
+    pieces, at = [], 0
+    for start, end in places:
+        pieces += [[text[at:start], False], [text[start:end], True]]
+        at = end
+    pieces.append([text[at:], False])
+    gaps = [text[start:end] for start, end in places]
+    return {"text": text, "tasks": tasks, "gaps": gaps, "pieces": pieces}
 
 
 def _sources(project: Project, reel: Reel, engine: Engine) -> list[dict]:

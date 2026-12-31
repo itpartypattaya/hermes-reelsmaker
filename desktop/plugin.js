@@ -23,7 +23,24 @@ var tenths = (frames, lang) => (Math.round(frames / 3) / 10).toLocaleString(lang
 var clamp = (value, low, high) => Math.min(high, Math.max(low, value));
 var contentOf = (reel) => `${reel.id}/${reel.rev}/${reel.written}`;
 var hasCard = (reel) => reel.length > reel.footage;
-var textOf = (words) => words.map((word, i) => (i && !word.glue ? " " : "") + word.text).join("");
+var textOf = (words) => words.filter((word) => word.text.trim()).map((word, i) => (i && !word.glue ? " " : "") + word.text).join("");
+function written(words) {
+  const out = [];
+  for (const word of words) {
+    const last = out[out.length - 1];
+    if (word.text.trim())
+      out.push(word);
+    else if (last?.hidden)
+      last.hidden.push(...word.words ?? [word.id]);
+    else
+      out.push({ hidden: [...word.words ?? [word.id]] });
+  }
+  return out;
+}
+var short = (name) => {
+  const letters = [...name];
+  return letters.length > 60 ? `${letters.slice(0, 36).join("")}…${letters.slice(-20).join("")}` : name;
+};
 var allWords = (reel) => reel.clips.flatMap((clip) => clip.words.filter((word) => word.end > word.start).map((word) => ({ ...word, clip: clip.clip })));
 var find = (reel, id) => {
   if (!id)
@@ -199,6 +216,35 @@ function marks(length, most) {
   for (let at = 0;at < length - step * FPS * 0.6; at += step * FPS)
     out.push(at);
   return [...out, length];
+}
+function describe(t, changes) {
+  const lines = changes.map((change) => {
+    const fields = change.fields ?? {};
+    if ("music" in fields) {
+      const { src, file, level, at } = fields.music ?? {};
+      if (!fields.music || src || file)
+        return t(fields.music ? "musicAdded" : "musicGone");
+      const parts = [level != null && t("musicLevel", level), at != null && t("musicFrom", clock(at))].filter(Boolean);
+      if (parts.length)
+        return parts.join(". ");
+    }
+    if ("cover" in fields)
+      return t("coverChanged");
+    if ("accent" in fields)
+      return t(fields.accent === false ? "accentOff" : "accentOn");
+    if ("names" in fields)
+      return t(fields.names === "russian" ? "namesRussian" : fields.names === "heard" ? "namesHeard" : "namesOwn");
+    if ("highlight" in fields)
+      return t(fields.highlight === false ? "markOff" : "markOn");
+    if ("brand" in fields || "layout" in fields)
+      return t("brandChanged");
+    if (change.op === "caption" && !change.said?.trim())
+      return t(change.said == null ? "captionsHeard" : "captionsHidden");
+    const text = t(`did.${change.op}`, change.op === "undo" ? change.to : change.said ?? "");
+    return text.startsWith("did.") ? change.op : text;
+  });
+  const once = [...new Set(lines)];
+  return once.length > 3 ? `${once.slice(0, 3).join(". ")}…` : once.join(". ");
 }
 
 // studio/bits.jsx
@@ -378,33 +424,6 @@ function nameOf(t, item) {
     return own.startsWith("scenes.") ? t("scene") : own;
   }
   return "";
-}
-function describe(t, changes) {
-  const lines = changes.map((change) => {
-    const fields = change.fields ?? {};
-    if ("music" in fields) {
-      const { src, file, level, at } = fields.music ?? {};
-      if (!fields.music || src || file)
-        return t(fields.music ? "musicAdded" : "musicGone");
-      const parts = [level != null && t("musicLevel", level), at != null && t("musicFrom", clock(at))].filter(Boolean);
-      if (parts.length)
-        return parts.join(". ");
-    }
-    if ("cover" in fields)
-      return t("coverChanged");
-    if ("accent" in fields)
-      return t(fields.accent === false ? "accentOff" : "accentOn");
-    if ("names" in fields)
-      return t(fields.names === "russian" ? "namesRussian" : fields.names === "heard" ? "namesHeard" : "namesOwn");
-    if ("highlight" in fields)
-      return t(fields.highlight === false ? "markOff" : "markOn");
-    if ("brand" in fields || "layout" in fields)
-      return t("brandChanged");
-    const text = t(`did.${change.op}`, change.op === "undo" ? change.to : change.said ?? "");
-    return text.startsWith("did.") ? change.op : text;
-  });
-  const once = [...new Set(lines)];
-  return once.length > 3 ? `${once.slice(0, 3).join(". ")}…` : once.join(". ");
 }
 var findingOf = (t, found) => {
   const text = t(`found.${found.code}`, found.what);
@@ -1818,8 +1837,8 @@ function Findings({ studio }) {
     ]
   });
 }
-function Cover({ studio }) {
-  const { t, reel, net } = studio, [picture, setPicture] = useState2({ key: "", url: "" });
+function useCover({ reel, net }) {
+  const [picture, setPicture] = useState2({ key: "", url: "" });
   const key = reel.cover ? `${reel.id}/${reel.cover.rev}/${reel.cover.size}` : "";
   useEffect2(() => {
     if (!key)
@@ -1830,13 +1849,16 @@ function Cover({ studio }) {
       live = false;
     };
   }, [key, net]);
-  if (!key || picture.key !== key)
+  return key && picture.key === key ? picture.url : "";
+}
+function Cover({ studio: { t, reel }, url, aside }) {
+  if (!url)
     return null;
   return /* @__PURE__ */ jsxs3("div", {
-    className: "cover",
+    className: `cover ${aside ? "aside" : ""}`,
     children: [
       /* @__PURE__ */ jsx3("img", {
-        src: picture.url,
+        src: url,
         alt: t("cover")
       }),
       /* @__PURE__ */ jsxs3("div", {
@@ -1851,7 +1873,7 @@ function Cover({ studio }) {
           /* @__PURE__ */ jsx3("a", {
             className: "btn sm",
             "data-act": "cover",
-            href: picture.url,
+            href: url,
             download: `${(reel.title || reel.id).replace(/[\\/:*?"<>|…]+/g, " ").trim()}.jpg`,
             children: t("downloadCover")
           })
@@ -1862,7 +1884,7 @@ function Cover({ studio }) {
 }
 function Auto({ studio, note, onPick }) {
   const { t, reel, work, phase, lang, agentBusy } = studio;
-  const [done, setDone] = useState2(false), [past, setPast] = useState2(false);
+  const [done, setDone] = useState2(false), [past, setPast] = useState2(false), cover = useCover(studio);
   if (phase === "setup")
     return /* @__PURE__ */ jsx3("div", {
       className: "auto",
@@ -1978,127 +2000,147 @@ function Auto({ studio, note, onPick }) {
         })
       ]
     });
-  const ready = doneTasks(reel), need = reel.brief.tasks.filter((task) => !ready.includes(task)), all = reel.brief.tasks.length + reel.brief.gaps.length;
+  const ready = doneTasks(reel), need = reel.brief.tasks.filter((task) => !ready.includes(task));
   const cut = reel.cuts.reduce((sum, each) => sum + each.n, 0);
   return /* @__PURE__ */ jsxs3("div", {
-    className: "auto",
+    className: "auto whole",
     children: [
-      note && /* @__PURE__ */ jsx3("div", {
-        className: "nt",
-        children: note
-      }),
-      /* @__PURE__ */ jsx3(BeforeAfter, {
-        studio
-      }),
-      /* @__PURE__ */ jsx3(Findings, {
-        studio
+      /* @__PURE__ */ jsxs3("div", {
+        className: "col",
+        children: [
+          note,
+          /* @__PURE__ */ jsx3(BeforeAfter, {
+            studio
+          }),
+          /* @__PURE__ */ jsx3(Findings, {
+            studio
+          }),
+          /* @__PURE__ */ jsx3(Cover, {
+            studio,
+            url: cover,
+            aside: true
+          })
+        ]
       }),
       /* @__PURE__ */ jsxs3("div", {
-        className: "frames",
+        className: "col",
         children: [
           /* @__PURE__ */ jsxs3("div", {
-            className: "hd",
+            className: "frames",
             children: [
-              /* @__PURE__ */ jsx3("h3", {
-                children: t("frames")
+              /* @__PURE__ */ jsxs3("div", {
+                className: "hd",
+                children: [
+                  /* @__PURE__ */ jsx3("h3", {
+                    children: t("frames")
+                  }),
+                  /* @__PURE__ */ jsx3("span", {
+                    className: "mono",
+                    children: t("totals", tenths(reel.length, lang), Math.round(cut / 30))
+                  })
+                ]
               }),
-              /* @__PURE__ */ jsx3("span", {
-                className: "mono",
-                children: t("totals", tenths(reel.length, lang), Math.round(cut / 30))
+              /* @__PURE__ */ jsx3(Storyboard, {
+                studio,
+                onPick
               })
             ]
           }),
-          /* @__PURE__ */ jsx3(Storyboard, {
+          /* @__PURE__ */ jsx3(Cover, {
             studio,
-            onPick
-          })
-        ]
-      }),
-      /* @__PURE__ */ jsx3(Cover, {
-        studio
-      }),
-      all > 0 && /* @__PURE__ */ jsxs3("div", {
-        className: "attn",
-        children: [
-          /* @__PURE__ */ jsxs3("div", {
-            className: "sec",
+            url: cover
+          }),
+          reel.brief.tasks.length > 0 && /* @__PURE__ */ jsxs3("div", {
+            className: "attn",
             children: [
-              /* @__PURE__ */ jsx3("h3", {
-                children: t("yourInstruction")
+              /* @__PURE__ */ jsxs3("div", {
+                className: "sec",
+                children: [
+                  /* @__PURE__ */ jsx3("h3", {
+                    children: t("yourInstruction")
+                  }),
+                  /* @__PURE__ */ jsx3(Score, {
+                    t,
+                    brief: reel.brief
+                  })
+                ]
               }),
-              /* @__PURE__ */ jsx3("span", {
-                className: "mono",
-                children: t("doneOf", reel.brief.tasks.filter((task) => task.state === "done").length, all)
+              /* @__PURE__ */ jsxs3("ul", {
+                className: "list points",
+                children: [
+                  reel.brief.gaps.map((gap) => /* @__PURE__ */ jsx3(Gap, {
+                    t,
+                    text: gap
+                  }, gap)),
+                  need.map((task) => /* @__PURE__ */ jsx3(Task, {
+                    studio,
+                    task
+                  }, task.id)),
+                  done && ready.map((task) => /* @__PURE__ */ jsx3(Task, {
+                    studio,
+                    task
+                  }, task.id))
+                ]
+              }),
+              ready.length > 0 && /* @__PURE__ */ jsxs3("button", {
+                className: "fold",
+                onClick: () => setDone(!done),
+                "aria-expanded": done,
+                children: [
+                  /* @__PURE__ */ jsx3(Icon, {
+                    name: "right"
+                  }),
+                  done ? t("hideDone") : t("moreDone", ready.length)
+                ]
               })
             ]
           }),
-          /* @__PURE__ */ jsxs3("ul", {
-            className: "list",
+          reel.history.length > 0 && /* @__PURE__ */ jsxs3("div", {
+            className: "histo",
             children: [
-              reel.brief.gaps.map((gap) => /* @__PURE__ */ jsx3(Gap, {
-                t,
-                text: gap
-              }, gap)),
-              need.map((task) => /* @__PURE__ */ jsx3(Task, {
-                studio,
-                task
-              }, task.id)),
-              done && ready.map((task) => /* @__PURE__ */ jsx3(Task, {
-                studio,
-                task
-              }, task.id))
-            ]
-          }),
-          ready.length > 0 && /* @__PURE__ */ jsxs3("button", {
-            className: "fold",
-            onClick: () => setDone(!done),
-            "aria-expanded": done,
-            children: [
-              /* @__PURE__ */ jsx3(Icon, {
-                name: "right"
+              /* @__PURE__ */ jsxs3("button", {
+                className: "fold",
+                onClick: () => setPast(!past),
+                "aria-expanded": past,
+                children: [
+                  /* @__PURE__ */ jsx3(Icon, {
+                    name: "right"
+                  }),
+                  t("history")
+                ]
               }),
-              done ? t("hideDone") : t("moreDone", ready.length)
+              past && /* @__PURE__ */ jsx3("ol", {
+                className: "steps past",
+                children: reel.history.map((each) => /* @__PURE__ */ jsxs3("li", {
+                  children: [
+                    /* @__PURE__ */ jsx3("span", {
+                      className: "mono",
+                      children: each.rev
+                    }),
+                    /* @__PURE__ */ jsx3("span", {
+                      children: describe(t, each.changes)
+                    }),
+                    /* @__PURE__ */ jsx3("span", {
+                      className: "mono",
+                      children: t(each.by === "person" ? "byPerson" : "byAgent")
+                    })
+                  ]
+                }, each.rev))
+              })
             ]
-          })
-        ]
-      }),
-      reel.history.length > 0 && /* @__PURE__ */ jsxs3("div", {
-        className: "histo",
-        children: [
-          /* @__PURE__ */ jsxs3("button", {
-            className: "fold",
-            onClick: () => setPast(!past),
-            "aria-expanded": past,
-            children: [
-              /* @__PURE__ */ jsx3(Icon, {
-                name: "right"
-              }),
-              t("history")
-            ]
-          }),
-          past && /* @__PURE__ */ jsx3("ol", {
-            className: "steps past",
-            children: reel.history.map((each) => /* @__PURE__ */ jsxs3("li", {
-              children: [
-                /* @__PURE__ */ jsx3("span", {
-                  className: "mono",
-                  children: each.rev
-                }),
-                /* @__PURE__ */ jsx3("span", {
-                  children: describe(t, each.changes)
-                }),
-                /* @__PURE__ */ jsx3("span", {
-                  className: "mono",
-                  children: t(each.by === "person" ? "byPerson" : "byAgent")
-                })
-              ]
-            }, each.rev))
           })
         ]
       })
     ]
   });
 }
+var Score = ({ t, brief: { tasks, gaps } }) => /* @__PURE__ */ jsxs3("span", {
+  className: "mono",
+  children: [
+    t("doneOf", tasks.filter((task) => task.state === "done").length, tasks.length),
+    gaps.length > 0 && ` · ${t("unclear", gaps.length)}`
+  ]
+});
 var Gap = ({ t, text }) => /* @__PURE__ */ jsxs3("li", {
   className: "bad",
   children: [
@@ -2150,7 +2192,7 @@ import { useEffect as useEffect3, useLayoutEffect as useLayoutEffect2, useMemo a
 
 // studio/tabs.jsx
 import { Fragment as Fragment3, useMemo as useMemo3, useRef as useRef2, useState as useState3 } from "react";
-import { jsx as jsx4, jsxs as jsxs4 } from "react/jsx-runtime";
+import { jsx as jsx4, jsxs as jsxs4, Fragment as Fragment4 } from "react/jsx-runtime";
 function Read({ studio, side, word, setWord, cuts = true, onCut, mark, edit }) {
   const { t, reel, clock: clock2, lang, editable } = studio;
   const now = useClock(clock2, (at) => {
@@ -2171,6 +2213,7 @@ function Read({ studio, side, word, setWord, cuts = true, onCut, mark, edit }) {
           children: each.text || t("cutPiece", tenths(each.n, lang))
         }, each.id));
         const over = reel.scenes.filter((scene) => !scene.fixed && scene.start >= clip.at && scene.start < clip.at + clip.n);
+        const shown = written(clip.words), name = t("clip", reel.clips.indexOf(clip) + 1);
         const picked = word && clip.words.find((each) => `${clip.clip}/${each.id}` === word);
         return /* @__PURE__ */ jsxs4("div", {
           className: "par",
@@ -2196,13 +2239,39 @@ function Read({ studio, side, word, setWord, cuts = true, onCut, mark, edit }) {
                 !clip.words.length && /* @__PURE__ */ jsxs4("span", {
                   className: "dim silent",
                   children: [
-                    t("clip", reel.clips.indexOf(clip) + 1),
+                    name,
                     ", ",
                     t("noWords")
                   ]
                 }),
                 /* @__PURE__ */ jsx4("span", {
-                  children: clip.words.map((each, i) => {
+                  children: shown.map((each, i) => {
+                    if (each.hidden)
+                      return /* @__PURE__ */ jsxs4(Fragment3, {
+                        children: [
+                          i > 0 && " ",
+                          /* @__PURE__ */ jsxs4("span", {
+                            className: "dim silent",
+                            "data-hidden": "",
+                            children: [
+                              shown.length < 2 && `${name}, `,
+                              t("hiddenHere"),
+                              edit && /* @__PURE__ */ jsxs4(Fragment4, {
+                                children: [
+                                  " ",
+                                  /* @__PURE__ */ jsx4("button", {
+                                    className: "link",
+                                    "data-act": "showAgain",
+                                    disabled: !editable,
+                                    onClick: () => edit({ op: "caption", clip: clip.clip, words: each.hidden, text: null }),
+                                    children: t("showAgain")
+                                  })
+                                ]
+                              })
+                            ]
+                          })
+                        ]
+                      }, each.hidden[0]);
                     const key = `${clip.clip}/${each.id}`;
                     return /* @__PURE__ */ jsxs4(Fragment3, {
                       children: [
@@ -2354,7 +2423,7 @@ function TextTab(props) {
           /* @__PURE__ */ jsxs4("span", {
             children: [
               /* @__PURE__ */ jsx4("b", {
-                children: t("readFirst")
+                children: t(studio.phase === "final" ? "readDone" : "readFirst")
               }),
               " ",
               doubts.length ? t("doubts", doubts.length) : t("noDoubts")
@@ -2391,26 +2460,27 @@ function BriefTab({ studio }) {
       className: "hint",
       children: t("noBrief")
     });
-  const pieces = [];
-  let rest = text;
-  for (const gap of gaps) {
-    const at = rest.indexOf(gap);
-    if (at < 0)
-      continue;
-    pieces.push(rest.slice(0, at), /* @__PURE__ */ jsx4("mark", {
-      children: gap
-    }, gap));
-    rest = rest.slice(at + gap.length);
-  }
+  const pieces = (reel.brief.pieces ?? [[text, false]]).map(([words, missing], i) => missing ? /* @__PURE__ */ jsx4("mark", {
+    children: words
+  }, i) : words);
   const ready = doneTasks(reel);
   return /* @__PURE__ */ jsxs4("div", {
     className: "wrap",
     children: [
-      /* @__PURE__ */ jsxs4("p", {
+      /* @__PURE__ */ jsx4("p", {
         className: "quote",
+        children: pieces
+      }),
+      tasks.length > 0 && /* @__PURE__ */ jsxs4("div", {
+        className: "sec",
         children: [
-          pieces,
-          rest
+          /* @__PURE__ */ jsx4("h3", {
+            children: t("points")
+          }),
+          /* @__PURE__ */ jsx4(Score, {
+            t,
+            brief: reel.brief
+          })
         ]
       }),
       /* @__PURE__ */ jsxs4("ul", {
@@ -2504,8 +2574,9 @@ function Upload({ t, lang, each, control, install }) {
         })
       }),
       /* @__PURE__ */ jsx4("span", {
-        className: "t",
-        children: each.name
+        className: "t name",
+        title: each.name,
+        children: short(each.name)
       }),
       /* @__PURE__ */ jsx4("span", {
         className: "mono",
@@ -2581,8 +2652,9 @@ function FilesTab({ studio, uploads, control, onFiles, install }) {
                 source
               }),
               /* @__PURE__ */ jsx4("span", {
-                className: "t",
-                children: t(source.kind)
+                className: "t name",
+                title: (source.names ?? []).join(" / ") || undefined,
+                children: (source.names ?? []).map(short).join(" / ") || t(source.kind)
               }),
               /* @__PURE__ */ jsx4("span", {
                 className: "mono",
@@ -2605,7 +2677,7 @@ function FilesTab({ studio, uploads, control, onFiles, install }) {
 }
 
 // studio/manual.jsx
-import { jsx as jsx5, jsxs as jsxs5, Fragment as Fragment4 } from "react/jsx-runtime";
+import { jsx as jsx5, jsxs as jsxs5, Fragment as Fragment5 } from "react/jsx-runtime";
 var TRACKS = [["clips", "film"], ["scenes", "layers"], ["inserts", "image"], ["text", "text"], ["voice", "voice"], ["music", "music"]];
 function useWave(reel, video) {
   const [peaks, setPeaks] = useState4(null);
@@ -2680,7 +2752,7 @@ function Block({ item, id, from, to, length, label, name, selected, changed, edi
         children: label
       }),
       children,
-      selected && editable && item?.type === "clip" && /* @__PURE__ */ jsxs5(Fragment4, {
+      selected && editable && item?.type === "clip" && /* @__PURE__ */ jsxs5(Fragment5, {
         children: [
           /* @__PURE__ */ jsx5("span", {
             className: "grip",
@@ -2834,7 +2906,7 @@ function Manual({ studio, note, selected, select, zoom, setZoom, edit, mark, goT
     return [...by];
   }, [reel]);
   const lane = {
-    clips: /* @__PURE__ */ jsxs5(Fragment4, {
+    clips: /* @__PURE__ */ jsxs5(Fragment5, {
       children: [
         reel.clips.map((clip) => /* @__PURE__ */ jsx5(ClipBlock, {
           studio,
@@ -2870,7 +2942,7 @@ function Manual({ studio, note, selected, select, zoom, setZoom, edit, mark, goT
         ...block(what, nameOf(t, what))
       }, insert.id);
     }),
-    text: reel.clips.filter((clip) => clip.words.length).map((clip) => /* @__PURE__ */ jsx5("button", {
+    text: reel.clips.filter((clip) => textOf(clip.words)).map((clip) => /* @__PURE__ */ jsx5("button", {
       className: "blk",
       "data-doubt": clip.words.some((word) => word.doubt) || undefined,
       style: { left: `${clip.at / length * 100}%`, width: `${clip.n / length * 100}%` },
@@ -2922,6 +2994,7 @@ function Manual({ studio, note, selected, select, zoom, setZoom, edit, mark, goT
             children: /* @__PURE__ */ jsx5(Read, {
               studio,
               side: true,
+              edit,
               onCut: pick
             })
           })
@@ -3028,7 +3101,7 @@ function Manual({ studio, note, selected, select, zoom, setZoom, edit, mark, goT
 }
 function Transport({ studio }) {
   const { t, reel, clock: clock2 } = studio, playing = useClock(clock2, (now) => now.playing), time = useClock(clock2, (now) => clock(now.frame));
-  return /* @__PURE__ */ jsxs5(Fragment4, {
+  return /* @__PURE__ */ jsxs5(Fragment5, {
     children: [
       /* @__PURE__ */ jsx5("button", {
         className: "play",
@@ -3570,7 +3643,7 @@ function connect(ctx) {
 }
 
 // studio/studio.jsx
-import { jsx as jsx6, jsxs as jsxs6, Fragment as Fragment5 } from "react/jsx-runtime";
+import { jsx as jsx6, jsxs as jsxs6, Fragment as Fragment6 } from "react/jsx-runtime";
 var ID = "hermes-reelsmaker";
 var BUSY = ["setup", "fetch", "transcribe", "work", "render"];
 var QUICK = 1000;
@@ -4022,10 +4095,11 @@ function Studio({ ctx, net, news }) {
       mark,
       dirty: saved === reel.rev || phase === "stale",
       goText: (clip) => {
+        const word = clip.words.find((each) => each.text.trim()), key = `${clip.clip}/${word.id}`;
         setTab("text");
-        setWord(`${clip.clip}/${clip.words[0].id}`);
-        clock2.seek(clip.words[0].start);
-        requestAnimationFrame(() => box.current?.querySelector(`[data-word="${clip.clip}/${clip.words[0].id}"]`)?.scrollIntoView({ block: "center" }));
+        setWord(key);
+        clock2.seek(word.start);
+        requestAnimationFrame(() => box.current?.querySelector(`[data-word="${key}"]`)?.scrollIntoView({ block: "center" }));
       }
     });
   else
@@ -4043,7 +4117,7 @@ function Studio({ ctx, net, news }) {
     disabled: offline || saving,
     onClick: () => act(() => net.stop(reel.id)),
     children: t(phase === "render" ? "cancel" : "stop")
-  }) : !reel.clips.length ? null : /* @__PURE__ */ jsxs6(Fragment5, {
+  }) : !reel.clips.length ? null : /* @__PURE__ */ jsxs6(Fragment6, {
     children: [
       /* @__PURE__ */ jsx6("button", {
         className: "btn",
@@ -4073,7 +4147,7 @@ function Studio({ ctx, net, news }) {
       })
     ]
   });
-  const tabs = [["edit", t(mode === "auto" ? "tabEdit" : "tabTracks")], ["text", t("tabText")], ["brief", t("tabBrief"), reel?.brief.tasks.length ? `${reel.brief.tasks.filter((task) => task.state === "done").length}/${reel.brief.tasks.length + reel.brief.gaps.length}` : ""], ["files", t("tabFiles"), reel ? String(reel.sources.length) : ""]];
+  const tabs = [["edit", t(mode === "auto" ? "tabEdit" : "tabTracks")], ["text", t("tabText")], ["brief", t("tabBrief"), reel?.brief.tasks.length ? `${reel.brief.tasks.filter((task) => task.state === "done").length}/${reel.brief.tasks.length}` : ""], ["files", t("tabFiles"), reel ? String(reel.sources.length) : ""]];
   const arrows = (event) => {
     const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
     if (!step)
@@ -4107,6 +4181,8 @@ function Studio({ ctx, net, news }) {
   };
   return /* @__PURE__ */ jsx6("section", {
     className: "reel-studio",
+    lang,
+    "data-cyrillic": lang === "ru" || /[а-яё]/i.test(title + (reel?.brief.text ?? "")) || undefined,
     "data-touch": touch || undefined,
     "data-phase": phase,
     "aria-label": t("studio"),
@@ -4251,7 +4327,7 @@ function Studio({ ctx, net, news }) {
           className: "st-foot",
           children: foot
         }),
-        menu && list && /* @__PURE__ */ jsxs6(Fragment5, {
+        menu && list && /* @__PURE__ */ jsxs6(Fragment6, {
           children: [
             /* @__PURE__ */ jsx6("div", {
               className: "veil",
@@ -4604,6 +4680,8 @@ var STRINGS = {
     totals: (length, cut) => `${length} s, cut out ${cut} s`,
     yourInstruction: "Your instruction",
     doneOf: (a, b) => `${a} of ${b}`,
+    unclear: (n) => `not understood: ${n}`,
+    points: "Tasks",
     moreDone: (n) => `Done: ${n} more`,
     hideDone: "Hide what is done",
     history: "Versions",
@@ -4709,6 +4787,8 @@ var STRINGS = {
       set: () => "Settings of the reel changed",
       undo: (said) => `Undone, as in version ${said}`
     },
+    captionsHidden: "Captions hidden",
+    captionsHeard: "Captions as they were heard again",
     musicFrom: (time) => `Music from ${time}`,
     musicAdded: "Music added",
     musicGone: "Music taken out",
@@ -4761,6 +4841,7 @@ var STRINGS = {
     noChat: "Open a chat next to the Studio and press once more.",
     busyAgent: "The agent is answering in the chat, the tracks are closed meanwhile.",
     readFirst: "Read it before the final.",
+    readDone: "The final has these captions.",
     doubts: (n) => `Underlined are the words to check first: ${n}. There may be mistakes in others too.`,
     noDoubts: "No word is marked, and there may still be mistakes: check names and numbers.",
     nextDoubt: "Show the next one",
@@ -4772,6 +4853,8 @@ var STRINGS = {
     listen: "Listen",
     fixInChat: "Fix it in the chat",
     noWords: "no words",
+    hiddenHere: "captions hidden",
+    showAgain: "Show them again",
     textLater: "The text appears when the speech is read.",
     fixWord: (said) => `fix the caption “${said}”: `,
     heardAs: (said) => `Heard: “${said}”.`,
@@ -4879,6 +4962,8 @@ var STRINGS = {
     totals: (length, cut) => `${length} с, вырезано ${cut} с`,
     yourInstruction: "Твоя инструкция",
     doneOf: (a, b) => `${a} из ${b}`,
+    unclear: (n) => `не понято: ${n}`,
+    points: "Пункты",
     moreDone: (n) => `Сделано ещё ${n}`,
     hideDone: "Свернуть сделанное",
     history: "Версии",
@@ -4984,6 +5069,8 @@ var STRINGS = {
       set: () => "Изменены настройки ролика",
       undo: (said) => `Отменено, снова как в версии ${said}`
     },
+    captionsHidden: "Субтитры убраны",
+    captionsHeard: "Субтитры снова как услышаны",
     musicFrom: (time) => `Музыка с ${time}`,
     musicAdded: "Добавлена музыка",
     musicGone: "Музыка убрана",
@@ -5036,6 +5123,7 @@ var STRINGS = {
     noChat: "Открой чат рядом со Студией и нажми ещё раз.",
     busyAgent: "Агент отвечает в чате, дорожки пока закрыты.",
     readFirst: "Прочитай до финала.",
+    readDone: "Финал собран с этими субтитрами.",
     doubts: (n) => `Подчёркнуты слова, которые стоит проверить первыми: ${n}. Ошибки могут быть и в других.`,
     noDoubts: "Ни одно слово не отмечено, но ошибки всё равно могут быть: проверь имена и числа.",
     nextDoubt: "Показать следующее",
@@ -5047,6 +5135,8 @@ var STRINGS = {
     listen: "Послушать",
     fixInChat: "Исправить в чате",
     noWords: "без слов",
+    hiddenHere: "субтитры убраны",
+    showAgain: "Вернуть субтитры",
     textLater: "Текст появится, когда закончу расшифровку.",
     fixWord: (said) => `исправь в субтитрах «${said}»: `,
     heardAs: (said) => `Услышано: «${said}».`,
@@ -5086,9 +5176,13 @@ var STRINGS = {
 var studio_default = `/* The Studio. The colours, faces and corners are the roles of the Hermes theme (--portal-*); its own
    are three, for the tracks. The layout goes by the width of the Studio itself, not of the window.
    Everything is inside @scope: a class of ours never touches the app, whatever its name is. */
-.reel-studio{--st-scene:#6d28d9;--st-insert:#00696b;--st-sound:#086b36;--st-tint:13%}
+.reel-studio{--st-scene:#6d28d9;--st-insert:#00696b;--st-sound:#086b36;--st-tint:13%;--st-text:500}
 .reel-studio:not(.reel-card){height:100%;min-width:0}
 :root.dark .reel-studio{--st-scene:#b79cff;--st-insert:#00f2f2;--st-sound:#3fd68a;--st-tint:22%}
+/* Mona Sans of Hermes has no Cyrillic. Segoe UI draws it, has no weight 500 and takes its 600, so in
+   one line the Russian letters are bolder than the Latin ones. At 555 the stems of both are the same.
+   A font that the person has chosen in Hermes is left alone: it may have only 400 and 700. */
+@container not style(--dt-font-chosen){:root[data-shell=portal] .reel-studio[data-cyrillic]{--st-text:555}}
 /* the classic interface of Hermes has no --portal-* roles */
 :root:not([data-shell=portal]) .reel-studio{
   --portal-surface-stage:var(--background);--portal-surface-floating:var(--popover,var(--background));--portal-surface-card:var(--ui-bg-tertiary);--portal-surface-control:var(--ui-bg-tertiary);
@@ -5108,7 +5202,7 @@ var studio_default = `/* The Studio. The colours, faces and corners are the role
 .studio,.studio *{box-sizing:border-box;margin:0}
 .studio{container:studio/inline-size;position:relative;display:flex;flex-direction:column;height:100%;min-width:0;overflow:hidden;
   background:var(--portal-surface-stage);color:var(--portal-text-primary);
-  font:500 14px/1.4 var(--portal-font-body);-webkit-font-smoothing:antialiased}
+  font:var(--st-text) 14px/1.4 var(--portal-font-body);-webkit-font-smoothing:antialiased;overflow-wrap:break-word}
 :where(.studio) button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer;text-align:inherit}
 :where(.studio) button:disabled{cursor:default}
 .studio :focus-visible{outline:2px solid var(--portal-text-brand);outline-offset:1px}
@@ -5128,7 +5222,8 @@ var studio_default = `/* The Studio. The colours, faces and corners are the role
 .studio .btn.sm{min-height:28px;padding:0 9px;font-size:12.5px}
 .studio .btn.sq{padding:0;width:28px}
 .studio .link{color:var(--portal-text-brand);font-weight:600;font-size:13px}
-.studio .link:hover{text-decoration:underline;text-underline-offset:3px}
+.studio .link:disabled{color:var(--portal-text-quaternary)}
+.studio .link:not(:disabled):hover{text-decoration:underline;text-underline-offset:3px}
 
 /* шапка */
 .st-head{display:flex;align-items:center;gap:10px;padding:10px 16px 0}
@@ -5146,7 +5241,7 @@ var studio_default = `/* The Studio. The colours, faces and corners are the role
 .st-status[data-live] .dot{animation:reel-pulse 1.6s ease-in-out infinite}
 
 .tabs{display:flex;gap:16px;padding:0 16px;margin-top:6px;border-bottom:1px solid var(--portal-stroke-hairline);overflow-x:auto;scrollbar-width:none;flex:none}
-.tabs button{position:relative;min-width:28px;min-height:36px;font-size:13px;color:var(--portal-text-secondary);white-space:nowrap}
+.tabs button{position:relative;flex:none;min-width:28px;min-height:36px;font-size:13px;color:var(--portal-text-secondary);white-space:nowrap}
 .tabs button:hover{color:var(--portal-text-primary)}
 .tabs button[aria-selected=true]{color:var(--portal-text-primary);font-weight:600}
 .tabs button[aria-selected=true]::after{content:"";position:absolute;inset:auto 0 0;height:2px;background:var(--portal-text-brand)}
@@ -5189,6 +5284,10 @@ var studio_default = `/* The Studio. The colours, faces and corners are the role
 
 /* Авто */
 .auto{display:grid;gap:14px;align-content:start}
+/* The cover stands in both columns, and one of them is shown: in one column it goes after the frames,
+   on the screen as well as for the keys and a screen reader. */
+.whole .cover.aside{display:none}
+.whole>.col{display:contents}
 .now{display:grid;gap:7px}
 .now .l{display:flex;gap:10px;align-items:baseline}
 .now b{font-size:15px;font-weight:600;line-height:1.3;text-wrap:balance}
@@ -5198,7 +5297,7 @@ var studio_default = `/* The Studio. The colours, faces and corners are the role
 .top2.one .chg{grid-column:2;align-self:start;padding:2px 4px}
 .chg .mono{display:block;margin-bottom:1px}
 .steps{display:grid;align-content:start;gap:1px;list-style:none;padding:0}
-.steps li{display:grid;grid-template-columns:18px 1fr auto;gap:0 7px;align-items:baseline;font-size:13px;line-height:1.35;padding:5px 6px 5px 4px;border-radius:var(--portal-radius-control)}
+.steps li{display:grid;grid-template-columns:18px minmax(0,1fr) auto;gap:0 7px;align-items:baseline;font-size:13px;line-height:1.35;padding:5px 6px 5px 4px;border-radius:var(--portal-radius-control)}
 .steps li>.i{align-self:center;color:var(--portal-status-online)}
 .steps li .mono{font-size:12px}
 .steps li[data-s=on]{background:var(--portal-surface-brand-selected);font-weight:600}
@@ -5225,10 +5324,10 @@ var studio_default = `/* The Studio. The colours, faces and corners are the role
 .ghost{aspect-ratio:9/16;border-radius:var(--portal-radius-card);background:repeating-linear-gradient(135deg,var(--portal-surface-skeleton) 0 1px,transparent 1px 7px),var(--portal-surface-field);box-shadow:inset 0 0 0 1px var(--portal-stroke-hairline)}
 
 .list{display:grid;list-style:none;padding:0}
-.list li{display:grid;grid-template-columns:20px 1fr auto;gap:2px 9px;padding:9px 0;border-top:1px solid var(--portal-stroke-hairline);align-items:start}
+.list li{display:grid;grid-template-columns:20px minmax(0,1fr) auto;gap:2px 9px;padding:9px 0;border-top:1px solid var(--portal-stroke-hairline);align-items:start}
 .list li:first-child{border-top:0}
 .list li>.i{margin-top:2px;color:var(--c)}
-.list .t{font-weight:500;line-height:1.35}
+.list .t{font-weight:var(--st-text);line-height:1.35}
 .list .why{grid-column:2/-1;font-size:13px;color:var(--portal-text-secondary)}
 .list .chip{align-self:start}
 .chip{display:inline-flex;align-items:center;gap:5px;min-height:22px;padding:0 6px;border-radius:var(--portal-radius-chip);font:400 12px/1 var(--portal-font-mono);background:var(--portal-surface-selected);color:var(--portal-text-secondary);white-space:nowrap}
@@ -5284,7 +5383,7 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 .lane[data-l=scenes] .blk{color:var(--st-scene);background:color-mix(in srgb,var(--st-scene) var(--st-tint),var(--portal-surface-stage))}
 .lane[data-l=inserts] .blk{color:var(--st-insert);background:color-mix(in srgb,var(--st-insert) var(--st-tint),var(--portal-surface-stage))}
 .lane[data-l=music] .blk{color:var(--st-sound);background:color-mix(in srgb,var(--st-sound) var(--st-tint),var(--portal-surface-stage))}
-.lane[data-l=text] .blk{font-weight:500;font-size:12px;color:var(--portal-text-secondary);background:var(--portal-surface-selected);cursor:pointer;border-right:1px solid var(--portal-surface-stage)}
+.lane[data-l=text] .blk{font-weight:var(--st-text);font-size:12px;color:var(--portal-text-secondary);background:var(--portal-surface-selected);cursor:pointer;border-right:1px solid var(--portal-surface-stage)}
 .lane[data-l=text] .blk>span{display:block;overflow:hidden;mask-image:linear-gradient(90deg,#000 calc(100% - 14px),transparent)}
 .blk[data-tight]>span:first-child{visibility:hidden}
 .lane[data-l=text] .blk[data-doubt]{box-shadow:inset 0 -2px 0 var(--portal-status-attention)}
@@ -5308,9 +5407,9 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 
 /* Субтитры */
 .read{display:grid;gap:12px}
-.read .par{display:grid;grid-template-columns:44px 1fr;gap:0 8px}
+.read .par{display:grid;grid-template-columns:44px minmax(0,1fr);gap:0 8px}
 .read .par>.mono{padding-top:6px}
-.read .txt{font-size:17px;line-height:1.62;font-weight:500;text-wrap:pretty}
+.read .txt{font-size:17px;line-height:1.62;font-weight:var(--st-text);text-wrap:pretty}
 .w{border-radius:3px;padding:1px 0;cursor:pointer}
 .w:hover{background:var(--portal-surface-row-hover)}
 .w[data-on]{background:var(--portal-surface-brand);color:var(--portal-text-on-brand);box-shadow:0 0 0 2px var(--portal-surface-brand)}
@@ -5324,12 +5423,13 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 .pop .row{display:flex;gap:6px;flex-wrap:wrap}
 
 /* Инструкция, Файлы */
-.quote{font-size:14px;line-height:1.55;padding:0 0 12px;border-bottom:1px solid var(--portal-stroke-hairline);margin-bottom:2px}
+.quote{white-space:pre-line;font-size:14px;line-height:1.55;padding:0 0 12px;border-bottom:1px solid var(--portal-stroke-hairline);margin-bottom:2px}
 .quote mark{background:none;color:inherit;box-shadow:inset 0 -2px 0 var(--portal-status-attention)}
 .dropz{display:grid;justify-items:center;gap:8px;text-align:center;padding:18px 14px;border-radius:var(--portal-radius-card);border:1px dashed var(--portal-stroke-strong);font-size:13px;margin-bottom:8px}
-.files li{grid-template-columns:18px 34px 1fr auto;align-items:center;gap:3px 9px}
+.files li{grid-template-columns:18px 34px minmax(0,1fr) auto;align-items:center;gap:3px 9px}
 .files .th{width:34px;height:46px;border-radius:3px;overflow:hidden;background:var(--portal-surface-selected);display:grid;place-items:center;color:var(--portal-text-tertiary)}
 .files .th img{width:100%;height:100%;object-fit:cover}
+.files .name{overflow-wrap:anywhere}
 .files .why{grid-column:3/-1}
 .files .bar{grid-column:3/-1}
 .empty{display:grid;justify-items:center;align-content:center;gap:12px;text-align:center;min-height:100%;padding:12px 8px;font-size:14px}
@@ -5343,10 +5443,12 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 .menu .mono{margin-left:auto}
 
 /* средняя и широкая Студия */
+@container studio (width<24rem){.tabs{gap:8px}}
 @container studio (min-width:30rem){
   .top2{grid-template-columns:repeat(2,minmax(0,200px))}
 }
 @container studio (min-width:46rem){
+  .whole .cover{display:none}.whole .cover.aside{display:flex}
   .st-head{padding:22px 28px 0}.st-title b{font-size:38px;letter-spacing:-1px}.st-status,.tabs{padding-inline:28px}.tabs{gap:24px;margin-top:10px}.tabs button{font-size:14px;min-height:42px}
   .seg button{min-height:30px;padding:0 16px;font-size:14px}
   .st-body{padding:20px 28px 28px}.trans{padding-inline:28px}.st-foot{padding:12px 28px;justify-content:flex-end}
@@ -5354,6 +5456,8 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
   .auto{grid-template-columns:19rem minmax(0,1fr);gap:20px 32px;grid-template-rows:auto auto 1fr}
   .auto>.now{grid-column:1/-1}.auto>.steps{grid-column:1;grid-row:2}.now b{font-size:22px;font-weight:500;font-family:var(--portal-font-display);letter-spacing:-.2px}
   .auto>.frames{grid-column:2;grid-row:1/span 5}.auto>.now~.frames{grid-row:2/span 4}
+  .auto.whole{grid-template-rows:none}.whole>.col{display:grid;gap:20px;align-content:start;min-width:0}.whole .note{margin:0}
+  .points{display:block;margin-top:6px;columns:22rem;column-gap:32px}.points li{break-inside:avoid}.points li:first-child{border-top:1px solid var(--portal-stroke-hairline)}.histo{max-width:44rem}
   .top2{grid-template-columns:1fr 1fr}
   .shots{grid-template-columns:repeat(auto-fill,minmax(118px,1fr));gap:18px 14px}
   .shots li[data-cut]::after{right:-8px;height:calc(100% - 50px)}
@@ -5366,10 +5470,17 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
   .man-side{min-width:0;overflow:auto;flex:1;scrollbar-width:thin}.man-side .read .txt{font-size:16px}.man-side .gone{font-size:14px}.man-side .read{gap:8px}.trans>.play:first-child{margin-left:-8px}
   .tl{grid-template-columns:116px minmax(0,1fr)}.tl .ic span em{display:inline}
   .tl{--hc:60px;--hs:32px;--ht:26px;--hv:34px}.blk{padding:0 9px;font-size:13px}.lane[data-l=text] .blk{font-size:12.5px}
-  .read,.wrap{max-width:44rem;margin-inline:auto}.read .par{grid-template-columns:64px 1fr}.read .txt{font-size:20px}.gone{font-size:17px}
+  .read,.wrap{max-width:44rem;margin-inline:auto}.read .par{grid-template-columns:64px minmax(0,1fr)}.read .txt{font-size:20px}.gone{font-size:17px}
 }
 .man-side{display:none}
 @container studio (min-width:62rem){.man-side{display:block}}
+/* between them the instruction goes under both columns: beside the frames it would be a narrow strip */
+@container studio (46rem<=width<62rem){
+  /* the last row takes what the frames are longer by: the blocks beside them stay together */
+  .auto.whole{gap:0 32px;grid-template-rows:repeat(4,auto) 1fr}.whole>.col{display:contents}.whole>.col>*{margin-bottom:20px}.whole>.col:first-child>*{grid-column:1}
+  .whole .shots:has(li:nth-child(13)){grid-template-columns:repeat(auto-fill,minmax(88px,1fr));row-gap:12px}.whole .shots:has(li:nth-child(13)) .ph{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+  .whole .frames{grid-column:2;grid-row:1/span 5}.whole .attn:not([data-findings]),.whole .histo{grid-column:1/-1}
+}
 
 /* палец: телефон */
 :scope[data-touch] .btn,:scope[data-touch] .btn.sm{min-height:44px;font-size:14px}:scope[data-touch] .btn.sq{width:44px}
@@ -5395,7 +5506,11 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 .insp .long{-webkit-line-clamp:9}
 .insp .piece{display:grid;gap:6px;padding-bottom:8px}
 .insp label{display:block}
-.steps.past li{grid-template-columns:28px 1fr auto}
+.steps.past li{grid-template-columns:28px minmax(0,1fr) auto}
+.wrap>.sec{margin-top:12px}
+.cover{display:flex;gap:14px;align-items:flex-start}
+.cover img{width:108px;aspect-ratio:9/16;object-fit:cover;border-radius:var(--portal-radius-surface);display:block}
+.cover>div{display:grid;gap:8px;justify-items:start}
 .blk[data-drag]{pointer-events:none}
 .drop{display:none}
 .gone{display:inline;margin-inline:4px;text-align:left}
@@ -5414,9 +5529,6 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 :scope[data-touch] .rcard .btn{min-height:44px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 }
-.cover{display:flex;gap:14px;align-items:flex-start;margin-top:18px}
-.cover img{width:108px;aspect-ratio:9/16;object-fit:cover;border-radius:var(--portal-radius-surface);display:block}
-.cover>div{display:grid;gap:8px;justify-items:start}
 `;
 
 // studio/plugin.jsx

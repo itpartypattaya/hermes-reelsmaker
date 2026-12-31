@@ -260,7 +260,7 @@ export function Studio({ ctx, net, news }) {
   else if (tab === 'text') content = <TextTab studio={studio} edit={edit} word={word} setWord={setWord} mark={mark} onCut={cut => { turn('manual'); select(cut); clock.seek(find(reel, cut).start) }} />
   else if (tab === 'brief') content = <BriefTab studio={studio} />
   else if (tab === 'files') content = <FilesTab studio={studio} uploads={uploads.filter(each => each.reel === reel.id)} control={control} onFiles={onFiles} install={install} />
-  else if (mode === 'manual') content = <Manual studio={studio} note={note} selected={selected} select={select} zoom={zoom} setZoom={setZoom} edit={edit} mark={mark} dirty={saved === reel.rev || phase === 'stale'} goText={clip => { setTab('text'); setWord(`${clip.clip}/${clip.words[0].id}`); clock.seek(clip.words[0].start); requestAnimationFrame(() => box.current?.querySelector(`[data-word="${clip.clip}/${clip.words[0].id}"]`)?.scrollIntoView({ block: 'center' })) }} />
+  else if (mode === 'manual') content = <Manual studio={studio} note={note} selected={selected} select={select} zoom={zoom} setZoom={setZoom} edit={edit} mark={mark} dirty={saved === reel.rev || phase === 'stale'} goText={clip => { const word = clip.words.find(each => each.text.trim()), key = `${clip.clip}/${word.id}`; setTab('text'); setWord(key); clock.seek(word.start); requestAnimationFrame(() => box.current?.querySelector(`[data-word="${key}"]`)?.scrollIntoView({ block: 'center' })) }} />
   else content = <Auto studio={studio} note={note} onPick={shot => { select(shot.id); mark(shot.start, `${nameOf(t, find(reel, shot.id))}: `) }} />
 
   const working = phase === 'fetch' || phase === 'transcribe' || phase === 'work'
@@ -270,7 +270,7 @@ export function Studio({ ctx, net, news }) {
         {phase === 'final' ? <button className="btn pri" data-act="download" disabled={offline || Boolean(saved?.percent != null)} onClick={download}>{saved?.percent != null ? t('downloading', saved.percent) : t('download')}</button>
           : !reel.video ? <button className="btn pri" data-act="draft" disabled={!editable} onClick={() => make('draft')}>{t('makeDraft')}</button>
             : <button className="btn pri" data-act="final" disabled={!editable} onClick={() => make('final')}>{t('makeFinal')}</button>}</>
-  const tabs = [['edit', t(mode === 'auto' ? 'tabEdit' : 'tabTracks')], ['text', t('tabText')], ['brief', t('tabBrief'), reel?.brief.tasks.length ? `${reel.brief.tasks.filter(task => task.state === 'done').length}/${reel.brief.tasks.length + reel.brief.gaps.length}` : ''], ['files', t('tabFiles'), reel ? String(reel.sources.length) : '']]
+  const tabs = [['edit', t(mode === 'auto' ? 'tabEdit' : 'tabTracks')], ['text', t('tabText')], ['brief', t('tabBrief'), reel?.brief.tasks.length ? `${reel.brief.tasks.filter(task => task.state === 'done').length}/${reel.brief.tasks.length}` : ''], ['files', t('tabFiles'), reel ? String(reel.sources.length) : '']]
   const arrows = event => { const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key]; if (!step) return; event.preventDefault(); const at = tabs.findIndex(each => each[0] === tab), next = tabs[(at + step + tabs.length) % tabs.length][0]; open(next); event.currentTarget.querySelector(`[data-tab="${next}"]`)?.focus() }
   const close = () => { setMenu(false); opener.current?.focus() }
   const walk = event => {
@@ -283,7 +283,7 @@ export function Studio({ ctx, net, news }) {
   }
   const escape = event => { if (event.key === 'Escape') { if (menu) return close(); select(null); setWord('') } }
 
-  return <section className="reel-studio" data-touch={touch || undefined} data-phase={phase} aria-label={t('studio')} ref={box} onKeyDown={escape}><div className="studio">
+  return <section className="reel-studio" lang={lang} data-cyrillic={lang === 'ru' || /[а-яё]/i.test(title + (reel?.brief.text ?? '')) || undefined} data-touch={touch || undefined} data-phase={phase} aria-label={t('studio')} ref={box} onKeyDown={escape}><div className="studio">
     <header className="st-head"><button className="st-title" onClick={() => { setMenu(!menu); net.reels().then(setList, () => {}) }} disabled={!list?.length && !reel} aria-expanded={Boolean(menu && list)} ref={opener} aria-haspopup="menu" aria-label={reel ? t('otherReels', title) : title}><b>{title}</b>{reel && <Icon name="down" />}</button>
       {reel && <div className="seg" role="group" aria-label={t('who')}>{['auto', 'manual'].map(value => <button key={value} data-mode={value} onClick={() => turn(value)} aria-pressed={mode === value}>{t(value)}</button>)}</div>}</header>
     {(reel || offline) && <div className="st-status" style={{ '--c': tone }} data-live={alive || undefined}><span className="dot" /><span role="status">{state}</span><span className="mono">{versions}</span></div>}
