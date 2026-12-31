@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 from conftest import Bench
 
-from reelsmaker import brand, checks, cutting, render
+from reelsmaker import brand, checks, cutting, render, schema
 from reelsmaker.ops import EditRefused
 from reelsmaker.project import Project, reading_time
 from reelsmaker.repeats import compare
@@ -150,6 +150,28 @@ def test_a_part_of_a_line_can_stand_out(kettle):
     assert [note["code"] for note in answer["notes"]] == ["accent_lost"]
     with pytest.raises(EditRefused, match="accent"):
         kettle.edit({**change, "props": {"accent": "颜色"}})
+
+
+@pytest.mark.parametrize(
+    ("text", "accent", "place"),
+    [
+        ("三个常见错误", "错误！", [0, "错误"]),
+        ("用iPhone手机拍视频", "iphone手机", [0, "iPhone手机"]),
+        ("买水壶 用IPHONE手机拍", "“iPhone手机”", [1, "IPHONE手机"]),
+        ("สามข้อผิดพลาดวันนี้เท่านั้น", "วันนี้", [0, "วันนี้"]),
+        ("Три ошибки", "ОШИБКИ!", 1),
+    ],
+)
+def test_the_part_that_stands_out_is_written_as_in_the_text(kettle, text, accent, place):
+    """The page looks for it in the text as it is: with other marks or capitals it would find
+    nothing and mark the whole line."""
+    props = {"text": text, "accent": accent}
+    kettle.edit({"op": "add_scene", "type": "hook", "at": "start", "props": props})
+    assert render.stage_of(kettle.project, kettle.reel)["scenes"][0]["accent"] == place
+    kettle.edit({"op": "set", "cover": {"text": text}})  # it takes the word of the hook
+    assert schema.cover_accent(kettle.reel.data) == place
+    kettle.edit({"op": "remove_scene", "scene": "g1"}, {"op": "set", "cover": {"accent": accent}})
+    assert schema.cover_accent(kettle.reel.data) == place
 
 
 # --- time and checks ---
