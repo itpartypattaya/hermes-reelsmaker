@@ -4,8 +4,10 @@ like a name of the lists and are none, "афера" beside "оффер". Run it 
     python tools/ordinary.py ru FOLDER/ru_RU
     python tools/ordinary.py en FOLDER/en_US
 
-The second argument is a Hunspell dictionary without its ending, .dic and .aff: LibreOffice and
-many editors bring them. The dictionary itself is not kept here, only the few words found in it.
+The second argument is a Hunspell dictionary without its ending, .dic and .aff. Both are at
+https://github.com/LibreOffice/dictionaries, folders `ru_RU` and `en`. They are not kept here, only
+the few words found in them; the en_US of 2006 that some programs bring is under the LGPL, do not
+take that one.
 """
 
 from __future__ import annotations
@@ -23,7 +25,10 @@ from reelsmaker import ear, spelling  # noqa: E402
 FROM = {
     "ru": """# Out of the Russian Hunspell dictionary, (c) 1997-2008 Alexander I. Lebedev. Modified:
 # only these words are left. The licence: reelsmaker/licenses/hunspell-ru.txt
-"""
+""",
+    "en": """# Out of the en_US Hunspell dictionary 2020.12.07 made of SCOWL, (c) Kevin Atkinson and
+# others. Modified: only these words are left. The licence: reelsmaker/licenses/scowl.txt
+""",
 }
 
 
