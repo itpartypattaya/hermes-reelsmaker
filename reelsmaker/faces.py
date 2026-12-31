@@ -146,7 +146,7 @@ def measure(path: Path, photo: bool, model: Path, say: Callable[[float], None] =
         frames = 1
     else:
         known = media.probe(path)
-        width, height, frames = known.width, known.height, known.frames
+        width, height, frames = known.width, known.height, known.moves
     scale = SIDE / max(width, height)
     small = (max(2, round(width * scale)), max(2, round(height * scale)))
     chain = f"scale={small[0]}:{small[1]},pad={SIDE}:{SIDE}:0:0,format=bgr24"
@@ -191,6 +191,8 @@ def measure(path: Path, photo: bool, model: Path, say: Callable[[float], None] =
         ]
         for look in looks
     ]
+    if not photo and known.frames > frames:  # the last picture stands there while the sound goes on
+        parts += parts[-1:] * (math.ceil(known.frames / STEP) - len(parts))
     return {"width": width, "height": height, "step": STEP, "looks": parts}
 
 

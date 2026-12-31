@@ -296,7 +296,7 @@ def fake_ffmpeg(monkeypatch, does: str) -> None:
 def film(monkeypatch, frames=80) -> None:
     from reelsmaker import media
 
-    known = SimpleNamespace(width=640, height=360, frames=frames)
+    known = SimpleNamespace(width=640, height=360, frames=frames, moves=frames)
     monkeypatch.setattr(media, "probe", lambda path: known)
 
 
@@ -344,7 +344,7 @@ def test_a_photo_over_the_speech_has_no_sound_to_turn_on(talk):
 
 
 def silent(monkeypatch, talk) -> None:
-    video = SimpleNamespace(sound=False, curve="", matrix="", width=1080, height=1920)
+    video = SimpleNamespace(sound=False, curve="", matrix="", width=1080, height=1920, moves=900)
     monkeypatch.setattr(render.media, "probe", lambda path: video)
     (talk.project.folder / "sources").mkdir(exist_ok=True)
     for source in talk.reel.data["sources"]:

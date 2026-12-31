@@ -4,7 +4,7 @@ import sys
 from types import SimpleNamespace
 
 import pytest
-from films import ffmpeg, film, needs_ffmpeg
+from films import ffmpeg, film, needs_ffmpeg, standing
 
 pytest.importorskip("av", reason="files are read with PyAV")
 np = pytest.importorskip("numpy", reason="comes with faster-whisper")
@@ -192,6 +192,29 @@ def test_a_second_hearing_that_says_something_else_is_doubted(monkeypatch, tmp_p
 def test_a_short_sound_at_the_edge_that_nobody_understood_is_named():
     words = [speech.Heard("привет", 1, 2, 1)]
     assert speech.unowned([(0.2, 0.4), (1, 2)], words) == [(0.2, 0.4)]
+
+
+def test_words_over_a_standing_screen_come_into_the_reel(empty, tmp_path, monkeypatch):
+    """The pictures of the recording end at 3 s, its sound at 8 s."""
+    source = media.take(empty.project, standing(tmp_path / "screen.mp4"))
+    said = [speech.Heard("вот", 1, 1.5, 1), speech.Heard("итог", 6, 6.5, 1)]
+    heard = {}
+
+    def hear(sound, *others):
+        heard["seconds"] = len(sound) / speech.RATE
+        return said, "ru"
+
+    monkeypatch.setattr(speech, "stretches", lambda sound: [(1, 1.5), (6, 6.5)])
+    monkeypatch.setattr(speech, "installed", lambda home: ["tinyasr"])
+    monkeypatch.setattr(speech, "language_of", lambda sound, home: "ru")
+    monkeypatch.setattr(speech, "hear", hear)
+    monkeypatch.setattr(jobs, "_free_memory", lambda: 8000)
+    jobs._prepare(empty.project, {"options": {}}, lambda **state: None)
+    assert heard["seconds"] == pytest.approx(8, abs=0.1)
+    empty.edit({"op": "add_clip", "src": source["id"], "from": "w2", "to": "w2", "after": "end"})
+    first, last = empty.reel.span(empty.reel.data["clips"][0])
+    assert first <= 180, "the whole word is there"
+    assert last >= 195
 
 
 def test_speech_without_a_single_word_is_not_called_silence(empty, tmp_path, monkeypatch):

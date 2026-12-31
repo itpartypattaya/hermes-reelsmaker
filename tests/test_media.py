@@ -4,7 +4,7 @@ import hashlib
 import io
 
 import pytest
-from films import ffmpeg, film, needs_ffmpeg
+from films import ffmpeg, film, needs_ffmpeg, number, standing
 
 pytest.importorskip("av", reason="files are read with PyAV")
 Image = pytest.importorskip("PIL.Image", reason="photos are read with Pillow")
@@ -124,6 +124,43 @@ def test_half_of_a_screen_recording_is_refused(empty, tmp_path):
     with pytest.raises(media.BadFile, match="half.mkv"):
         media.take(empty.project, half)
     assert media.take(empty.project, whole)["frames"] == pytest.approx(180, abs=2)
+
+
+RECORDINGS = ["still.mp4", "still.mkv", "still.webm", "browser.webm", "browser.mkv"]
+
+
+@pytest.mark.parametrize("name", RECORDINGS)
+def test_what_is_said_over_a_standing_screen_belongs_to_the_film(empty, tmp_path, name):
+    """Three seconds of pictures and eight of sound: the last picture stands there to the end."""
+    path = standing(tmp_path / name)
+    assert media.take(empty.project, path)["frames"] == pytest.approx(240, abs=2)
+    for frame in (100, 200, 235):
+        shown = media.still(path, frame).convert("L")
+        assert number(shown.tobytes()) == 89
+    with pytest.raises(media.BadFile, match="shorter"):
+        media.still(path, 300)
+
+
+@pytest.mark.parametrize("missing", [0.7, 0.2])
+def test_a_recording_with_a_standing_end_that_broke_off_is_refused(empty, tmp_path, missing):
+    """It says how long it is, and the sound ends long before: with the pictures or after them."""
+    import av
+
+    whole = standing(tmp_path / "whole.mkv")
+    with av.open(str(whole)) as file:
+        places = [(p.time_base * p.pts, p.pos) for p in file.demux() if p.pts is not None]
+    part = tmp_path / "part.mkv"
+    part.write_bytes(
+        whole.read_bytes()[: next(at for time, at in places if time >= 8 * (1 - missing))]
+    )
+    with pytest.raises(media.BadFile, match="part.mkv"):
+        media.take(empty.project, part)
+
+
+def test_a_sound_that_is_a_little_longer_adds_no_frame(empty, tmp_path):
+    """As in nearly every file of a phone."""
+    path = standing(tmp_path / "phone.mp4", 3, 3.8)
+    assert media.take(empty.project, path)["frames"] == 90
 
 
 def test_a_list_of_files_in_the_clothes_of_a_video_is_refused(films, tmp_path):

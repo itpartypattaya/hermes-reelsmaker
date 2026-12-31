@@ -8,7 +8,7 @@ import time
 
 import pytest
 from conftest import words
-from films import ffmpeg, film, needs_ffmpeg, number
+from films import ffmpeg, film, needs_ffmpeg, number, standing
 
 from reelsmaker import checks, faces, framing, render
 from reelsmaker.project import _write
@@ -248,6 +248,12 @@ def test_faces_stand_at_their_moment_when_the_picture_begins_after_the_sound(fin
     seen = lefts(faces.measure(late, False, tmp_path / "model"))
     # A look at every 8th frame of the film; its pictures come 15 frames late.
     assert seen == [0, 0, *range(1, 90, 8)]
+
+
+@needs_ffmpeg
+def test_the_face_on_a_standing_screen_stays_there_to_the_end(finder, tmp_path):
+    seen = lefts(faces.measure(standing(tmp_path / "screen.mp4"), False, tmp_path / "model"))
+    assert seen == [*range(0, 90, 8), *[88] * 18]
 
 
 @needs_ffmpeg
