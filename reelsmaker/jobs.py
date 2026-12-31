@@ -28,6 +28,7 @@ from .brand import Look, home_of
 from .ops import EditRefused, edit_now, names_in, with_names
 from .project import FPS, Project, ProjectError, Reel, _patiently, _try_lock, _unlock, _write
 from .schema import montage
+from .sound import LOCAL_MIN
 from .texts import more_fonts
 
 KINDS = ("setup", "font", "fetch", "prepare", "draft", "final")
@@ -130,8 +131,14 @@ def result_path(project: Project, kind: str, reel: Reel, look: Look | None = Non
         # a font that has come draws the characters otherwise
         look = look or Look(project, reel.data.get("brand"))
         shown += sorted(more_fonts(project, reel, look))
-    measured = [faces.known(project, reel.sources[name]) is not None for name in sorted(used)]
+    measured = [
+        "failed" if faces.failed(project, source) else faces.known(project, source) is not None
+        for source in (reel.sources[name] for name in sorted(used))
+    ]
     shown.append(measured)  # a title stands elsewhere once the faces are known
+    talk = [wordless_talk(project, reel, clip) for clip in reel.data["clips"]]
+    if any(talk):  # and such a clip sounds otherwise once somebody has listened to it
+        shown.append(talk)
     what = json.dumps(shown, sort_keys=True).encode()
     mark = hashlib.sha256(what).hexdigest()[:6]
     return project.folder / "out" / f"{project.id}-{kind}-{rev}-{mark}{SUFFIX.get(kind, '.mp4')}"
@@ -227,8 +234,11 @@ def _is_whole(project: Project, reel: Reel) -> bool:
 
 
 def _unmeasured(project: Project, reel: Reel) -> list[dict]:
+    """Where faces are still to be looked for. A film that could not be read is tried again only
+    with the next `prepare`: with every draft it would cost the same time for nothing."""
     used = {item["src"] for item in reel.data["clips"] + reel.data["inserts"]}
-    return [source for source in faces.unseen(project) if source["id"] in used]
+    new = [source for source in faces.unseen(project) if source["id"] in used]
+    return [source for source in new if not faces.failed(project, source)]
 
 
 def found(
@@ -938,6 +948,20 @@ def analysis(project: Project, source_id: str) -> dict | None:
         return None
     words = film.get("transcript")
     return note if words is None or note.get("transcript", words) == words else None
+
+
+def wordless_talk(project: Project, reel: Reel, clip: dict) -> list[tuple[int, int]]:
+    """Where somebody speaks in a clip that was not chosen by its words, in frames from its
+    beginning; [] when it is too little to measure."""
+    if "from" in clip:
+        return []
+    first, last = reel.span(clip)
+    note = analysis(project, clip["src"]) or {}
+    spans = [(round(a * FPS) - first, round(b * FPS) - first) for a, b in note.get("speech", [])]
+    spans = [(max(0, a), min(last - first, b)) for a, b in spans]
+    spans = [span for span in spans if span[1] > span[0]]
+    enough = sum(b - a for a, b in spans) >= LOCAL_MIN * FPS
+    return spans if enough else []
 
 
 def heard_otherwise(project: Project, reel: Reel, source_id: str) -> list[dict]:

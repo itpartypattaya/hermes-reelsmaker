@@ -547,6 +547,12 @@
     }
     return out;
   };
+  var setSmall = (text, font, size, wide) => {
+    const width = (part) => measureText({ text: part, fontFamily: font, fontSize: 100, fontWeight: 500 }).width / 100;
+    const fits = (parts) => (wide - 8) / Math.max(...parts.map(width));
+    return Math.floor(Math.min(Math.max(40, Math.min(size * 0.42, fits(text.split(`
+`)))), fits(text.split(/[ \n]/).flatMap((word) => hasSigns(word) ? wordsIn(word) : [word]))));
+  };
   var sign = (data) => {
     let h = data.length;
     for (let i = 0;i < data.length; i++)
@@ -636,10 +642,22 @@
           boxes.push({ box, k: 0 });
         }
         at.lines.forEach((t, k) => line(t, k, { ...large, color }));
-        if (s.small)
-          line(s.small.split(`
+        if (s.small) {
+          const small = s.small.split(`
 `).map(glue).join(`
-`), at.lines.length, { fontFamily: body, fontWeight: "500", fontSize: px(Math.max(40, at.small)), lineHeight: "1.3", marginTop: "36px", color });
+`);
+          line(small, at.lines.length, {
+            fontFamily: body,
+            fontWeight: "500",
+            fontSize: px(setSmall(small, body, at.size, rule.wide)),
+            lineHeight: "1.3",
+            marginTop: "36px",
+            maxWidth: px(rule.wide),
+            whiteSpace: "pre-wrap",
+            textWrap: "balance",
+            color
+          });
+        }
       } else {
         col.style.top = px(at.top);
         if (s.small)

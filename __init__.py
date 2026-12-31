@@ -371,7 +371,11 @@ def _tasks_open(reel: Reel) -> list[dict]:
 def _faces(project: Project, source: dict) -> str:
     note = faces.known(project, source)
     if note is None:
-        return "not looked for yet"
+        return (
+            "the film cannot be read to its end"
+            if faces.failed(project, source)
+            else "not looked for yet"
+        )
     who = faces.subject(note, 0, source.get("frames", 1))
     if who is None:
         return "nobody"

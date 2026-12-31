@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import statistics
 import subprocess
@@ -150,7 +151,9 @@ def measure(path: Path, photo: bool, model: Path, say: Callable[[float], None] =
     small = (max(2, round(width * scale)), max(2, round(height * scale)))
     chain = f"scale={small[0]}:{small[1]},pad={SIDE}:{SIDE}:0:0,format=bgr24"
     if not photo:
-        chain = f"fps={FPS}/{STEP}:round=up,{chain}"
+        # Counted from the start of the film: when its picture begins later than its sound, the
+        # looks before that are at the first picture and not at a later one.
+        chain = f"fps={FPS}/{STEP}:start_time=0:round=up,{chain}"
     command = ["ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe"]
     command += ["-i", str(path), "-map", "0:V:0", "-vf", chain]
     command += ["-frames:v", "1"] if photo else []
@@ -160,7 +163,7 @@ def measure(path: Path, photo: bool, model: Path, say: Callable[[float], None] =
     reader = subprocess.Popen(
         command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL
     )
-    watch = Watch(reader, HUNG)
+    watch = Watch(reader, HUNG, most=math.inf)  # an hour of film is long work and not a hung one
     code = None
     try:
         while len(raw := reader.stdout.read(size)) == size:
@@ -237,13 +240,23 @@ def _note_path(project: Project, source_id: str) -> Path:
     return project.folder / "analysis" / f"{source_id}-faces.json"
 
 
-def known(project: Project, source: dict) -> dict | None:
-    """What was measured in this source; None while nobody has looked."""
+def _note(project: Project, source: dict) -> dict:
     path = _note_path(project, source["id"])
     if not path.exists():
-        return None
+        return {}
     note = json.loads(_patiently(path.read_bytes).decode("utf-8"))
-    return note if note.get("sha256") == source["sha256"] else None
+    return note if note.get("sha256") == source["sha256"] else {}
+
+
+def known(project: Project, source: dict) -> dict | None:
+    """What was measured in this source; None while nobody has looked."""
+    note = _note(project, source)
+    return note if "looks" in note else None
+
+
+def failed(project: Project, source: dict) -> bool:
+    """Somebody has looked, and the file could not be read to its end."""
+    return "failed" in _note(project, source)
 
 
 def unseen(project: Project) -> list[dict]:
@@ -252,7 +265,10 @@ def unseen(project: Project) -> list[dict]:
 
 
 def find(project: Project, sources: list[dict], say: Callable[[float], None]) -> None:
-    """Measure what is not measured yet. Raises NoFaceModel when there is nothing to do it with."""
+    """Measure what is not measured yet. Raises NoFaceModel when there is nothing to do it with.
+    A film that cannot be measured is noted down as such: the reel is made without its faces."""
+    from .media import BadFile
+
     model = model_path(project)
     for number, source in enumerate(sources):
 
@@ -260,7 +276,10 @@ def find(project: Project, sources: list[dict], say: Callable[[float], None]) ->
             say((number + share) / len(sources))
 
         part(0)
-        note = measure(project.folder / source["file"], source["kind"] == "photo", model, part)
+        try:
+            note = measure(project.folder / source["file"], source["kind"] == "photo", model, part)
+        except BadFile as error:
+            note = {"failed": str(error)}
         path = _note_path(project, source["id"])
         path.parent.mkdir(exist_ok=True)
         _write(path, {"sha256": source["sha256"], **note})

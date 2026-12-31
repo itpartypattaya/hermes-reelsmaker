@@ -4,8 +4,11 @@ The measurement itself needs a face; here its answers are written by hand. That 
 what OpenCV finds was compared on real films, which stay on the machine they were filmed for.
 """
 
+import time
+
 import pytest
 from conftest import words
+from films import ffmpeg, film, needs_ffmpeg, number
 
 from reelsmaker import checks, faces, framing, render
 from reelsmaker.project import _write
@@ -205,6 +208,101 @@ def test_the_offered_cameras_change_the_size_from_clip_to_clip(talk):
     assert offered[0]["camera"]["zoom"][1] != offered[1]["camera"]["zoom"][0]
     talk.edit(*offered)
     assert framing.offer(talk.project, talk.reel, "full") == [], "what the person has is left alone"
+
+
+# --- the measuring of a real film, with a made-up finder in place of the model ---
+
+
+@pytest.fixture
+def finder(monkeypatch):
+    """Finds one sure face; its left edge is the number of the picture, in thousandths."""
+    np = pytest.importorskip("numpy", reason="the pictures are read with numpy")
+    pytest.importorskip("av", reason="files are read with PyAV")
+    pytest.importorskip("psutil", reason="processes are watched through psutil")
+
+    class Finder:
+        slow = 0.0
+
+        def __init__(self, model):
+            pass
+
+        def look(self, picture):
+            time.sleep(self.slow)
+            grey = np.asarray(picture)[:640, :360].mean(axis=2).astype(np.uint8)
+            return [[number(grey.tobytes(), 360, 640) * 0.36, 100.0, 30.0, 40.0, 0.95]]
+
+    monkeypatch.setattr(faces, "Finder", Finder)
+    return Finder
+
+
+def lefts(note: dict) -> list[int]:
+    return [round(look[0][0] * 1000) for look in note["looks"]]
+
+
+@needs_ffmpeg
+def test_faces_stand_at_their_moment_when_the_picture_begins_after_the_sound(finder, tmp_path):
+    whole = film(tmp_path / "whole.mp4", 3)
+    late = tmp_path / "late.mp4"
+    begin = ("-itsoffset", 0.5, "-i", whole, "-i", whole, "-map", "0:v", "-map", "1:a")
+    ffmpeg(*begin, "-c", "copy", late)
+    seen = lefts(faces.measure(late, False, tmp_path / "model"))
+    # A look at every 8th frame of the film; its pictures come 15 frames late.
+    assert seen == [0, 0, *range(1, 90, 8)]
+
+
+@needs_ffmpeg
+def test_a_long_search_for_faces_is_not_ended(finder, tmp_path, monkeypatch):
+    """The limit of the renderer for one piece of the reel, 30 minutes, is here one second."""
+    monkeypatch.setattr(render.Watch.__init__, "__defaults__", (1.0,))
+    monkeypatch.setattr(finder, "slow", 0.2)
+    # Large enough not to be read ahead into the pipe as a whole.
+    note = faces.measure(film(tmp_path / "long.mp4", 4), False, tmp_path / "model")
+    assert lefts(note) == [*range(0, 120, 8)]
+
+
+@needs_ffmpeg
+def test_a_film_that_cannot_be_read_to_its_end_does_not_stop_the_reel(finder, empty, tmp_path):
+    """A download that was cut off: the place for all of it was taken at once, so the file has its
+    whole length and its list of pictures, and nothing but zeros after the beginning."""
+    from reelsmaker import jobs, media
+
+    whole = film(tmp_path / "whole.mp4", 3)
+    content = bytearray(whole.read_bytes())
+    begin, end = content.index(b"mdat") + 4, content.index(b"moov")
+    came = begin + (end - begin) // 10
+    content[came:end] = bytes(end - came)
+    (tmp_path / "damaged.mp4").write_bytes(content)
+    media.take(empty.project, tmp_path / "damaged.mp4")
+    media.take(empty.project, whole)
+    empty.edit(
+        {"op": "add_clip", "src": "s2", "in": 0, "out": 30, "after": "end"},
+        {"op": "add_clip", "src": "s1", "in": 0, "out": 6, "after": "end"},
+    )
+    steps = []
+    jobs._find_faces(empty.project, empty.reel, lambda **now: steps.append(now))
+    assert faces.known(empty.project, empty.reel.sources["s2"]), "the other film was looked at"
+    told = checks.drawn(empty.project, empty.reel, [])
+    assert [(found["code"], found["at"], found["ids"]) for found in told] == [
+        ("no_face", 30, ["s1"])
+    ]
+    assert "cannot be read to its end" in told[0]["text"]
+    steps.clear()
+    jobs._find_faces(empty.project, empty.reel, lambda **now: steps.append(now))
+    assert steps == [], "the next draft does not spend the same time again"
+    assert faces.unseen(empty.project), "but the next prepare does"
+
+
+def test_a_draft_made_without_the_model_is_not_the_one_of_a_failed_search(talk):
+    """It says that the model is missing, and by now it is there."""
+    from reelsmaker import jobs
+
+    before = jobs.result_path(talk.project, "draft", talk.reel)
+    source = talk.reel.sources["s1"]
+    path = talk.project.folder / "analysis" / "s1-faces.json"
+    path.parent.mkdir(exist_ok=True)
+    _write(path, {"sha256": source["sha256"], "failed": "s1.mp4 cannot be read to its end"})
+    assert jobs.result_path(talk.project, "draft", talk.reel) != before
+    assert faces.failed(talk.project, source) and not faces.known(talk.project, source)
 
 
 def test_the_model_is_not_fetched_by_itself(talk, monkeypatch, tmp_path):
