@@ -1046,6 +1046,15 @@ def test_after_a_font_the_old_video_stays_and_an_update_is_offered(screen, talk,
     assert look(screen, talk)["phase"] == "draft"
 
 
+def test_a_font_for_another_reel_leaves_a_finished_draft_as_it_is(screen, talk, monkeypatch):
+    video(talk, "base", talk.reel.rev)
+    note = result_path(talk.project, "base", talk.reel).with_suffix(".json")
+    note.write_text(json.dumps({"drawn": [], "fonts": []}), encoding="utf-8")
+    noto = sys.modules[screen.backend.view.Engine.__module__].noto
+    comes(monkeypatch, brand.home_of(talk.project), "noto-sans-sc", covering("水壶"), noto)
+    assert look(screen, talk)["phase"] == "draft"
+
+
 # --- calm: long work, slow machines, things left behind ---------------------------------------
 
 

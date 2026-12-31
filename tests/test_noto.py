@@ -303,7 +303,7 @@ def finished(bench: Bench) -> tuple[Path, Path]:
     for file in files:
         file.parent.mkdir(exist_ok=True)
         file.write_bytes(b"film")
-    fonts = render.stage_of(bench.project, bench.reel)["fonts"].get("more", [])
+    fonts = sorted(render.stage_of(bench.project, bench.reel)["fonts"].get("more", []))
     note = {"drawn": [{"code": "no_letter", "text": "The font has no 😀", "at": 0}], "fonts": fonts}
     files[1].with_suffix(".json").write_text(json.dumps(note), encoding="utf-8")
     return files[0], files[1]
@@ -329,6 +329,36 @@ def test_after_the_font_the_old_draft_is_still_there_and_is_an_old_one(root, mon
     assert begun == ["draft"]
     new, _ = finished(bench)
     assert new != draft and not jobs.font_has_come(bench.project, bench.reel)
+
+    (bench.project.folder / "jobs" / "state.json").unlink()  # that work has ended
+    noto.path_of(home_of(bench), "noto-sans-sc").write_bytes(b"")
+    jobs.start(bench.project, "draft", wait=0)
+    assert begun == ["draft", "draft"], "or the offer to update would do nothing"
+
+
+def test_the_renderer_leaves_word_of_the_fonts_it_drew_with(root, monkeypatch):
+    """Otherwise every draft with such a font would be an old one for ever. A font that comes
+    while the reel is drawn is not in the picture yet."""
+    bench = speaking(root, ["서울", "买"], lang="ko")
+    comes(monkeypatch, home_of(bench), "noto-sans-kr", covering("서울"))
+
+    def draw(meanwhile=lambda: None) -> None:
+        def made(job, folder, out, kind, base, say, cover):
+            meanwhile()
+            for file in (out, base):
+                file.write_bytes(b"film")
+            return {"used": [], "texts": [], "title": None}
+
+        monkeypatch.setattr(render, "render", made)
+        monkeypatch.setattr(render.media, "probe", lambda path: None)
+        jobs._draw(bench.project, bench.reel, "draft", lambda **news: None)
+
+    draw()
+    assert not jobs.font_has_come(bench.project, bench.reel)
+    draw(lambda: comes(monkeypatch, home_of(bench), "noto-sans-sc", covering("买")))
+    assert jobs.font_has_come(bench.project, bench.reel)
+    draw()
+    assert not jobs.font_has_come(bench.project, bench.reel), "two fonts, in whatever order"
 
 
 # --- the download -----------------------------------------------------------------------------
