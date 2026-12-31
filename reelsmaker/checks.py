@@ -71,7 +71,11 @@ def _other_writing(project: Project, reel: Reel, look: brand.Look) -> list[dict]
     texts = texts_of(reel, look)
     out = []
     for name, signs in _to_offer(project, reel, texts).items():
-        found = [(where, at) for _, where, at, text in texts if set(signs) & set(text)]
+        found = [
+            (where, at)
+            for path, where, at, text in texts
+            if (here := "".join(c for c in text if c in signs)) and noto.lost_in(path, here)
+        ]
         some = " ".join(signs[:5]) + (" and others" if len(signs) > 5 else "")
         text = (
             f"The font has no {some}: they are drawn with whatever font this machine has, or as "
@@ -87,8 +91,9 @@ def _other_writing(project: Project, reel: Reel, look: brand.Look) -> list[dict]
 
 def _to_offer(project: Project, reel: Reel, texts: list) -> dict[str, str]:
     """{Noto font that is not here: the characters that wait for it}."""
-    here = noto.installed(brand.home_of(project))
-    needed = noto.lacking([(path, text) for path, _, _, text in texts], reel.data.get("lang"))
+    home = brand.home_of(project)
+    here = noto.installed(home)
+    needed = noto.lacking([(path, text) for path, _, _, text in texts], reel.data.get("lang"), home)
     return {name: signs for name, signs in needed.items() if name not in here}
 
 
@@ -407,12 +412,19 @@ def _pale(texts: list[dict]) -> list[dict]:
 def _letters(project: Project, reel: Reel, texts: list[dict], look: brand.Look) -> list[dict]:
     """What no font of ours has drawn. What a font to download would draw is told by `written`."""
     more = more_fonts(project, reel, look).values()
-    told = "".join(_to_offer(project, reel, texts_of(reel, look)).values())
+    all_of_it = texts_of(reel, look)
+    told = "".join(_to_offer(project, reel, all_of_it).values())
     lacks: dict[Path, dict] = {}
+    rows = []
     for text in texts:
-        path = look.fonts["body" if text["kind"] == "captions" else "heading"]
+        if text["kind"] == "cta":  # its two lines are in two fonts
+            rows += [(path, line, text) for path, name, _, line in all_of_it if name == text["id"]]
+        else:
+            role = "body" if text["kind"] == "captions" else "heading"
+            rows.append((look.fonts[role], text["text"], text))
+    for path, line, text in rows:
         try:
-            gone = missing(path, text["text"])
+            gone = missing(path, line)
             for other in more:
                 gone = missing(other, gone)
         except BadFont:

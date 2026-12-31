@@ -10,8 +10,10 @@ chooses the file, and when that says nothing, the characters themselves.
 
 from __future__ import annotations
 
+import hashlib
 import re
 from collections.abc import Callable, Iterable
+from functools import lru_cache
 from pathlib import Path
 from typing import NamedTuple
 
@@ -19,7 +21,8 @@ from . import fetch
 from .fonts import BadFont, letters, missing
 from .project import ProjectError
 
-SOURCE = "https://raw.githubusercontent.com/google/fonts/"  # OFL 1.1, a copy beside every font
+HOST = "raw.githubusercontent.com"
+SOURCE = f"https://{HOST}/google/fonts/"  # OFL 1.1, a copy beside every font
 VERSION = "d50d12f162efc7bde4ce60f64b03949c56c9f317"
 
 
@@ -89,10 +92,21 @@ FONTS = {
         "7abbbfbe2514105d7ce94937aee3feb2ba89b73a256c8b77b5866bd9b83e32ec",
     ),
 }
-KANA = re.compile("[\u3041-\u30ff\u31f0-\u31ff\uff66-\uff9f]")
+# Letters alone: Chinese has the marks ・ and ー too.
+KANA = re.compile(
+    "[\u3041-\u3096\u309d-\u309f\u30a1-\u30fa\u30fd-\u30ff\u31f0-\u31ff\uff66-\uff6f\uff71-\uff9d]"
+)
 # Chinese characters, kana and the punctuation they share.
+HAN = re.compile("[\u4e00-\u9fff]")
 EAST = re.compile(
     "[\u2e80-\u312f\u3190-\u4dbf\u4e00-\u9fff\uf900-\ufaff\uff00-\uffef\U00020000-\U000323af]"
+)
+LARGEST = "noto-sans-sc"
+TAGS = (
+    ({"hant"}, "noto-sans-tc"),
+    ({"hans"}, "noto-sans-sc"),
+    ({"yue", "tw", "hk", "mo"}, "noto-sans-tc"),
+    ({"cn", "sg"}, "noto-sans-sc"),
 )
 SCRIPTS = {
     "noto-sans-kr": re.compile("[\u1100-\u11ff\u3130-\u318f\ua960-\ua97f\uac00-\ud7ff]"),
@@ -110,28 +124,42 @@ class NoFont(ProjectError):
 # --- which one --------------------------------------------------------------------------------
 
 
-def lacking(texts: Iterable[tuple[Path, str]], lang: str | None) -> dict[str, str]:
+def lacking(
+    texts: Iterable[tuple[Path, str]], lang: str | None, home: Path | None = None
+) -> dict[str, str]:
     """{name of a Noto font: the characters that are its business}, for texts with the font each
-    of them is written in. `lang` is the language of the reel."""
+    of them is written in. `lang` is the language of the reel; `home` has the fonts that came.
+
+    The browser takes the first font that has a character, so the order matters: the one of the
+    language goes first, then the largest, then the others as they stand in FONTS."""
     foreign: dict[Path, str] = {}
-    whole = ""
     for path, text in texts:
         if signs := "".join(filter(_script, text)):
             foreign[path] = foreign.get(path, "") + signs
-            whole += signs
     # Russian and English end here, no file is opened for them.
-    gone = ""
+    gone = whole = ""
     for path, signs in foreign.items():
-        try:
-            gone += missing(path, signs)
-        except BadFont:  # a font of the brand that was damaged since it came in
-            gone += signs
+        if lost := lost_in(path, signs):  # what has its font says nothing of the rest
+            gone += lost
+            whole += signs
     east = _east(whole, lang)
-    out: dict[str, str] = {}
+    found: dict[str, str] = {}
     for char in dict.fromkeys(gone):
         name = east if (script := _script(char)) == "east" else script
-        out[name] = out.get(name, "") + char
-    return out
+        found[name] = found.get(name, "") + char
+    if home and east in found and east in installed(home):
+        # Korean and Japanese fonts have only a part of the Chinese characters, the largest has all.
+        rest = "".join(HAN.findall(missing(path_of(home, east), found[east])))
+        if rest and east != LARGEST:
+            found[LARGEST] = rest
+    return {name: found[name] for name in dict.fromkeys([east, LARGEST, *FONTS]) if name in found}
+
+
+def lost_in(path: Path, signs: str) -> str:
+    try:
+        return missing(path, signs)
+    except BadFont:  # a font of the brand that was damaged since it came in
+        return signs
 
 
 def _script(char: str) -> str:
@@ -143,10 +171,12 @@ def _script(char: str) -> str:
 
 def _east(text: str, lang: str | None) -> str:
     """Whose drawing of the characters that Chinese, Japanese and Korean have in common."""
-    lang = (lang or "").lower()
-    if lang in ("yue", "zh-tw", "zh-hk", "zh-mo", "zh-hant"):
-        return "noto-sans-tc"
-    kin, korean = lang.partition("-")[0], SCRIPTS["noto-sans-kr"]
+    parts = re.split("[-_]", (lang or "").lower())
+    kin, korean = parts[0], SCRIPTS["noto-sans-kr"]
+    if kin in ("zh", "yue"):  # zh-hant-hk: the writing is stronger than the place
+        for signs, name in TAGS:
+            if signs & set(parts):
+                return name
     if kin == "ja" or (kin not in ("zh", "ko") and KANA.search(text)):
         return "noto-sans-jp"
     if kin == "ko" or (kin != "zh" and korean.search(text)):
@@ -198,7 +228,23 @@ def path_of(home: Path, name: str) -> Path:
 
 
 def installed(home: Path) -> list[str]:
-    return [name for name in FONTS if path_of(home, name).exists()]
+    """Those that are here and whole: no browser draws with a damaged one."""
+    return [name for name in FONTS if _whole(path_of(home, name), FONTS[name])]
+
+
+def _whole(path: Path, font: Font) -> bool:
+    try:
+        facts = path.stat()
+        return facts.st_size == font.size and _sum(path, facts.st_mtime_ns) == font.sha256
+    except OSError:
+        return False
+
+
+@lru_cache(maxsize=2 * len(FONTS))
+def _sum(path: Path, changed: int) -> str:
+    """Read once for every change of the file: the Studio asks every second."""
+    with open(path, "rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
 
 
 def family(name: str) -> str:
@@ -211,7 +257,7 @@ def offered(name: str) -> str:
     font = FONTS[name]
     return (
         f"{font.title}, a free font for {font.language} (licence OFL), {font.size / 1e6:.1f} MB "
-        "from github.com, the repository google/fonts"
+        f"from {HOST}, the repository google/fonts of GitHub"
     )
 
 
@@ -224,7 +270,13 @@ def download(home: Path, name: str, tick: Callable[[int], None] = lambda have: N
     """Only after the person's yes. What has come stays, so the next try goes on from there."""
     check(name)
     try:
-        path = fetch.download(_wanted(name), folder(home), tick)
-        letters(path)
+        if name not in installed(home):
+            path_of(home, name).unlink(missing_ok=True)  # a damaged one
+        letters(fetch.download(_wanted(name), folder(home), tick))
+    except fetch.Lost as error:
+        raise NoFont(
+            f"The font {FONTS[name].title} did not come: the line to {HOST} broke. What has come "
+            "is kept: the same call goes on from there."
+        ) from error
     except (ProjectError, OSError, BadFont) as error:
         raise NoFont(f"The font {FONTS[name].title} did not come: {error}") from error
