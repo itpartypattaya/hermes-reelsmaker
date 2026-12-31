@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { dropClip, marks, moveOver, pictureAt, plan, shiftClip, shiftMusic, shots, standing, stepOver, trimClip, withCard } from '../model.js'
+import { dropClip, marks, moveOver, pictureAt, plan, shiftClip, shiftMusic, shots, standing, stepOver, textOf, trimClip, withCard } from '../model.js'
 
 // c1: words w1..w4 of s1; c2: a silent shot; c3: words w9..w11 of s1. 10 frames a word.
 const word = (n, start) => ({ id: `w${n}`, to: `w${n}`, text: `слово${n}`, start, end: start + 8 })
@@ -187,4 +187,12 @@ test('a photo has one picture, whatever the frame', () => {
 test('the ruler has few marks and always the end', () => {
   assert.deepEqual(marks(38 * 30, 6), [0, 300, 600, 900, 1140])
   assert.ok(marks(600 * 30, 6).length <= 8)
+})
+
+test('words stand with spaces between them unless the core says otherwise', () => {
+  const said = reel()
+  assert.equal(textOf(said.clips[2].words), 'слово9 слово10 слово11')
+  said.clips[2].words = ['三', '个', 'iPhone'].map((text, i) => ({ ...word(9 + i, 100 + i * 10), text, ...(i === 1 && { glue: true }) }))
+  assert.equal(textOf(said.clips[2].words), '三个 iPhone')
+  assert.match(shots(said).at(-1).said, /三个 iPhone/)
 })

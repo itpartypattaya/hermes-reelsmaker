@@ -18,13 +18,14 @@ from typing import Any
 
 from . import brand, faces, framing
 from .fonts import BadFont, missing
+from .letters import SIGN, SIGNS, joined, size
 from .project import ENTRANCE, EXIT, FPS, Project, Reel, reading_time
 from .repeats import tokens
 from .schema import SCENES
 
 EDGE = 20  # px a text may come near to a face before it is said to touch it
 SAFE = (40, 240, 980, 1510)  # what the interface of the apps leaves free: left, top, right, bottom
-MOST = 8  # words compared at a joint
+MOST, MOST_SIGNS = 8, 24  # words compared at a joint, or signs where nothing divides the words
 NAMES = {"hook": "the hook", "title": "a title", "cta": "the final card", "cover": "the cover"}
 NAMES["captions"] = "the captions"
 
@@ -113,7 +114,7 @@ def _numbers(project: Project, reel: Reel, look: brand.Look) -> list[dict]:
     for source in reel.data["sources"]:
         if "transcript" in source:
             words = project.transcript(source["transcript"]).words
-            known.append(" ".join(word.text for word in words))
+            known.append(joined(word.text for word in words))
     if slug := reel.data.get("brand"):
         known.append(brand.rules(look.place.parent.parent, slug) if not look.trouble else "")
     sure = numbers(" ".join(known))
@@ -143,12 +144,16 @@ def _joints(reel: Reel) -> list[dict]:
 
         def bare(clip: dict) -> list[str]:
             words = tokens(reel.words_of(clip).text(*reel.units(clip)))
-            return [word for word in words if any(c.isalnum() for c in word)]
+            return [word for word in words if SIGN.match(word) or any(c.isalnum() for c in word)]
 
-        left, right = bare(a)[-MOST:], bare(b)[:MOST]
+        left, right = bare(a), bare(b)
+        most = MOST_SIGNS if any(SIGN.match(word) for word in right[:MOST]) else MOST
+        left, right = left[-most:], right[:most]
         for count in range(min(len(left), len(right)), least - 1, -1):
-            said = " ".join(right[:count])
-            if left[-count:] == right[:count] and len(said) > 3:
+            said = joined(right[:count])
+            # Three Chinese signs, six Thai letters: fewer of them meet by chance.
+            enough = size(said) >= 6 if SIGN.search(said) else len(said) > 3
+            if left[-count:] == right[:count] and enough:
                 at = reel.starts[b["id"]]
                 text = f"At {_clock(at)}, where two pieces meet, “{said}” is said twice."
                 out.append(finding("twice", text, at, [a["id"], b["id"]], said))
@@ -177,7 +182,7 @@ def _time_to_read(reel: Reel) -> list[dict]:
 
 def _forbidden(reel: Reel, look: brand.Look) -> list[dict]:
     def bare(text: str) -> str:
-        words = re.findall(r"[^\W_]+", text.lower())
+        words = re.findall(rf"[{SIGNS}]|(?:(?![{SIGNS}])[^\W_])+", text.lower())
         return f" {' '.join(words)} "
 
     out = []

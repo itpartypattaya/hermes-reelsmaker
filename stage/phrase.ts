@@ -1,4 +1,4 @@
-// Ported verbatim from it-reelsmaker (MIT, same author): Phrase.tsx
+// Ported from it-reelsmaker (MIT, same author): Phrase.tsx; the words of Chinese and Japanese are added here.
 import { measureText } from "./measure";
 const NB = " ";
 // Never left hanging at the end of a line: prepositions, conjunctions, particles (typography.md, "Line breaks").
@@ -68,6 +68,11 @@ const NUM_STEM = /^(?:[\u0430-\u044f]+\u043d\u0430\u0434\u0446\u0430\u0442[\u044
 // the digits inside a name ("B2B", "MP3")
 const NUM_RE = /^[+\-\u2212~\u2248]?[$\u20ac\u00a3\u20bd\u00a5\u20b8]?\d+(?:[.,:/'\u2009]\d+)*(?:%|\u2030|[$\u20ac\u00a3\u20bd\u00a5\u20b8]|\+|[x\u00d7]|[kmb]|st|nd|rd|th|-?[\u0430-\u044f\u0451]{1,3})?$/i;
 
+// Chinese and Japanese. Goes with the word after it: a number with what it counts, "di" that makes it an ordinal. Goes
+// with the word before it: a Chinese particle, and what Japanese writes in hiragana alone, its particles and endings.
+const HAN_FIRST = /^[\u7b2c\u4e00\u4e24\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\u767e\u5343\u4e07\u51e0]+$/;
+const HAN_AFTER = /^(?:[\u7684\u5730\u5f97\u4e86\u7740\u8fc7\u5417\u5462\u5427\u554a\u561b\u4eec]|[\u3041-\u3096\u30fc]+)(?![\p{L}\p{N}])/u;
+
 /** A number of its own (a word): digits ("12", "60%", "$100", "3rd") or a number word ("five", Russian "pyati"). A
  *  word ending in a comma or a period is the end of a clause, not a number glued to its word. */
 export const isNumber = (word: string): boolean => {
@@ -82,14 +87,15 @@ export const isNumber = (word: string): boolean => {
 export const noBreak = (prev: string, next: string): boolean => {
   const prevLast = prev.split(NB).pop() ?? prev; // in a glued word, the last word is what matters
   // a word ending in punctuation (a comma, a period) always allows the break, as reels_common.no_break does
-  if (/[,.;:!?\u2026)\u00bb\u201d]$/.test(prevLast.trim())) return false;
+  if (/[,.;:!?\u2026)\u00bb\u201d\u3001\u3002\uff0c\uff01\uff1f\uff1a\uff1b\uff09\u300d\u300f\u300b]$/.test(prevLast.trim())) return false;
   // without the punctuation around it, Russian yo as ye (the list holds the ye spelling), as reels_common.bare
   const bare = prevLast.toLowerCase().replace(/^[\u00ab"'(\[\u201c\u201e\u2018]+|[\u00bb"')\]\u201d\u2019]+$/g, "").replace(/\u0451/g, "\u0435");
   return (
     SHORT.has(bare) || // "v rabote" (at work), "ne znayu" (don't know), "the result"
     isNumber(prevLast) || // "12 days", "60% growth", "five years"
     prevLast === "%" || /^[%\u2014\u2013-]/.test(next) || // "60 % growth" - same as "60% growth"; before a dash
-    AFTER.has(next.toLowerCase().replace(/[.,!?\u2026]/g, ""))
+    AFTER.has(next.toLowerCase().replace(/[.,!?\u2026]/g, "")) ||
+    HAN_FIRST.test(prevLast) || HAN_AFTER.test(next)
   );
 };
 

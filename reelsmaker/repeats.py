@@ -18,6 +18,8 @@ from __future__ import annotations
 import difflib
 import re
 
+from .letters import SIGN, SIGNS, joined, size
+
 UNITS = {
     **dict.fromkeys(("один", "одна", "одно", "одного", "одной"), 1),
     **dict.fromkeys(("два", "две", "двух"), 2),
@@ -81,13 +83,16 @@ SAME_SIGN = [
     (re.compile(r"евро|euros?"), "€"),
 ]
 WORD = re.compile(
-    r"(?:(?<![\w%])[-−–])?\d+(?:[.,:]\d+)*|[^\W\d_]+(?:['’ʼ][^\W\d_]+)*|[^\w\s\"'’ʼ«»“”()]"
+    r"(?:(?<![\w%])[-−–])?\d+(?:[.,:]\d+)*"
+    rf"|[{SIGNS}]"  # one by one: nothing tells where such a word ends
+    rf"|(?:(?![{SIGNS}])[^\W\d_])+(?:['’ʼ][^\W\d_]+)*"
+    r"|[^\w\s\"'’ʼ«»“”()]"
 )
 # Only a space parts thousands: "1.500" may be one and a half.
 THOUSANDS = re.compile(r"(?<![\d.,:])[1-9]\d{0,2}(?:[ \u00a0\u202f]\d{3})+(?![\d.,:]?\d)")
 FINISHED = re.compile(r"[.!?][\"'»”)]*$")
 BROKEN_OFF = re.compile(r"(\.\.|…)[\"'»”)]*$")
-STOPS = ".,!:;…—–−-"
+STOPS = ".,!:;…—–−-。，、！：；「」『』《》"
 
 
 def tokens(text: str) -> list[str]:
@@ -158,9 +163,12 @@ def compare(earlier: str, later: str, lang: str | None = None) -> tuple[str, lis
         if found is not None:
             rest.pop(found)
             shared += 1
+    if any(SIGN.match(word) for word in a):  # single signs meet by chance: runs of them count
+        runs = difflib.SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks()
+        shared = sum(run.size for run in runs if size("".join(a[run.a : run.a + run.size])) >= 4)
     if not shared or shared < 0.5 * min(len(a), len(b)):
         return "other", []
     changes = difflib.SequenceMatcher(None, a, b, autojunk=False).get_opcodes()
     return "ask", [
-        (" ".join(a[i:i2]), " ".join(b[j:j2])) for op, i, i2, j, j2 in changes if op != "equal"
+        (joined(a[i:i2]), joined(b[j:j2])) for op, i, i2, j, j2 in changes if op != "equal"
     ]

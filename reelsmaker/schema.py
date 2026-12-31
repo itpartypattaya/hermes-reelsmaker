@@ -13,6 +13,8 @@ import re
 from collections.abc import Callable
 from typing import Any
 
+from .letters import SIGN
+
 SCHEMA = 1
 
 # What a task of the instruction may point at besides the ids of clips, scenes and inserts.
@@ -298,11 +300,17 @@ def bare(word: str) -> str:
     return word[letters[0] : letters[-1] + 1] if letters else ""
 
 
-def accent_at(props: dict) -> int | None:
-    """Which word of the text stands out, counted from 0; None when it is not there."""
-    wanted = bare(str(props.get("accent") or ""))  # scenes of a file have not been checked
+def accent_at(props: dict) -> int | list | None:
+    """Which word of the text stands out, counted from 0; None when it is not there. In a line
+    without spaces it is a part of a word: [the number of the word, the part]."""
+    accent = str(props.get("accent") or "").strip()  # scenes of a file have not been checked
+    wanted = bare(accent)
     said = [bare(word) for word in str(props.get("text", "")).split()]
-    return said.index(wanted) if wanted and wanted in said else None
+    if wanted and wanted in said:
+        return said.index(wanted)
+    if SIGN.search(wanted):
+        return next(([i, accent] for i, word in enumerate(said) if wanted in word), None)
+    return None
 
 
 def accented(props: dict, where: str) -> None:
@@ -312,7 +320,7 @@ def accented(props: dict, where: str) -> None:
         )
 
 
-def cover_accent(data: dict) -> int | None:
+def cover_accent(data: dict) -> int | list | None:
     """The word of the cover that stands out: its own, or the one of the hook when the cover says
     it too."""
     if data.get("accent") is False:

@@ -13,7 +13,18 @@ from typing import Annotated, Literal
 from hermes_sdk import CliContext, Plugin, ToolCall, ToolError
 from pydantic import Field
 
-from .reelsmaker import brand, checks, cutting, environment, faces, fetch, framing, inbox, jobs
+from .reelsmaker import (
+    brand,
+    checks,
+    cutting,
+    environment,
+    faces,
+    fetch,
+    framing,
+    inbox,
+    jobs,
+    letters,
+)
 from .reelsmaker.ops import edit, edit_now, names_in
 from .reelsmaker.project import FPS, NotFound, Project, ProjectError, Reel, _write
 
@@ -437,7 +448,8 @@ def _source(project: Project, reel: Reel, source_id: str, page: int) -> dict:
     out = {"source": source_id, "lang": known.get("lang"), **_paged(rows, page)}
     names = {"names": [], "names_to_ask": []}
     for name, run in names_in(project, reel.data, words.words):
-        row = {"words": [word.id for word in run], "heard": " ".join(word.text for word in run)}
+        said = letters.joined(word.text for word in run)
+        row = {"words": [word.id for word in run], "heard": said}
         names["names" if name.sure else "names_to_ask"].append({**row, "written": name.text})
     names["heard_otherwise"] = jobs.heard_otherwise(project, reel, source_id)
     out |= {kind: rows for kind, rows in names.items() if rows and page == 1}

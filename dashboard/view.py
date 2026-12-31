@@ -9,7 +9,7 @@ from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
-from ..reelsmaker import ops
+from ..reelsmaker import letters, ops
 from ..reelsmaker.project import Project, Reel, Word
 from ..reelsmaker.schema import parts_of
 from .engine import BUSY, Engine
@@ -199,7 +199,7 @@ def _words(reel: Reel, clip: dict, at: int, doubts: set[str]) -> list[dict]:
     def when(frame: int) -> int:
         return at + min(max(frame, first), last) - first
 
-    out, i = [], 0
+    out, i, before = [], 0, ""
     while i < len(words):
         fix = fixes.get(words[i].id)
         run: list[Word] = words[i : i + (len(fix["words"]) if fix else 1)]
@@ -208,9 +208,12 @@ def _words(reel: Reel, clip: dict, at: int, doubts: set[str]) -> list[dict]:
         row |= {"start": when(run[0].shown[0]), "end": when(run[-1].shown[1])}
         if fix:
             row["fixed"] = True
-            heard = " ".join(word.text for word in run)
+            heard = letters.joined(word.text for word in run)
             if heard != fix["text"]:
                 row |= {"heard": heard, "words": fix["words"]}
+        if letters.together(before, row["text"]):  # nobody writes a space here
+            row["glue"] = True
+        before = row["text"] or before
         # The lists change how a name is written and know nothing of how well it was heard.
         if (not fix or fix.get("auto")) and any(word.id in doubts for word in run):
             row["doubt"] = True
