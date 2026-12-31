@@ -55,12 +55,38 @@ def test_quote_that_fits_two_places_is_refused(empty):
     assert empty.reel.brief_gaps() == ["ещё раз добавь фото"]
 
 
+def test_the_same_message_is_kept_once(empty):
+    """An agent that opens the reel again sends the instruction again. Two of it would leave no
+    quote that stands in one place."""
+    empty.edit({"op": "add_brief", "text": TEXT})
+    empty.edit({"op": "add_brief", "text": "Музыку потише"})
+    for again in (TEXT, f" {TEXT}\n", "Музыку потише"):
+        assert empty.edit({"op": "add_brief", "text": again})["unchanged"]
+    assert empty.reel.data["brief"]["text"] == f"{TEXT}\n\nМузыку потише"
+    empty.edit({"op": "add_brief", "text": "Музыку"})
+    assert empty.reel.data["brief"]["text"].endswith("\n\nМузыку"), "a part is another message"
+
+
+def test_a_name_that_does_not_exist_is_left_out_and_the_marks_stay(talk):
+    """Live agents point at a source, "s2". One such name refused the marks of all the points."""
+    talk.edit(
+        {"op": "add_brief", "text": TEXT},
+        task("В начале фото вывески", by=["s3", "c1"]),
+        task("Не длиннее 40 секунд", "code"),
+    )
+    answer = talk.edit(
+        {"op": "change_task", "task": "b1", "state": "done", "by": ["s2", "c1", "c77"]},
+        {"op": "change_task", "task": "b2", "state": "done"},
+    )
+    assert states(talk) == {"b1": "done", "b2": "done"}
+    assert talk.reel.data["brief"]["tasks"][0]["by"] == ["c1"]
+    assert "s2, c77" in answer["changes"][0]["text"]
+
+
 def test_failed_task_needs_a_reason_and_a_task_points_at_real_things(talk):
     talk.edit({"op": "add_brief", "text": TEXT}, task("В начале фото вывески"))
     with pytest.raises(EditRefused, match="reason"):
         talk.edit({"op": "change_task", "task": "b1", "state": "failed"})
-    with pytest.raises(EditRefused, match="c77"):
-        talk.edit({"op": "change_task", "task": "b1", "state": "done", "by": ["c77"]})
     talk.edit({"op": "change_task", "task": "b1", "state": "failed", "why": "фото не дошло"})
     talk.edit({"op": "change_task", "task": "b1", "state": "done", "by": ["c1", "music"]})
     assert "why" not in talk.reel.data["brief"]["tasks"][0]

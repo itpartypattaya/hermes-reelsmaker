@@ -114,7 +114,14 @@ def sound_of(path: Path) -> Any:
     command = ["ffmpeg", "-hide_banner", "-nostdin", "-v", "error"]
     command += ["-protocol_whitelist", "file,pipe", "-i", str(path), "-map", "0:a:0"]
     command += ["-af", f"aresample={RATE}:async=1:first_pts=0", "-ac", "1", "-f", "f32le", "-"]
-    done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=1800)
+    try:
+        done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=1800)
+    except FileNotFoundError as error:
+        raise ProjectError(
+            "ffmpeg is not found. It comes with Hermes: run hermes doctor"
+        ) from error
+    except subprocess.TimeoutExpired:
+        raise NoSound(f"The sound of {path.name} took more than half an hour to read") from None
     if done.returncode:
         reason = done.stderr.decode("utf-8", "replace").strip()[-300:]
         raise NoSound(f"The sound of {path.name} cannot be read: {reason}")
