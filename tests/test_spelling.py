@@ -1,6 +1,9 @@
 """Names as their owners write them, and ordinary words that only sound like names."""
 
+import os
 import re
+import subprocess
+import sys
 
 import pytest
 
@@ -180,6 +183,56 @@ def test_words_that_only_sound_alike_are_left_alone(said, lang):
     assert asked(said, lang) == []
 
 
+@pytest.mark.parametrize(
+    ("said", "lang", "names"),
+    [
+        (
+            "My friend {} came home",
+            "en",
+            "Ivonne Ivon Ivona Yvon Yvonna Eugen Eigen Claudie Klaudi",
+        ),
+        ("Мой друг {} пришёл", "ru", "Тайсон Айван Айвон Хаген Крок Джемал Тагир Санни Сонни"),
+        ("Вчера пришла {} в гости", "ru", "Гвен Квинн Джамиля Лика Сима Тагира"),
+        ("Говорили с {} и о Мише", "ru", "Тайсоном Айваном Тагиром Джемалом Ликой Симой Дуровой"),
+        ("Подарок {} от нас", "ru", "Тайсону Симе Джамиле Лике Тагиру Айвону"),
+    ],
+)
+def test_people_are_not_made_into_products(said, lang, names):
+    """No dictionary knows them all: names/people.txt is written by hand."""
+    for name in names.split():
+        assert written(said.format(name), lang) == said.format(name)
+        assert asked(said.format(name), lang) == []
+
+
+@pytest.mark.parametrize(
+    ("said", "lang", "shown"),
+    [
+        ("My phone is an iphone", "en", "My phone is an iPhone"),
+        ("The avatar was made in hey gen", "en", "The avatar was made in HeyGen"),
+        ("We use claud to write", "en", "We use Claude to write"),
+        ("Купил айфон и пылесос дайсон", "ru", "Купил iPhone и пылесос Dyson"),
+        ("Письмо на джимейл, аватар в хейгене", "ru", "Письмо на Gmail, аватар в HeyGen"),
+        ("Развернул докер, собрал лего", "ru", "Развернул Docker, собрал LEGO"),
+        ("Нейросеть Квин отвечает на запрос", "ru", "Нейросеть Qwen отвечает на запрос"),
+        ("Песня группы Квин", "ru", "Песня группы Квин"),
+    ],
+)
+def test_the_products_beside_them_are_still_known(said, lang, shown):
+    assert written(said, lang) == shown
+
+
+def test_every_line_about_people_is_needed():
+    """A slip in a list written by hand would go unseen: it guards nobody."""
+    ears = spelling.ears("ru", "official")
+    for name in spelling.ear.lines("people.txt"):
+        forms = {name}
+        if spelling.CYRILLIC.search(name) and name[-1] not in spelling.FIXED:
+            forms |= {spelling._stem(name) + end for one in spelling._endings(name) for end in one}
+        assert any(
+            spelling.by_ear([form], 0, 1, [form], ears, set(), frozenset()) for form in forms
+        ), name
+
+
 @pytest.mark.parametrize("lang", ["ru", "en"])
 def test_the_words_that_sound_like_names_were_looked_for_in_these_lists(lang):
     """Without that a new form may turn an ordinary word into a name: run tools/ordinary.py."""
@@ -315,3 +368,26 @@ def test_an_editor_that_trims_the_ends_of_lines_does_no_harm(tmp_path, monkeypat
         assert spelling.entries("ru") == (spelling.Entry("Kettle", "", "brand", ("кеттл",), ()),)
     finally:
         spelling.entries.cache_clear()
+
+
+def test_the_same_words_give_the_same_names_in_every_run():
+    """Python shuffles its sets anew each time: "флекс" was Flux in one run and asked in another."""
+    said = "Сегодня расскажу про клинк. Потом открой флекс. Мы работали без ножена."
+    code = f"""if True:
+        import sys
+        sys.path.insert(0, {str(spelling.LISTS.parent.parent)!r})
+        from reelsmaker import spelling
+        print(ascii([(one.text, one.sure) for one in spelling.found({said.split()!r}, "ru")]))"""
+    runs = [
+        subprocess.Popen(
+            [sys.executable, "-c", code],
+            env={**os.environ, "PYTHONHASHSEED": str(seed)},
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE,
+            text=True,
+        )
+        for seed in range(1, 7)
+    ]
+    answers = {run.communicate(timeout=60)[0].strip() for run in runs}
+    # As near to two names, the closest one; to two at once, a question.
+    assert answers == {ascii([("Kling.", False), ("Flux.", False), ("Notion.", False)])}
