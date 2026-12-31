@@ -56,10 +56,10 @@ The first video needs a few more things, and the plugin asks before it brings th
 | What | Size | From | When |
 |---|---|---|---|
 | Media libraries (PyAV, faster-whisper, Pillow and what they need) | about 450 MB on the disk | pypi.org | once, after your yes |
-| Speech model for Russian and English, [TinyASR](https://github.com/dkaraush/tinyasr) | 40 MB | github.com | together with the libraries |
-| Model that finds faces, YuNet | 0.2 MB | github.com | together with the libraries |
+| Speech model for Russian and English, [TinyASR](https://github.com/dkaraush/tinyasr) | 40 MB | raw.githubusercontent.com | together with the libraries |
+| Model that finds faces, YuNet | 0.2 MB | media.githubusercontent.com | together with the libraries |
 | Whisper, for any other language or when you ask for it | 0.5 to 1.6 GB | huggingface.co | after another yes, for that very model |
-| [Noto Sans](https://github.com/google/fonts), a font for writing that the bundled one lacks: Chinese, Japanese, Korean, Thai, Lao, Khmer, Burmese | Chinese 12 or 18 MB, Japanese and Korean 10 MB each, the others under 1 MB | github.com | when a reel has such text, after another yes, for that very font |
+| [Noto Sans](https://github.com/google/fonts), a font for writing that the bundled one lacks: Chinese, Japanese, Korean, Thai, Lao, Khmer, Burmese | Chinese 12 or 18 MB, Japanese and Korean 10 MB each, the others under 1 MB | raw.githubusercontent.com | when a reel has such text, after another yes, for that very font |
 
 The models come from `raw.githubusercontent.com` and `media.githubusercontent.com`, the packages from `files.pythonhosted.org`: a firewall has to let them through. A Whisper that is already on the machine is also used to check short recordings in Russian and English.
 
@@ -122,7 +122,7 @@ A reel you want to go on with in Telegram has to be begun there: one begun in th
 
 **When it goes to the network.** For the downloads of the table above, each after your yes. For files by links you have sent: only https, only public addresses, and Hermes is asked about each address first. The disk learns the link, as with any download. Nothing else: no telemetry, no updates of itself, no keys.
 
-**What it runs.** Work with video goes on in a process of its own with ffmpeg and a headless Chromium that has no network. Where Linux refuses Chromium its sandbox (root, Docker, newer Ubuntu), it runs without one, as the browser of Hermes does there. TinyASR is a program too, WebAssembly that sees no files and no network. During the setup `uv` or `pip` runs. TinyASR, YuNet and Noto Sans are checked by their sums; the packages of PyPI and Whisper are not, they are trusted as those places give them. One command goes through the terminal of Hermes: it waits for the end of the work, up to three hours, and brings you the notice.
+**What it runs.** Work with video goes on in a process of its own with ffmpeg and a headless Chromium. That browser opens only the page of the plugin, looks up no addresses, and its own background requests are switched off; these are its settings, not a wall that the system puts around it. Where Linux refuses Chromium its sandbox (root, Docker, newer Ubuntu), it runs without one, as the browser of Hermes does there. TinyASR is a program too, WebAssembly that sees no files and no network. During the setup `uv` or `pip` runs. TinyASR, YuNet and Noto Sans are checked by their sums; the packages of PyPI and Whisper are not, they are trusted as those places give them. One command goes through the terminal of Hermes: it waits for the end of the work, up to three hours, and brings you the notice.
 
 **What it reads.** The files you name in the chat or put into `inbox`, and the folder of a brand you import. The agent can name any video, photo, music, font or logo that Hermes lets it read.
 

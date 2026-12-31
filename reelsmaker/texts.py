@@ -34,7 +34,7 @@ def more_fonts(project: Project, reel: Reel, look: Look) -> dict[str, Path]:
     if not here:
         return {}
     needed = noto.lacking(
-        [(path, text) for path, _, _, text in texts_of(reel, look)], reel.data.get("lang")
+        [(path, text) for path, _, _, text in texts_of(reel, look)], reel.data.get("lang"), home
     )
     return {noto.family(name): noto.path_of(home, name) for name in needed if name in here}
 
@@ -52,7 +52,9 @@ def texts_of(reel: Reel, look: Look) -> list[tuple[Path, str, int | None, str]]:
             if props.get(name):
                 out.append((font, scene["id"], place[0], props[name]))
     cover = reel.data.get("cover", {})
-    out += [(heading, "cover", None, cover[name]) for name in ("text", "small") if cover.get(name)]
+    if cover.get("text", "").strip():  # without it no cover is drawn
+        rows = [(heading, "cover", None, cover.get(name)) for name in ("text", "small")]
+        out += [row for row in rows if row[3]]
     if style_of(reel, look) == "plate":
         words = caption_words(reel)
         out += [(body, "captions", int(word["start"] * FPS), word["text"]) for word in words]

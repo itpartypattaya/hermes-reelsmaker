@@ -58,10 +58,10 @@ hermes plugins install itpartypattaya/hermes-reelsmaker --enable
 | 内容 | 大小 | 来源 | 何时下载 |
 |---|---|---|---|
 | 音视频库（PyAV、faster-whisper、Pillow 及其依赖） | 占用磁盘约 450 MB | pypi.org | 你同意后下载一次 |
-| 俄语和英语的语音模型 [TinyASR](https://github.com/dkaraush/tinyasr) | 40 MB | github.com | 与音视频库一起 |
-| 人脸检测模型 YuNet | 0.2 MB | github.com | 与音视频库一起 |
+| 俄语和英语的语音模型 [TinyASR](https://github.com/dkaraush/tinyasr) | 40 MB | raw.githubusercontent.com | 与音视频库一起 |
+| 人脸检测模型 YuNet | 0.2 MB | media.githubusercontent.com | 与音视频库一起 |
 | Whisper，用于其他所有语言，**包括中文**，或在你要求时使用 | 0.5 至 1.6 GB | huggingface.co | 就这个模型再次征得你同意之后 |
-| 字体 [Noto Sans](https://github.com/google/fonts)，用于自带字体里没有的文字：中文、日文、韩文、泰文、老挝文、高棉文、缅甸文 | 简体中文 18 MB，繁体中文 12 MB，日文、韩文各 10 MB，其余不到 1 MB | github.com | 视频里出现这类文字时，就这个字体再次征得你同意之后 |
+| 字体 [Noto Sans](https://github.com/google/fonts)，用于自带字体里没有的文字：中文、日文、韩文、泰文、老挝文、高棉文、缅甸文 | 简体中文 18 MB，繁体中文 12 MB，日文、韩文各 10 MB，其余不到 1 MB | raw.githubusercontent.com | 视频里出现这类文字时，就这个字体再次征得你同意之后 |
 
 模型来自 `raw.githubusercontent.com` 和 `media.githubusercontent.com`，软件包来自 `files.pythonhosted.org`，防火墙需要放行。如果电脑上已有 Whisper，它还会用来复核较短的俄语和英语录音。
 
@@ -141,7 +141,7 @@ ffmpeg 和 Chromium 直接使用 Hermes 自带的。装好音视频库之后，�
 - **自动字幕。** 从代码看，Whisper 会把中文拆成接近单字的小块，插件再把它们重新组合成词。汉字之间没有多余的空格，字幕按词换行，逗号和句号不会出现在行首，正在说的词会高亮显示。每段字幕最多 14 个汉字，排成一到两行，说完后换成下一段。分词用的是浏览器自带的功能，少见词或复合词偶尔会被拆开。
 - **手动改过的字幕。** 你可以让智能体一次改一整句。长句会自动分成几段依次显示，不会因为句子长就缩小字号。没有改动的字，仍在原来的时间高亮。
 - **标题、片尾卡片和封面。** 如果你没有指定换行位置，插件会自动按词换行；如果你已经分好了行，就按你的来排。在开场标题和封面上，可以突出显示一行中的某个词。
-- **字体。** 插件自带的 Inter 字体没有汉字。文字里出现汉字时，插件会提议下载 Noto Sans（简体 18 MB，繁体 12 MB），你同意后只下载一次，此后 Studio 和成片里的汉字都用它显示，字母和数字仍用 Inter。没有下载时，汉字由电脑上的其他字体代替；在没有中文字体的机器上（服务器往往如此），会显示成空方框。也可以在品牌里指定自己的中文字体（TTF 或 OTF，不超过 12 MB，不支持 TTC），但这一点还没有用中文字体试过。
+- **字体。** 插件自带的 Inter 字体没有汉字。文字里出现汉字时，插件会提议下载 Noto Sans（简体 18 MB，繁体 12 MB），你同意后只下载一次，此后 Studio 和成片里的汉字都用它显示，字母和数字仍用 Inter（或品牌字体）。没有下载时，汉字由电脑上的其他字体代替；在没有中文字体的机器上（服务器往往如此），会显示成空方框。也可以在品牌里指定自己的中文字体（TTF 或 OTF，不超过 12 MB，不支持 TTC），但这一点还没有用中文字体试过。
 - **查找重复的口播和检查文字。** 插件会逐字比较中文，这部分只用预先写好的文本测试过。目前它还不能把汉字“三”和数字“3”对应起来：标题写“3 个错误”、口播说“三个错误”时，检查会误报，说这个数字没有出处。
 - **网络。** 安装和下载要访问 github.com、raw.githubusercontent.com、media.githubusercontent.com、pypi.org、files.pythonhosted.org 和 huggingface.co。如果你所在的网络打不开这些网站，安装或中文识别就无法完成。
 
@@ -157,7 +157,7 @@ ffmpeg 和 Chromium 直接使用 Hermes 自带的。装好音视频库之后，�
 
 **什么时候联网。** 下载上面表格里的内容，每次都要先得到你的同意。下载你发来的链接里的文件：只接受 https，只访问公网地址，并且每个地址都先经过 Hermes 检查。和任何下载一样，网盘会知道这个链接被访问。除此之外不联网：没有遥测，不会自我更新，也不需要密钥。
 
-**会运行什么。** 视频在单独的进程里处理，用到 ffmpeg 和一个没有窗口、不能联网的 Chromium。如果 Linux 不允许 Chromium 启用沙箱（root 用户、Docker、较新的 Ubuntu），它会像 Hermes 自己的浏览器一样在没有沙箱的情况下运行。TinyASR 也是一个程序，以 WebAssembly 运行，看不到文件，也不能联网。安装音视频库时会运行 `uv` 或 `pip`。TinyASR、YuNet 和 Noto Sans 会核对校验和；PyPI 的软件包和 Whisper 不核对，插件信任这些网站提供的内容。有一条命令通过 Hermes 的终端执行：它等待任务结束，最长三小时，然后通知你。
+**会运行什么。** 视频在单独的进程里处理，用到 ffmpeg 和一个没有窗口的 Chromium。这个浏览器只打开插件自己的页面，不解析任何地址，它自身的后台请求也已关闭；这些是浏览器的设置，并不是由系统来隔离网络。如果 Linux 不允许 Chromium 启用沙箱（root 用户、Docker、较新的 Ubuntu），它会像 Hermes 自己的浏览器一样在没有沙箱的情况下运行。TinyASR 也是一个程序，以 WebAssembly 运行，看不到文件，也不能联网。安装音视频库时会运行 `uv` 或 `pip`。TinyASR、YuNet 和 Noto Sans 会核对校验和；PyPI 的软件包和 Whisper 不核对，插件信任这些网站提供的内容。有一条命令通过 Hermes 的终端执行：它等待任务结束，最长三小时，然后通知你。
 
 **会读取什么。** 你在聊天里指定的文件、你放进 `inbox` 的文件，以及你要导入的品牌文件夹。凡是 Hermes 允许智能体读取的视频、照片、音乐、字体或标志，智能体都可以指定。
 

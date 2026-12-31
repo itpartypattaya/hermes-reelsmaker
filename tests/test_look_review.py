@@ -131,7 +131,9 @@ def test_the_whole_job_is_drawn_with_one_look(branded, home, monkeypatch):  # no
         return {"used": [], "texts": [], "title": None}
 
     monkeypatch.setattr(render, "render", slow)
-    monkeypatch.setattr(render, "job_of", lambda project, reel, look: {"look": look})
+    monkeypatch.setattr(
+        render, "job_of", lambda project, reel, look: {"look": look, "stage": {"fonts": {}}}
+    )
     look = brand.Look(branded.project, "kettle")
     state = {"rev": branded.reel.rev, "kind": "draft", "options": {}}
     made = jobs._render(branded.project, state, lambda **news: None)

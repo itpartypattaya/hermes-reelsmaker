@@ -39,6 +39,8 @@ def describe(project: Project, engine: Engine, seen: dict) -> dict:
     edit = project.origin(reel.rev)
     bases, finals = engine.videos(project, "base"), engine.videos(project, "final")
     out["video"] = _video(project, reel.rev, edit, bases, engine)
+    if out["video"] and out["video"]["current"] and engine.font_has_come(project, reel):
+        out["video"]["current"] = False  # a final has another name then, this one has not
     out["final"] = _video(project, reel.rev, edit, finals, engine)
     out["work"] = _work(work)
     found = engine.found(project, reel, still["findings"])
