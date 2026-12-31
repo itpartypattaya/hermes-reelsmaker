@@ -1,6 +1,6 @@
-# Names of people that sound like a product and are in no dictionary, written by hand: Ivonne is no
-# iPhone, Тайсон is no Dyson. tools/ordinary.py does not touch this file. One name a line, in small
-# letters; a Russian one stands for all its cases.
+# Names of people, and a few other words, that sound like a product and are in no dictionary, written
+# by hand: Ivonne is no iPhone, Тайсон is no Dyson. tools/ordinary.py does not touch this file. One
+# word a line, in small letters; a Russian one stands for all its cases.
 # iPhone
 ivane
 ivon
@@ -58,3 +58,16 @@ klaudy
 крок
 # Павел Дуров
 дурова
+# DJI
+диджей
+# Trello
+дрилл
+# Grafana
+графен
+графон
+графоний
+гравина
+# Ozon: a friend, a pose of yoga, a call to prayer
+асан
+асана
+азан

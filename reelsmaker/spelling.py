@@ -43,6 +43,7 @@ WORDS = {
     "Apple",
     "Windows",
     "Threads",
+    "Premiere",
 }
 FIXED = "еиоуыэю"  # a word with such an end does not change
 CORE = re.compile(r"^(\W*)(.*?)(\W*)$", re.DOTALL)
@@ -131,6 +132,17 @@ def _ended(word: str, tail: str) -> str:
     return _stem(word) + tail if tail else word
 
 
+def _in_its_case(said: str, name: str) -> str:
+    """ "Кодексе" for "кодексе", where names are written in Russian; "соннете" is "сонете" too."""
+    if not CYRILLIC.search(name) or name[-1] in FIXED or name.isupper():
+        return name
+    stem = _stem(name)
+    for end in _endings(name.lower())[0]:
+        if said.endswith(end) and ear.sound(said[: -len(end)]) == ear.sound(stem):
+            return stem + end
+    return name
+
+
 class _Rule(NamedTuple):
     form: tuple[str, ...]
     name: str
@@ -145,7 +157,9 @@ def _read(said: list[str], rule: _Rule) -> str | None:
     if len(said) != len(rule.form):
         return None
     if rule.exact:
-        return rule.name if tuple(said) == rule.form else None
+        if tuple(said) != rule.form:
+            return None
+        return _in_its_case(said[0], rule.name) if rule.entry and len(said) == 1 else rule.name
     tails = [_tail(*pair) for pair in zip(said, rule.form, strict=True)]
     return None if None in tails else _with_tails(tails, rule)
 
@@ -212,8 +226,17 @@ def found(
     for (_, lo), (hi, _) in itertools.pairwise(known):
         out += _walk(words, said, lo, hi, lambda *at: by_ear(*at, heard, spoken, _others()))
     out.sort(key=lambda one: one[0].lo)
-    settled = [_settled(one, entry, out, words, said, lang or "") for one, entry in out]
-    return [one for one in settled if one and one.text not in ("", _shown(words, one))]
+
+    def settled(talk: set[str]) -> list[Named]:
+        each = [
+            (_settled(one, entry, out, words, said, lang or "", talk), entry) for one, entry in out
+        ]
+        return [(one, entry) for one, entry in each if one]
+
+    sure = {(entry.kind, entry.name) for one, entry in settled(set()) if one.sure and entry}
+    kinds = [kind for kind, _ in sure]
+    talk = {kind for kind in kinds if kinds.count(kind) > 1}  # ChatGPT alone is in any talk
+    return [one for one, _ in settled(talk) if one.text not in ("", _shown(words, one))]
 
 
 def _shown(words: list[str], one: Found) -> str:
@@ -268,10 +291,11 @@ def _near(lang: str) -> dict[str, tuple[tuple[str, ...], tuple[str, ...]]]:
 
 
 def _cues(name: str, lang: str) -> tuple[str, tuple[str, ...], tuple[str, ...]]:
-    """What the word is without a hint, "!" the name, "~" the word, "" nobody knows; what speaks for
-    the name and what for the word. An English word may be said in Russian speech as well."""
+    """What the word is without a hint, "!" the name, "~" the word, "" nobody knows, "?" the word
+    unless the talk names other such things; what speaks for the name and what for the word. An
+    English word may be said in Russian speech as well."""
     for each in dict.fromkeys((lang.lower().partition("-")[0], "en")):
-        for usual in ("!", "~", ""):
+        for usual in ("!", "~", "?", ""):
             if found := _near(each).get(usual + name):
                 return usual, *found
     return "", (), ()
@@ -284,10 +308,12 @@ def _settled(
     words: list[str],
     said: list[tuple[str, ...]],
     lang: str,
+    talk: set[str],
 ) -> Found | None:
-    """A question answered by its sentence: a sure name, or None for an ordinary word."""
+    """A question answered by its sentence: a sure name, or None for an ordinary word. `talk` are
+    the kinds of which two names are sure among all the words."""
     usual, yes, no = _cues(entry.name, lang) if entry else ("", (), ())
-    if entry is None or (one.sure and usual != "!"):
+    if entry is None or (one.sure and usual not in ("!", "?")):
         return one
     first, last = one.lo, one.hi
     while first > max(0, one.lo - FAR) and not ENDS.search(words[first - 1]):
@@ -307,6 +333,14 @@ def _settled(
         and (known.kind == entry.kind or {known.kind, entry.kind} <= set(TOOLS))
         for other, known in names
     )
+    if usual == "?":
+        if one.sure:  # the instruction speaks of Codex, and this one is "кодекс чести"
+            return None if for_word > max(for_name, 1) else one
+        # "Лимит" stands in a law too. Without a hint a lawyer is not asked about each "кодекс".
+        if for_name <= for_word:
+            hinted = for_name == for_word and (for_name or entry.kind in talk)
+            return one if hinted else None
+        return one._replace(sure=for_name > 1)
     if usual != "~":  # "Discord threads" are no Threads
         for_name = max(for_name, int(beside))
     if for_name == for_word and (for_name or usual != "~"):
@@ -360,8 +394,11 @@ def _found(
     words: list[str], lo: int, hi: int, written: str, rule: _Rule, spoken: set[tuple[str, ...]]
 ) -> Found:
     before, after = CORE.fullmatch(words[lo])[1], CORE.fullmatch(words[hi - 1])[3]
+    one = rule.entry  # "про Гермеса" settles "гермесом" too
+    ways = {_parts(form.lstrip("=")) for form in (one.name, *one.ask)} if one else set()
     sure = rule.sure or any(
-        _parts(rule.name) == name or _read(list(name), rule) is not None for name in spoken
+        name in ways or _parts(rule.name) == name or _read(list(name), rule) is not None
+        for name in spoken
     )
     if rule.name.isalpha() and rule.name.islower() and CORE.fullmatch(words[lo])[2][:1].isupper():
         written = written[0].upper() + written[1:]  # "Дэдлайн" begins a sentence
@@ -450,6 +487,9 @@ def by_ear(
         if len(rule.form) == len(parts) == 1 or joined in ordinary:
             continue
         if one.apart and (len(parts) > 1 or len(joined) < 9):
+            continue
+        # "Края фона" are no Grafana; "Дай-Сан" with a hyphen was one word to the recogniser.
+        if hi - lo > 1 and all(part in ordinary for part in parts):
             continue
         written = _with_tails([*[""] * (len(rule.form) - 1), one.tail], rule)
         if written is not None:

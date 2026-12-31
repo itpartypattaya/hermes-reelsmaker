@@ -245,8 +245,8 @@ def test_the_tables_of_neighbours_are_whole(lang):
     names = {one.name for each in ("ru", "en") for one in spelling.entries(each)}
     asked_about = {one.name for one in spelling.entries(lang) if one.ask}
     near = spelling._near(lang)
-    assert {name.lstrip("!~") for name in near} <= names
-    assert asked_about <= {name.lstrip("!~") for name in near}
+    assert {name.lstrip("!~?") for name in near} <= names
+    assert asked_about <= {name.lstrip("!~?") for name in near}
     for name, (yes, no) in near.items():
         assert no and (yes or name.startswith("!")), name
         assert not set(yes) & set(no), name
