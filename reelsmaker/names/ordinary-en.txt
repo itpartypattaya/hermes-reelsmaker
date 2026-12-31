@@ -1,4 +1,4 @@
-# Words that sound like a name, found by tools/ordinary.py for 9d887a2705b0
+# Words that sound like a name, found by tools/ordinary.py for e2958deed76c
 # Out of the en_US Hunspell dictionary 2020.12.07 made of SCOWL, (c) Kevin Atkinson and
 # others. Modified: only these words are left. The licence: reelsmaker/licenses/scowl.txt
 ahab

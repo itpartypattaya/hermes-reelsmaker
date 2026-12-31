@@ -1,4 +1,4 @@
-# Words that sound like a name, found by tools/ordinary.py for 9d887a2705b0
+# Words that sound like a name, found by tools/ordinary.py for e2958deed76c
 # Out of the Russian Hunspell dictionary, (c) 1997-2008 Alexander I. Lebedev. Modified:
 # only these words are left. The licence: reelsmaker/licenses/hunspell-ru.txt
 аббат

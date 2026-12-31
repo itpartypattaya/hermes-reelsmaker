@@ -6,7 +6,8 @@ consonants, double letters and soft signs do not count. A longer word may differ
 
 That much freedom would turn ordinary words into names, "афера" into "оффер". The words of the
 language that sound like some name are therefore written down in names/ordinary-ru.txt and
-ordinary-en.txt, found by tools/ordinary.py among all the forms of a whole dictionary.
+ordinary-en.txt, found by tools/ordinary.py among all the forms of a whole dictionary. The people
+no dictionary knows, Ivonne beside iPhone, are in names/people.txt, written by hand.
 """
 
 from __future__ import annotations
@@ -75,7 +76,8 @@ class Ear:
             for heard in {sound(form), sound(stem)}:
                 for each in _without_one(heard):
                     self.places.setdefault(each, set()).add((form, heard))
-        self.endings = sorted({end for ends in self.known.values() for end in ends}, key=len)
+        endings = {end for ends in self.known.values() for end in ends}
+        self.endings = sorted(endings, key=lambda end: (len(end), end))
         self.like = functools.lru_cache(maxsize=20_000)(self._like)
 
     def _like(self, word: str) -> tuple[Like, ...]:
@@ -105,7 +107,9 @@ def _without_one(heard: str) -> set[str]:
 @functools.cache
 def ordinary() -> frozenset[str]:
     """Words of both languages that sound like a name and are none."""
-    text = "\n".join(
-        (LISTS / f"ordinary-{lang}.txt").read_text(encoding="utf-8") for lang in ("ru", "en")
-    )
+    return lines("ordinary-ru.txt") | lines("ordinary-en.txt")
+
+
+def lines(name: str) -> frozenset[str]:
+    text = (LISTS / name).read_text(encoding="utf-8")
     return frozenset(line for line in text.splitlines() if line and not line.startswith("#"))

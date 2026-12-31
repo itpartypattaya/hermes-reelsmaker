@@ -204,13 +204,13 @@ def found(
             return name
         parts = at[-1]
         longer = len(parts) > 1 and (parts[0], len(parts)) in heard.rules
-        return by_ear(*at, heard, spoken, ear.ordinary()) if longer else None
+        return by_ear(*at, heard, spoken, _others()) if longer else None
 
     out = _walk(words, said, 0, len(words), exact)
     # What is left between them, by the sound.
     known = [(0, 0), *((one.lo, one.hi) for one, _ in out), (len(words), len(words))]
     for (_, lo), (hi, _) in itertools.pairwise(known):
-        out += _walk(words, said, lo, hi, lambda *at: by_ear(*at, heard, spoken, ear.ordinary()))
+        out += _walk(words, said, lo, hi, lambda *at: by_ear(*at, heard, spoken, _others()))
     out.sort(key=lambda one: one[0].lo)
     settled = [_settled(one, entry, out, words, said, lang or "") for one, entry in out]
     return [one for one in settled if one and one.text not in ("", _shown(words, one))]
@@ -368,6 +368,17 @@ def _found(
     return Found(lo, hi, f"{before}{written}{after}", sure)
 
 
+@functools.cache
+def _others() -> frozenset[str]:
+    """What sounds like a name of the lists and is none: ordinary words, and people in any case."""
+    out = set(ear.ordinary())
+    for name in ear.lines("people.txt"):
+        out.add(name)
+        if CYRILLIC.search(name) and name[-1] not in FIXED:
+            out |= {_stem(name) + end for ends in _endings(name) for end in ends}
+    return frozenset(out)
+
+
 class Ears(NamedTuple):
     words: ear.Ear  # each word of a form by itself
     joined: ear.Ear  # whole forms without the spaces: "лен кедин", "канвапра"
@@ -407,9 +418,11 @@ def by_ear(
     spoken: set[tuple[str, ...]],
     ordinary: frozenset[str],
 ) -> Named | None:
-    """A name by its sound, when these are not words that anybody says."""
+    """The name nearest by its sound, when these are not words that anybody says. Of two as near a
+    question goes first."""
     if len(parts) > 4 or any(part.endswith(("'s", "’s")) for part in parts):  # "OpenAI's"
         return None
+    fits: list[tuple[int, bool, tuple[str, ...], str, _Rule]] = []
     like = [{one.form: one for one in ears.words.like(part)} for part in parts]
     for form in like[0]:
         for rule in ears.rules.get((form, len(parts)), ()):
@@ -425,11 +438,14 @@ def by_ear(
                 continue
             written = _with_tails([one.tail for one in pairs], rule)
             if written is not None:
-                return _found(words, lo, hi, written, rule, spoken), rule.entry
+                fits.append((apart, rule.sure, rule.form, written, rule))
+    if fits:
+        *_, written, rule = min(fits, key=lambda fit: fit[:4])
+        return _found(words, lo, hi, written, rule, spoken), rule.entry
     if len(parts) > 1 and any(len(part) < 2 or part in ear.LITTLE for part in parts):
         return None
     joined = "".join(parts)
-    for one in sorted(ears.joined.like(joined), key=lambda one: one.apart):
+    for one in sorted(ears.joined.like(joined), key=lambda one: (one.apart, one.form)):
         rule = ears.whole[one.form]
         if len(rule.form) == len(parts) == 1 or joined in ordinary:
             continue
