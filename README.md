@@ -10,7 +10,7 @@
 
 It is made for people who film themselves on a phone and do not want to open a video editor.
 
-> **An early version.** It has been tried in Hermes 1.1.2 for Windows, with an agent on the same computer and with one on a Linux server. What has not been tried yet is said [below](#not-tried-yet).
+> **An early version.** It has been tried in Hermes 1.1.2 for Windows, with an agent on the same computer and with one on a Linux server, there through Telegram too. What has not been tried yet is said [below](#not-tried-yet).
 
 ## What it does
 
@@ -134,10 +134,9 @@ A reel you want to go on with in Telegram has to be begun there: one begun in th
 
 ## Not tried yet
 
-- **Telegram with this version.** An early one made a draft, corrections and a final there. This version has gone the same way with a real model in the chat of the desktop app: a draft, corrections in words and by hand, a final.
-- **A whole file from a real phone** by a link.
+- **A real reel from a link to a cloud disk.** Through Telegram a 52 MB original from a phone came by a direct link and a second clip in the chat itself; a draft, corrections in words and the final file followed. The disks were tried on other files only.
 - **Rendering on a Mac.** The other tests run there on every change.
-- **Live English speech**, and how much the lists of names help on live speech. Russian was tried live, English with a computer voice.
+- **Live English speech.** Russian was tried live, English with a computer voice. On two live Russian talks about software the lists of names almost never changed a word wrongly, but about half of the names there came out misspelt: read them in the captions.
 - **Recorded speech in Chinese, Japanese and Thai**, languages written without spaces between words. Captions and titles break between words and the spoken word is highlighted, but this was tried on written text only. A rare or compound word may still be split. The bundled font has none of these characters: the plugin offers to download Noto Sans for them. Until you agree, another font on your computer is used, and without a suitable one you will see empty boxes. Details are in the [Chinese README](README.zh-CN.md#中文支持的现状).
 - **The Studio in the web app.** In the desktop app it was tried with an agent on the same computer and with one on a server.
 
