@@ -131,7 +131,7 @@ A finished video over 48 MB does not fit through the bot either: you get a light
 - **A whole file from a real phone** by a link.
 - **Rendering on a Mac.** The other tests run there on every change.
 - **Live English speech**, and how much the lists of names help on live speech. Russian was tried live, English with a computer voice.
-- **Languages written without spaces**, like Chinese, Japanese and Thai. A trial in Chinese showed that captions come a few characters at a time with spaces between them, and that the letters are taken from another font of the machine or come out as empty boxes. More is told in the [Chinese README](README.zh-CN.md#中文支持的现状).
+- **Recorded speech in Chinese, Japanese and Thai**, languages written without spaces between words. Captions and titles break between words and the spoken word is highlighted, but this was tried on written text only. A rare or compound word may still be split. The bundled font has none of these characters: another font on your computer is used, and without a suitable one you will see empty boxes. Details are in the [Chinese README](README.zh-CN.md#中文支持的现状).
 - **The Studio** in the web app and with a Hermes on another machine.
 
 If you try one of these, [tell how it went](https://github.com/itpartypattaya/hermes-reelsmaker/issues).

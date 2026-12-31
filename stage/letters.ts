@@ -1,6 +1,6 @@
-// Writing without spaces between words: Chinese, Japanese, Thai, Lao, Khmer, Burmese. Python says where no space stands
-// ("glue", reelsmaker/letters.py); where a word ends says the dictionary of the browser, the same in the Studio and in
-// the renderer. A text without such signs goes through untouched.
+// Scripts without spaces between words: Chinese, Japanese, Thai, Lao, Khmer, Burmese. Python decides where a space is left
+// out ("glue", reelsmaker/letters.py); word ends come from the dictionary built into the browser, in the Studio and in the
+// renderer alike. A text without such characters ("signs") passes through untouched.
 import type { Word } from "./captions";
 
 const SIGN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
@@ -9,7 +9,7 @@ const OPENS = /^[\p{Ps}\p{Pi}#@]/u;
 export const hasSigns = (text: string) => SIGN.test(text);
 
 const dictionary = new Intl.Segmenter("zh", { granularity: "word" });
-/** The words of a text without spaces, each with its marks: a line never begins with a comma or ends with a bracket. */
+/** A text without spaces in words, each with its punctuation: so no line begins with a comma or ends with an opening bracket. */
 export const wordsIn = (text: string): string[] => {
   const out: string[] = [];
   let open = ""; // marks that wait for the word after them
@@ -23,11 +23,11 @@ export const wordsIn = (text: string): string[] => {
   return out;
 };
 
-/** The room a word takes, in letters of an alphabet: a Chinese sign is as broad as two, a tone of Thai takes none. */
+/** The width of a word in letters: a Chinese sign or a full-width mark is two, a vowel or a tone above a letter is none. */
 export const room = (text: string) =>
   hasSigns(text) ? [...text].reduce((n, c) => n + (/\p{M}/u.test(c) ? 0 : BROAD.test(c) ? 2 : 1), 0) : text.length;
 
-/** Pieces that stand together without spaces, divided anew into words; the time of a word is that of its signs. */
+/** Joins the pieces that have no space between them and divides them into words; a word is timed by its characters. */
 export const inWords = (words: Word[], pause: number): Word[] => {
   if (!words.some((w) => hasSigns(w.text))) return words;
   const out: Word[] = [];
@@ -39,7 +39,7 @@ export const inWords = (words: Word[], pause: number): Word[] => {
       run.push(w);
     }
     if (!run.some((w) => hasSigns(w.text))) { out.push(...run); continue; }
-    // every letter of the run with its time; marks have none
+    // the time of every character of the run; punctuation has none
     const times: ([number, number] | null)[] = [], owner: Word[] = [];
     for (const w of run) {
       const said = [...w.text].map((c) => !w.mute && /[\p{L}\p{N}%]/u.test(c)), n = said.filter(Boolean).length || 1;
