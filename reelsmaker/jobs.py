@@ -130,7 +130,10 @@ def result_path(project: Project, kind: str, reel: Reel, look: Look | None = Non
         # a font that has come draws the characters otherwise
         look = look or Look(project, reel.data.get("brand"))
         shown += sorted(more_fonts(project, reel, look))
-    measured = [faces.known(project, reel.sources[name]) is not None for name in sorted(used)]
+    measured = [
+        "failed" if faces.failed(project, source) else faces.known(project, source) is not None
+        for source in (reel.sources[name] for name in sorted(used))
+    ]
     shown.append(measured)  # a title stands elsewhere once the faces are known
     what = json.dumps(shown, sort_keys=True).encode()
     mark = hashlib.sha256(what).hexdigest()[:6]

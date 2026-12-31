@@ -291,6 +291,18 @@ def test_a_film_that_cannot_be_read_to_its_end_does_not_stop_the_reel(finder, em
     assert faces.unseen(empty.project), "but the next prepare does"
 
 
+def test_a_draft_made_without_the_model_is_not_the_one_of_a_failed_search(talk):
+    """It says that the model is missing, and by now it is there."""
+    from reelsmaker import jobs
+
+    before = jobs.result_path(talk.project, "draft", talk.reel)
+    source = talk.reel.sources["s1"]
+    path = talk.project.folder / "analysis" / "s1-faces.json"
+    path.parent.mkdir(exist_ok=True)
+    _write(path, {"sha256": source["sha256"], "failed": "s1.mp4 cannot be read to its end"})
+    assert jobs.result_path(talk.project, "draft", talk.reel) != before
+
+
 def test_the_model_is_not_fetched_by_itself(talk, monkeypatch, tmp_path):
     monkeypatch.setenv("REELSMAKER_FACE_MODEL", str(tmp_path / "none.onnx"))
     monkeypatch.setattr(faces.urllib.request, "urlopen", lambda *a, **k: pytest.fail("network"))

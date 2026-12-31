@@ -140,14 +140,15 @@ def before(path: Path, moment: float) -> float:
     with av.open(str(path), options=LOCAL) as file:
         stream = _picture_of(file, path)
         origin = (file.start_time or 0) / av.time_base
-        at = moment
+        at, step = moment, 0.001
         while at > 0:
             file.seek(int((origin + at) * av.time_base))
             first = next((p for p in file.demux(stream) if p.pts is not None), None)
             if first is None or first.pts * first.time_base - origin <= moment:
                 return at
             decoded = first.pts if first.dts is None else first.dts
-            at = min(at, float(decoded * first.time_base) - origin) - 0.001
+            # Before a picture that begins long after the sound there is none to be found.
+            at, step = min(at, float(decoded * first.time_base) - origin) - step, 2 * step
         return 0.0
 
 
@@ -296,7 +297,9 @@ def still(path: Path, frame: int = 0):
                 shown = picture
             if picture.time >= moment:
                 break
-        if shown is None or shown.time < moment - 2:
+        # The last one may stand for long, where nothing moves on a screen.
+        long = float((shown.duration or 0) * shown.time_base) if shown else 0
+        if shown is None or picture.time < moment - max(2, long):
             raise BadFile(f"{path.name} is shorter than {frame / FPS:.1f} s.")
         return shown.to_image().rotate(shown.rotation, expand=True)
 

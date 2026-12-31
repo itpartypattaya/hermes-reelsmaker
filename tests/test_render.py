@@ -141,6 +141,65 @@ def test_a_recording_of_the_screen_shows_what_stood_there(empty, exe, screen):
     assert number(sheet.convert("L").tobytes()) == 40, "on the sheet of the materials too"
 
 
+def test_a_still_screen_is_a_picture_for_the_sheet_however_long_it_stands(talking, tmp_path):
+    """Ten times slower: nothing moves for twenty seconds, and then for the last nineteen."""
+    import av
+
+    slow = tmp_path / "slow.mp4"
+    keep = "select='eq(n,0)+eq(n,10)+eq(n,70)',setpts='PTS*10'"
+    how = ("-fps_mode", "vfr", "-enc_time_base", "1:90000", "-c:v", "libx264", "-bf", 0)
+    ffmpeg("-i", talking, "-vf", keep, *how, "-an", tmp_path / "short.mp4")
+    with av.open(str(tmp_path / "short.mp4")) as read, av.open(str(slow), "w") as write:
+        track = write.add_stream_from_template(read.streams.video[0])
+        packets = [p for p in read.demux(video=0) if p.dts is not None]
+        packets[-1].duration = int(19 / packets[-1].time_base)
+        for packet in packets:
+            packet.stream = track
+            write.mux(packet)
+
+    def at(seconds: int) -> int:
+        return number(media.still(slow, seconds * 30).convert("L").tobytes())
+
+    assert [at(1), at(20), at(40)] == [0, 10, 70]
+    with pytest.raises(media.BadFile, match="shorter"):
+        media.still(slow, 60 * 30)
+
+
+@pytest.mark.parametrize("kind", ["mp4", "mkv"])
+def test_a_picture_that_begins_long_after_the_sound_is_found_at_once(
+    talking, tmp_path, kind, monkeypatch
+):
+    """Before it there is nothing to find, and it was looked for in every millisecond."""
+    import av
+
+    late = tmp_path / f"late.{kind}"
+    begin = ("-itsoffset", 3, "-i", talking, "-i", talking, "-map", "0:v", "-map", "1:a")
+    ffmpeg(*begin, "-c", "copy", late)
+    seeks, real = [], av.open
+
+    class Counted:
+        def __init__(self, *arguments, **more):
+            self.file = real(*arguments, **more)
+
+        def __enter__(self):
+            self.file.__enter__()
+            return self
+
+        def __exit__(self, *error):
+            return self.file.__exit__(*error)
+
+        def __getattr__(self, name):
+            return getattr(self.file, name)
+
+        def seek(self, *arguments, **more):
+            seeks.append(arguments)
+            return self.file.seek(*arguments, **more)
+
+    monkeypatch.setattr(av, "open", Counted)
+    assert media.before(late, 2.5) == 0
+    assert len(seeks) < 20
+
+
 def test_the_frame_clock_is_even_and_the_colours_are_named(bench, exe):
     bench.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w3", "after": "end"})
     bench.edit({"op": "add_clip", "src": "s2", "out": 31, "after": "end"})
