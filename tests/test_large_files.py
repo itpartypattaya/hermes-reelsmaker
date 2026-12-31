@@ -94,13 +94,41 @@ def test_the_talk_goes_on_while_a_file_comes_and_stop_keeps_what_has_come(host, 
         time.sleep(0.1)
     stopped = host.call_tool("reelsmaker_make", {"what": "stop"})["work"]
     assert (stopped["state"], stopped["percent"] >= 20) == ("stopped", True)
-    # What the person has stopped does not begin again by itself.
-    assert "files_waiting" not in ask(host)
+    # What the person has stopped does not begin again by itself, and the link is not lost.
+    answer = ask(host)
+    assert "files_waiting" not in answer
+    assert answer["links_stopped"] == [LINK]
+    assert answer["next"].startswith("The person has stopped this")
+    assert "files=links_stopped" in answer["next"]
     disk.slow = 0
     disk.asked.clear()
     ask(host, files=[LINK])
-    assert until(host, "done")["work"]["taken"] == ["s1"]
+    answer = until(host, "done")
+    assert answer["work"]["taken"] == ["s1"]
+    assert "links_stopped" not in answer
     assert disk.asked[-1][1] > 0, "it began from the beginning"
+
+
+def test_of_two_links_only_the_one_that_has_not_come_waits_after_a_stop(host, disk):
+    second = LINK.replace("a.mov", "b.mov")
+    disk.slow = 0.15  # five seconds for each
+    ask(host, new=True, files=[LINK, second])
+    end = time.monotonic() + 20
+    while not ask(host)["sources"] and time.monotonic() < end:
+        time.sleep(0.05)
+    assert host.call_tool("reelsmaker_make", {"what": "stop"})["work"]["state"] == "stopped"
+    assert ask(host)["links_stopped"] == [second]
+
+
+def test_a_download_that_died_while_it_was_being_stopped_leaves_its_link(host, disk, ours):
+    jobs, _ = ours
+    disk.slow = 0.4
+    answer = ask(host, new=True, files=[LINK])
+    until(host, "run")
+    psutil.Process(jobs.status(jobs.Project(folder_of(host, answer)))["pid"]).kill()
+    stopped = host.call_tool("reelsmaker_make", {"what": "stop"})
+    assert (stopped["work"]["state"], stopped["links_stopped"]) == ("stopped", [LINK])
+    assert len(disk.started) == 1
 
 
 def test_a_download_cut_off_goes_on_at_the_next_question(host, disk, ours):

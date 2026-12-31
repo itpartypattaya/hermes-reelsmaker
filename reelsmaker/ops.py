@@ -96,10 +96,7 @@ def _apply(project: Project, first: Reel, edits: list[dict]) -> tuple[dict, dict
             if args.get("clip") == NEW:
                 if not new:
                     raise Invalid(f"no clip was added before {NEW!r} in this batch")
-                if args["op"] == "tighten":
-                    args = {**_without(args, "clip"), "among": new}
-                else:
-                    args = {**args, "clip": new[0]}
+                args = _of_new(reel, new, args)
             changes.append({"op": args["op"], **OPS[args["op"]][0](draft, args)})
             after = Reel(draft.stored(), project.transcript)
             if args["op"] == "add_clip":
@@ -117,6 +114,26 @@ def _apply(project: Project, first: Reel, edits: list[dict]) -> tuple[dict, dict
     states = {task["id"]: task["state"] for task in reel.data["brief"]["tasks"]}
     pending = [name for name in recheck if states.get(name) == "recheck"]
     return reel.data, _report(first, reel, changes, notes, pending), None
+
+
+def _of_new(reel: Reel, new: list[str], args: dict) -> dict:
+    """The edit with the pieces it means in place of "new". The clip may be in pieces already, and
+    the one who wrote the batch knows only its words: they tell which piece is meant."""
+    ends = args.get("words") or [args[name] for name in ("from", "to") if name in args]
+    if args["op"] == "tighten" and not ends:
+        return {**_without(args, "clip"), "among": new}
+
+    def has(clip: dict, word: str) -> bool:
+        lo, hi = reel.units(clip)
+        return "from" in clip and lo <= reel.words_of(clip).index.get(word, -1) < hi
+
+    pieces = [item for item in reel.order if item["id"] in new]
+    at = [i for word in ends for i, piece in enumerate(pieces) if has(piece, word)]
+    if args["op"] == "cut" and at and at[0] < at[-1]:
+        there = [piece["id"] for piece in pieces[at[0] : at[-1] + 1]]
+        if playing := [name for name in there if name in reel.on_reel]:
+            return {**_without(args, "clip"), "among": playing}
+    return {**args, "clip": pieces[at[0]]["id"] if at else new[0]}
 
 
 def _undo(project: Project, reel: Reel, to: int | None) -> tuple[dict, dict, int]:
@@ -137,7 +154,15 @@ def _undo(project: Project, reel: Reel, to: int | None) -> tuple[dict, dict, int
         text = f"Undid revision {undone}, made by {entry['by']}: {'; '.join(what)}"
     else:
         text = f"The edit is again as it was in revision {to}"
-    data = copy.deepcopy(project.revision(to).data)
+    earlier = project.revision(to)
+    for clip in earlier.order:
+        now, then = (each.sources[clip["src"]].get("transcript") for each in (reel, earlier))
+        if "from" in clip and now != then:
+            raise EditRefused(
+                f"Revision {to} is cut from words of {clip['src']} that are no longer there: the "
+                "file was heard anew since. Nothing was changed."
+            )
+    data = copy.deepcopy(earlier.data)
     for name in ("ids", "sources", "brief"):
         data[name] = copy.deepcopy(reel.data[name])
     names = {item["id"] for kind in _POINTED_AT for item in data[kind]}.union(REEL_FIELDS)
@@ -508,8 +533,8 @@ def _add_source(draft: _Draft, args: dict) -> dict:
 
 def _set_transcript(draft: _Draft, args: dict) -> dict:
     source = draft.element("sources", args["src"])
-    if "transcript" in source:
-        raise Invalid(f"source {args['src']} has a transcript already, its words are addresses")
+    if any(clip["src"] == args["src"] and "from" in clip for clip in draft.order):
+        raise Invalid(f"clips are cut from the words of {args['src']}, others cannot replace them")
     source["transcript"] = args["transcript"]
     return {"source": args["src"], "text": f"Source {args['src']} has words now"}
 
@@ -538,6 +563,19 @@ def _add_clip(draft: _Draft, args: dict) -> dict:
 
 
 def _cut(draft: _Draft, args: dict) -> dict:
+    if "among" in args:  # one phrase in several pieces: from its first word to its last one
+        cuts = []
+        for name in args["among"]:
+            clip = draft.playing(name)
+            (lo, hi), index = draft.reel.units(clip), draft.reel.words_of(clip).index
+            ends = {end: clip[end] for end in ("from", "to")}
+            ends |= {end: args[end] for end in ends if lo <= index[args[end]] < hi}
+            cuts.append(_cut(draft, {**_without(args, "among"), "clip": name, **ends}))
+        return {
+            "pieces": [cut["piece"] for cut in cuts],
+            "left": [name for cut in cuts for name in cut["left"]],
+            "text": "; ".join(cut["text"] for cut in cuts),
+        }
     clip = draft.playing(args["clip"])
     lo, hi = draft.range_in(clip, args)
     if "from" in clip:
@@ -951,10 +989,17 @@ def _track(draft: _Draft, music: dict) -> dict:
 
 
 def _add_brief(draft: _Draft, args: dict) -> dict:
-    """Append a message of the person to the instruction, word for word."""
+    """Append a message of the person to the instruction, word for word. One that is there already
+    is not added again: nothing in it could be quoted then."""
     if not args["text"].strip():
         raise Invalid("the instruction is empty")
     brief = draft.data["brief"]
+    kept, new = (
+        [" ".join(part.split()) for part in text.split("\n\n") if part.strip()]
+        for text in (brief["text"], args["text"])
+    )
+    if any(kept[i : i + len(new)] == new for i in range(len(kept))):
+        return {"text": "The instruction has these words already"}
     brief["text"] = f"{brief['text']}\n\n{args['text']}" if brief["text"] else args["text"]
     return {"text": "Saved the instruction"}
 
@@ -968,11 +1013,24 @@ def _check_quote(draft: _Draft, quote: str) -> None:
         raise Invalid("the quote occurs in the instruction more than once, take a longer one")
 
 
+def _only_known(draft: _Draft, args: dict) -> tuple[dict, str]:
+    """The edit without the names in `by` that do not exist, and what to say about them. A source,
+    say, is no part of the reel, and one such name would refuse the marks of all the points."""
+    known = {*REEL_FIELDS, *(clip["id"] for clip in draft.order)}
+    known.update(item["id"] for item in draft.data["scenes"] + draft.data["inserts"])
+    lost = [name for name in args.get("by", []) if name not in known]
+    if not lost:
+        return args, ""
+    by = [name for name in args["by"] if name in known]
+    return {**args, "by": by}, f"; left out of `by`, no such part of the reel: {', '.join(lost)}"
+
+
 def _add_task(draft: _Draft, args: dict) -> dict:
     _check_quote(draft, args["quote"])
+    args, lost = _only_known(draft, args)
     task = {"id": draft.new_id("b"), "state": "todo", "by": [], **_without(args, "op")}
     draft.data["brief"]["tasks"].append(task)
-    return {"task": task["id"], "text": f"Added task {task['id']}: “{task['quote']}”"}
+    return {"task": task["id"], "text": f"Added task {task['id']}: “{task['quote']}”{lost}"}
 
 
 def _change_task(draft: _Draft, args: dict) -> dict:
@@ -981,8 +1039,9 @@ def _change_task(draft: _Draft, args: dict) -> dict:
         _check_quote(draft, args["quote"])
     if args.get("state", "failed") != "failed":
         task.pop("why", None)
+    args, lost = _only_known(draft, args)
     task.update(_without(args, "op", "task"))
-    return {"task": task["id"], "text": f"Task {task['id']}: {task['state']}"}
+    return {"task": task["id"], "text": f"Task {task['id']}: {task['state']}{lost}"}
 
 
 def _remove_task(draft: _Draft, args: dict) -> dict:

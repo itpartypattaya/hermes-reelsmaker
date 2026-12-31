@@ -12,6 +12,7 @@
 - **The files of the person are never changed.** A project works on copies.
 - **One project, one truth.** There is no second description of the same edit.
 - **Scenes are tied to words, not to seconds.** Cut a phrase and its scene leaves with it; bring the phrase back and the scene returns.
+- **A wish is not lost because something else is going on.** A reel has one long work at a time. What could not start is written into `jobs/asked.json` and named in `next` until it is made or the person stops. It never starts by itself: only the agent knows whether it is still wanted.
 - **Every edit is a revision with an author.** It is made for the revision its author has seen: of two editors at once the second gets a clear refusal. Undo takes back the edit and leaves files and the instruction alone.
 - **The preview and the render are one code.** `stage/` is built into `desktop/plugin.js` for the Studio and into `reelsmaker/stage/stage.js` for the renderer.
 - **Long work does not hold the conversation.** Its result is in files; a notice may get lost, a reel may not. Work that was cut off goes on from its finished pieces.
