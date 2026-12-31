@@ -125,7 +125,15 @@ def _of_new(reel: Reel, new: list[str], args: dict) -> dict:
         return {**_without(args, "clip"), "among": new}
     pieces = [reel.clips[name] for name in new]
     if not ends or "from" not in pieces[0]:
-        return {**args, "clip": new[0]}
+        playing = [name for name in reel.on_reel if name in new]
+        if len(playing) > 1 and args["op"] in ("look", "move"):
+            return {**_without(args, "clip"), "among": playing}
+        if len(playing) > 1 and args["op"] == "trim":
+            raise Invalid(
+                f"the new clip is in {len(playing)} pieces by now: put this edit before the edit "
+                f"that divided it, or name one of {', '.join(playing)}"
+            )
+        return {**args, "clip": (playing or new)[0]}
     index = reel.words_of(pieces[0]).index  # they are all of one file
     first, last = (index.get(word, -1) for word in (ends[0], ends[-1]))
     there = [
@@ -672,6 +680,13 @@ def _join_next(draft: _Draft, args: dict) -> dict:
 
 
 def _move(draft: _Draft, args: dict) -> dict:
+    if "among" in args:  # one after another, so that they stay in their order
+        names, after = args["among"], args["after"]
+        for name in names:
+            _move(draft, {"op": "move", "clip": name, "after": after})
+            after = name
+        where = _place(args["after"])
+        return {"clips": names, "text": f"Moved clips {', '.join(names)} {where}"}
     draft.playing(args["clip"])
     if args["after"] == args["clip"]:
         raise Invalid("a clip cannot go after itself")
@@ -685,16 +700,24 @@ def _move(draft: _Draft, args: dict) -> dict:
     del draft.order[first : last + 1]
     place = draft.slot(args["after"])
     draft.order[place:place] = block
-    where = {"start": "to the start", "end": "to the end"}.get(args["after"])
-    return {
-        "clip": args["clip"],
-        "text": f"Moved clip {args['clip']} {where or 'after ' + args['after']}",
-    }
+    return {"clip": args["clip"], "text": f"Moved clip {args['clip']} {_place(args['after'])}"}
+
+
+def _place(after: str) -> str:
+    return {"start": "to the start", "end": "to the end"}.get(after, f"after {after}")
 
 
 def _look(draft: _Draft, args: dict) -> dict:
     """Change how a clip looks and sounds: its fit, its movement, its camera, its sound. null takes
     a field back to the ordinary."""
+    if "among" in args:
+        names, each = args["among"], _without(args, "among")
+        if (each.get("camera") or {}).get("zoom"):  # one zoom over all of them, as in `split`
+            shown = [draft.reel.span(draft.playing(name)) for name in names]
+            over = [min(first for first, _ in shown), max(last for _, last in shown)]
+            each["camera"] = {"over": over, **each["camera"]}
+        said = [_look(draft, {**each, "clip": name})["text"] for name in names]
+        return {"clips": names, "text": f"Clips {', '.join(names)}:{said[0].partition(':')[2]}"}
     clip = draft.playing(args["clip"])
     fields = _without(args, "op", "clip")
     if not fields:
