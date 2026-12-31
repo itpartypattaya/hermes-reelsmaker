@@ -2,7 +2,7 @@
 
 **Send your clips and a few words, get a finished vertical video back.** A plugin for [Hermes Agent](https://github.com/NousResearch/hermes-agent) that edits Reels, Shorts and TikTok videos in a conversation, with a Studio beside the chat where you see the edit and move it by hand.
 
-[Русская версия](README.ru.md)
+**English** · [Русский](README.ru.md) · [简体中文](README.zh-CN.md)
 
 ![A staged chat: two videos, a photo, music and an instruction go in, a captioned reel comes out](docs/img/chat.png)
 
@@ -25,11 +25,17 @@ It is made for people who film themselves on a phone and do not want to open a v
 
 What it does not do: publish anywhere, take stock footage, generate video or voices, correct colours, change the speed, cut long recordings into clips.
 
+## How it works
+
+![Scheme. 1: you send files and an instruction. 2: on the computer where Hermes runs speech becomes words. 3: your model reads them and chooses the cut. 4: the draft is made on the computer. 5: the model looks at some frames of it. 6: you correct it in words or in the Studio, as often as you like. 7: the final and the cover are made on the computer](docs/img/how-it-works.en.png)
+
+What is green happens on the computer where Hermes runs, what is orange is read by your model. If the model works in the cloud, that goes to its provider.
+
 ## Install
 
 You need Hermes 1.1 or newer with a model connected.
 
-**In Hermes Desktop:** open Hermes Market → Plugins, press **+** (Install from Git), paste the address, press **Review repository** and then install:
+**In Hermes Desktop:** open Hermes Market → Plugins, press **+** (Install from Git), paste the address, press **Review repository**, look for which agent it is going to be installed, and press **Install**:
 
 ```
 https://github.com/itpartypattaya/hermes-reelsmaker
@@ -39,10 +45,11 @@ https://github.com/itpartypattaya/hermes-reelsmaker
 
 ```
 hermes plugins install itpartypattaya/hermes-reelsmaker --enable
-hermes gateway restart
 ```
 
-If Reel Studio does not appear in the side menu, turn on the Desktop UI of the plugin in the same list.
+Then restart Hermes: close and open the app, or, where the gateway runs as a service, `hermes gateway restart`.
+
+Reel Studio appears in the side menu. If it does not, open the plugin under **Installed** and turn on its **Desktop** switch.
 
 The first video needs a few more things, and the plugin asks before it brings them:
 
@@ -72,7 +79,7 @@ After an update of the plugin restart Hermes: a gateway that keeps running reads
 4. Get a draft, say what to change, get another.
 5. Say "make the final": 1080×1920, 30 frames a second, and a cover.
 
-**Read the captions before the final.** About one word in ten is heard wrong, and only a third to a half of the mistakes is marked for you.
+**Read the captions before the final.** On the Russian recordings we tried about one word in ten is heard wrong, and only a third to a half of the mistakes is marked for you.
 
 No footage at hand? `python tools/make_sample.py sample en` in a copy of this repository draws two short videos, a photo, music and an instruction. It needs ffmpeg and Pillow.
 
@@ -124,6 +131,7 @@ A finished video over 48 MB does not fit through the bot either: you get a light
 - **A whole file from a real phone** by a link.
 - **Rendering on a Mac.** The other tests run there on every change.
 - **Live English speech**, and how much the lists of names help on live speech. Russian was tried live, English with a computer voice.
+- **Languages written without spaces**, like Chinese, Japanese and Thai. A trial in Chinese showed that captions come a few characters at a time with spaces between them, and that the letters are taken from another font of the machine or come out as empty boxes. More is told in the [Chinese README](README.zh-CN.md#中文支持的现状).
 - **The Studio** in the web app and with a Hermes on another machine.
 
 If you try one of these, [tell how it went](https://github.com/itpartypattaya/hermes-reelsmaker/issues).
