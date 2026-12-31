@@ -100,7 +100,8 @@ def _not_https(url: str) -> str | None:
 
 
 # IPv6 addresses that carry any IPv4 address inside.
-CARRIERS = [ipaddress.ip_network(net) for net in ("64:ff9b::/96", "2002::/16", "2001::/32")]
+CARRIED = ("64:ff9b::/96", "2002::/16", "2001::/32", "::/96", "::ffff:0:0:0/96")
+CARRIERS = [ipaddress.ip_network(net) for net in CARRIED]
 
 
 def is_public(address: str) -> bool:

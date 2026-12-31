@@ -21,6 +21,7 @@ var clock = (frames) => {
 };
 var tenths = (frames, lang) => (Math.round(frames / 3) / 10).toLocaleString(lang);
 var clamp = (value, low, high) => Math.min(high, Math.max(low, value));
+var contentOf = (reel) => `${reel.id}/${reel.rev}/${reel.written}`;
 var hasCard = (reel) => reel.length > reel.footage;
 var textOf = (words) => words.map((word, i) => (i && !word.glue ? " " : "") + word.text).join("");
 var allWords = (reel) => reel.clips.flatMap((clip) => clip.words.filter((word) => word.end > word.start).map((word) => ({ ...word, clip: clip.clip })));
@@ -381,12 +382,14 @@ function nameOf(t, item) {
 function describe(t, changes) {
   const lines = changes.map((change) => {
     const fields = change.fields ?? {};
-    if (fields.music?.level != null && fields.music.src == null)
-      return t("musicLevel", fields.music.level);
-    if (fields.music?.at != null && fields.music.src == null)
-      return t("musicFrom", clock(fields.music.at));
-    if ("music" in fields)
-      return t(fields.music ? "musicAdded" : "musicGone");
+    if ("music" in fields) {
+      const { src, file, level, at } = fields.music ?? {};
+      if (!fields.music || src || file)
+        return t(fields.music ? "musicAdded" : "musicGone");
+      const parts = [level != null && t("musicLevel", level), at != null && t("musicFrom", clock(at))].filter(Boolean);
+      if (parts.length)
+        return parts.join(". ");
+    }
     if ("cover" in fields)
       return t("coverChanged");
     if ("accent" in fields)
@@ -1343,16 +1346,23 @@ function useScale(box, layer) {
     return () => watch.disconnect();
   }, []);
 }
+var LATE = 10;
 function useStill(net, reel, place, late = 0) {
   const key = place ? `${place.src}/${place.frame}` : "";
   const [found, setFound] = useState({ reel: "", key: "", url: "" });
   useEffect(() => {
     if (!key)
       return;
-    let live = true;
+    let live = true, tries = 0, timer = 0;
     const [source, frame] = key.split("/");
     const show = (url) => live && setFound({ reel, key, url });
-    const timer = setTimeout(() => net.still(reel, source, +frame).then(show, () => show("")), late);
+    const ask = () => net.still(reel, source, +frame).then(show, (error) => {
+      if (live && error.later && ++tries < LATE)
+        timer = setTimeout(ask, Math.min(60000, 2500 * 2 ** tries));
+      else
+        show("");
+    });
+    timer = setTimeout(ask, late);
     return () => {
       live = false;
       clearTimeout(timer);
@@ -1411,7 +1421,8 @@ function useDrawings(props, ready, frames) {
 }
 function Player({ net, reel, clock, video, loading, fontReady, t, children, big }) {
   const film = useRef(null), layer = useRef(null), box = useRef(null), stage = useRef(null);
-  const spans = useMemo(() => video ? withCard(plan(reel.clips, video.pieces), reel, video) : [], [reel, video]);
+  const content = contentOf(reel);
+  const spans = useMemo(() => video ? withCard(plan(reel.clips, video.pieces), reel, video) : [], [content, video]);
   const playing = useClock(clock, (now) => now.playing);
   const covered = useClock(clock, (now) => Boolean(spanAt(spans, now.frame)?.from != null));
   const place = useClock(clock, (now) => {
@@ -1429,7 +1440,7 @@ function Player({ net, reel, clock, video, loading, fontReady, t, children, big 
     }
     stage.current = createStage(layer.current, reel.stage);
     stage.current.seek(clock.frame);
-  }, [reel, fontReady]);
+  }, [content, fontReady]);
   useEffect(() => clock.hear(() => stage.current?.seek(clock.frame)), [clock]);
   const wind = useCallback(() => {
     const span = spanAt(spans, clock.frame);
@@ -1584,8 +1595,8 @@ var seekKeys = (clock, length) => (event) => {
 // studio/auto.jsx
 import { jsx as jsx3, jsxs as jsxs3, Fragment as Fragment2 } from "react/jsx-runtime";
 var STEPS = 6;
-function stepOf(reel, phase) {
-  const step = reel.work?.step ?? "";
+function stepOf(reel, work, phase) {
+  const step = work?.step ?? "";
   if (phase === "fetch")
     return 0;
   if (phase === "transcribe")
@@ -1620,16 +1631,16 @@ function Steps({ t, now }) {
     })
   });
 }
-function readyShots(reel, list) {
-  const { ready, percent = 0 } = reel.work ?? {};
+function readyShots(reel, work, list) {
+  const { ready, percent = 0 } = work ?? {};
   return list.filter((shot) => shot.card ? false : ready ? ready.includes(shot.clip) : shot.end <= percent / 90 * reel.footage).length;
 }
 function Storyboard({ studio, limit, onPick }) {
   const { t, reel, net, clock: clock2, fontReady, lang } = studio;
-  const list = useMemo2(() => shots(reel), [reel]);
+  const list = useMemo2(() => shots(reel), [contentOf(reel)]);
   const busy = limit != null;
   const shown = busy ? list.slice(0, limit) : list;
-  const titles = useMemo2(() => reel.stage && (reel.stage.scenes || reel.stage.frame) ? { ...reel.stage, captions: undefined } : null, [reel]);
+  const titles = useMemo2(() => reel.stage && (reel.stage.scenes || reel.stage.frame) ? { ...reel.stage, captions: undefined } : null, [contentOf(reel)]);
   const middles = shown.map((shot) => Math.floor(Math.min(shot.start + 20, (shot.start + shot.end) / 2)));
   const [drawings, offstage] = useDrawings(titles, fontReady, middles);
   const now = useClock(clock2, (at) => list.findIndex((shot) => at.frame >= shot.start && at.frame < shot.end));
@@ -1721,7 +1732,8 @@ function BeforeAfter({ studio }) {
   const { t, reel, net, fontReady } = studio;
   const last = reel.last, moment = last?.frame;
   const frames = useMemo2(() => moment == null ? [] : [moment], [moment]);
-  const [old, offstage] = useDrawings(last?.before?.stage, fontReady, frames);
+  const before = useMemo2(() => last?.before?.stage, [contentOf(reel)]);
+  const [old, offstage] = useDrawings(before, fontReady, frames);
   const compare = Boolean(last?.before);
   return /* @__PURE__ */ jsxs3("div", {
     className: `top2 ${compare ? "" : "one"}`,
@@ -1849,7 +1861,7 @@ function Cover({ studio }) {
   });
 }
 function Auto({ studio, note, onPick }) {
-  const { t, reel, phase, lang, agentBusy } = studio;
+  const { t, reel, work, phase, lang, agentBusy } = studio;
   const [done, setDone] = useState2(false), [past, setPast] = useState2(false);
   if (phase === "setup")
     return /* @__PURE__ */ jsx3("div", {
@@ -1866,15 +1878,15 @@ function Auto({ studio, note, onPick }) {
               }),
               /* @__PURE__ */ jsx3("span", {
                 className: "mono",
-                children: t("percent", reel.work.percent ?? 0)
+                children: t("percent", work.percent ?? 0)
               })
             ]
           }),
           /* @__PURE__ */ jsx3(Bar, {
-            value: reel.work.percent ?? 0
+            value: work.percent ?? 0
           }),
           /* @__PURE__ */ jsx3("p", {
-            children: t(reel.work.kind === "font" ? "setupFont" : (reel.work.step ?? "").startsWith("downloading") ? "setupModel" : "setupLibraries")
+            children: t(work.kind === "font" ? "setupFont" : (work.step ?? "").startsWith("downloading") ? "setupModel" : "setupLibraries")
           }),
           /* @__PURE__ */ jsx3("p", {
             className: "dim",
@@ -1885,8 +1897,8 @@ function Auto({ studio, note, onPick }) {
     });
   const working = phase === "fetch" || phase === "transcribe" || phase === "work" || phase === "waiting" && agentBusy;
   if (working) {
-    const now = stepOf(reel, phase), percent = reel.work && phase !== "waiting" ? reel.work.percent ?? 0 : 0;
-    const list = shots(reel), limit = phase === "work" ? readyShots(reel, list) : list.length;
+    const now = stepOf(reel, work, phase), percent = work && phase !== "waiting" ? work.percent ?? 0 : 0;
+    const list = shots(reel), limit = phase === "work" ? readyShots(reel, work, list) : list.length;
     return /* @__PURE__ */ jsxs3("div", {
       className: "auto",
       children: [
@@ -2475,8 +2487,8 @@ function Thumb({ studio, source }) {
   });
 }
 function Upload({ t, lang, each, control, install }) {
-  const total = megabytes(each.size, lang), bad = each.state === "broken" || each.state === "failed";
-  const text = each.state === "failed" ? each.why : each.state === "broken" ? t("broken") : each.state === "paused" ? t("paused") : each.state === "libraries" ? t(install ? "refused.no_libraries" : "libraries") : each.state === "read" ? t("reading") : each.state === "check" ? t("checking") : each.state === "done" ? each.why : t("uploading", megabytes(each.have, lang), total, each.left == null ? "" : t("minutes", each.left));
+  const total = megabytes(each.size, lang), bad = ["broken", "stumbled", "failed"].includes(each.state);
+  const text = each.state === "failed" ? each.why : each.state === "broken" ? t("broken") : each.state === "stumbled" ? t("stumbled") : each.state === "paused" ? t("paused") : each.state === "libraries" ? t(install ? "refused.no_libraries" : "libraries") : each.state === "read" ? t("reading") : each.state === "check" ? t("checking") : each.state === "done" ? each.why : t("uploading", megabytes(each.have, lang), total, each.left == null ? "" : t("minutes", each.left));
   const percent = Math.round(100 * each.have / each.size);
   return /* @__PURE__ */ jsxs4("li", {
     className: bad ? "bad" : "",
@@ -2520,7 +2532,7 @@ function Upload({ t, lang, each, control, install }) {
             className: "btn sm",
             onClick: () => control(each, "go"),
             children: t("resume")
-          }) : each.state === "go" || each.state === "broken" ? /* @__PURE__ */ jsx4("button", {
+          }) : ["go", "broken", "stumbled"].includes(each.state) ? /* @__PURE__ */ jsx4("button", {
             className: "btn sm",
             onClick: () => control(each, "pause"),
             children: t("pauseUpload")
@@ -3354,8 +3366,11 @@ class Refused extends Error {
   }
 }
 var wait = (ms) => new Promise((done) => setTimeout(done, ms));
-var forGood = (error) => /\b4(?!08|29)\d\d\b/.test(String(error?.message));
-var notThere = (error) => !(error instanceof Refused) && /\b(404|409)\b/.test(String(error?.message));
+var statusOf = (error) => error instanceof Refused ? 0 : Number(/(?:^|: )([45]\d\d): /.exec(String(error?.message))?.[1] ?? 0);
+var forGood = (error) => statusOf(error) >= 400 && statusOf(error) < 500 && ![408, 429].includes(statusOf(error));
+var notThere = (error) => [404, 409].includes(statusOf(error));
+var serverBroke = (error) => statusOf(error) >= 500 && ![502, 503, 504].includes(statusOf(error)) && !(statusOf(error) >= 520 && statusOf(error) < 530);
+var STUMBLES = 5;
 var bytesOf2 = (base64) => {
   const text = atob(base64), out = new Uint8Array(text.length);
   for (let i = 0;i < text.length; i++)
@@ -3424,9 +3439,13 @@ function connect(ctx) {
       const answer = await ask(`/reel/${reel}/stills?want=${batch.map((each) => each.name).join()}`, { timeoutMs: 150000 });
       for (const each of batch) {
         const data = answer.pictures[each.name];
-        data ? each.done(`data:image/jpeg;base64,${data}`) : each.fail(new Error("no picture"));
+        if (data)
+          each.done(`data:image/jpeg;base64,${data}`);
+        else
+          each.fail(Object.assign(new Error("no picture"), { later: Boolean(answer.late?.includes(each.name)) }));
       }
     } catch (error) {
+      error.later = !(error instanceof Refused) && !forGood(error);
       for (const each of batch)
         each.fail(error);
     }
@@ -3487,7 +3506,7 @@ function connect(ctx) {
         started ??= { at: performance.now(), have };
       };
       const speed = () => (have - started.have) / Math.max(1, performance.now() - started.at);
-      let fails = 0;
+      let fails = 0, stumbles = 0, trouble = "";
       for (;; ) {
         if (control.state === "leave")
           return null;
@@ -3505,17 +3524,18 @@ function connect(ctx) {
           if (!upload)
             await begin();
           if (have < file.size) {
-            say({ state: fails ? "broken" : "go", have, left: speed() > 0 ? (file.size - have) / speed() / 60000 : null });
+            say({ state: trouble || "go", have, left: speed() > 0 ? (file.size - have) / speed() / 60000 : null });
             const piece = new Uint8Array(await read(have));
             have = (await post(`/reel/${reel}/upload/${upload}`, { at: have, data: base64Of(piece) }, 120000)).have;
           } else {
             say({ state: "check", have });
-            const answer = await post(`/reel/${reel}/upload/${upload}/end`, {}, 600000);
+            const answer = await post(`/reel/${reel}/upload/${upload}/end`, {}, 1860000);
             if (answer.source)
               return answer;
             have = answer.have;
           }
-          fails = 0;
+          fails = stumbles = 0;
+          trouble = "";
         } catch (error) {
           const code = error instanceof Refused ? error.code : "";
           if (code === "no_libraries") {
@@ -3534,8 +3554,11 @@ function connect(ctx) {
           }
           if (code || forGood(error))
             throw error;
+          if (serverBroke(error) && ++stumbles >= STUMBLES)
+            throw Object.assign(error, { code: "server" });
           fails++;
-          say({ state: "broken", have });
+          trouble = serverBroke(error) ? "stumbled" : "broken";
+          say({ state: trouble, have });
           for (let i = Math.min(50, 4 * fails);i > 0 && control.state === "go"; i--)
             await wait(300);
           if (control.state === "go")
@@ -3563,14 +3586,16 @@ var coarse = typeof matchMedia === "function" ? matchMedia("(pointer: coarse)") 
 function Studio({ ctx, net, news }) {
   const t = usePluginI18n(ID), { locale } = useI18n(), lang = locale.startsWith("ru") ? "ru" : "en";
   const agentBusy = Boolean(useValue(host.state?.busy ?? never));
-  const [id, setId] = useState5(asked.reel || null), [list, setList] = useState5(null), [reel, setReel] = useState5(null);
+  const [id, setId] = useState5(asked.reel || null), [list, setList] = useState5(null), [reel, setReel] = useState5(null), [work, setWork] = useState5(null), [failed, setFailed] = useState5({});
   const [offline, setOffline] = useState5(false), [trouble, setTrouble] = useState5(""), [message, setMessage] = useState5(null);
   const [mode, setMode] = useState5(() => ctx.storage.get("mode", "auto")), [tab, setTab] = useState5("edit"), [menu, setMenu] = useState5(false);
   const [selected, select] = useState5(null), [word, setWord] = useState5(""), [zoom, setZoom] = useState5(1);
   const [video, setVideo] = useState5(null), [loading, setLoading] = useState5(null), [fontReady, setFontReady] = useState5(""), [attempt, setAttempt] = useState5(0), [fontTry, setFontTry] = useState5(0);
   const [saving, setSaving] = useState5(false), [saved, setSaved] = useState5(null), [uploads, setUploads] = useState5([]), [touch, setTouch] = useState5(Boolean(coarse?.matches));
-  const clock2 = useMemo5(() => new Clock, []), box = useRef4(null), opener = useRef4(null), body = useRef4(null), stamp = useRef4(""), look = useRef4(() => {}), marked = useRef4(""), controls = useRef4(new Map), leaving = useRef4([]);
+  const clock2 = useMemo5(() => new Clock, []), box = useRef4(null), opener = useRef4(null), body = useRef4(null), stamp = useRef4(""), look = useRef4(() => {}), marked = useRef4(""), controls = useRef4(new Map), leaving = useRef4([]), fontFails = useRef4(0);
   const phase = reel?.phase ?? "empty", say = (text, tone, act) => setMessage({ text, tone, act });
+  const fail = (what, is) => setFailed((old) => Boolean(old[what]) === is ? old : { ...old, [what]: is });
+  const oops = (error) => error instanceof Refused ? refused(error) : say(t(serverBroke(error) ? "serverNote" : "offline"), "bad");
   useEffect4(() => {
     const change = () => setTouch(coarse.matches);
     coarse?.addEventListener("change", change);
@@ -3595,14 +3620,21 @@ function Studio({ ctx, net, news }) {
   const here = useRef4(id), asking = useRef4(0), latest = useRef4({}), mounted = useRef4(true);
   here.current = id;
   const take = useCallback2((answer, ticket) => {
+    const far = (next) => setWork((old) => JSON.stringify(old) === JSON.stringify(next) ? old : next);
+    if (answer.same) {
+      if (answer.work && ticket === asking.current)
+        far(answer.work);
+      return;
+    }
     if (answer.reel && (answer.reel.id !== here.current || ticket && ticket !== asking.current))
       return;
-    if (answer.reel && answer.reel.id === latest.current.id && answer.reel.rev < latest.current.rev)
+    if (!ticket && answer.reel && answer.reel.id === latest.current.id && answer.reel.rev < latest.current.rev)
       return;
     stamp.current = answer.stamp ?? "";
     if (answer.reel) {
       latest.current = answer.reel;
       setReel(answer.reel);
+      far(answer.reel.work);
     }
   }, []);
   const every = BUSY.includes(phase) || agentBusy ? QUICK : SLOW;
@@ -3628,8 +3660,7 @@ function Studio({ ctx, net, news }) {
           const ticket = ++asking.current, answer = await net.look(id, stamp.current);
           if (!live)
             return;
-          if (!answer.same)
-            take(answer, ticket);
+          take(answer, ticket);
         }
         fails = 0;
         setOffline(false);
@@ -3641,10 +3672,20 @@ function Studio({ ctx, net, news }) {
         if (error instanceof Refused) {
           if (error.code === "not_found") {
             ctx.storage.remove("reel");
-            return setId(null);
+            if (asked.reel === id)
+              asked.reel = "";
+            clock2.play(false);
+            setReel(null);
+            setOffline(false);
+            return setTrouble("not_found");
           }
           setTrouble(error.code);
           setOffline(false);
+        } else if (serverBroke(error)) {
+          if (++fails > 1) {
+            setOffline(false);
+            setTrouble("server");
+          }
         } else if (++fails > 1 || notThere(error)) {
           setOffline(true);
           setTrouble(notThere(error) ? "enable" : "");
@@ -3661,6 +3702,8 @@ function Studio({ ctx, net, news }) {
   }, [id, every, net, take]);
   useEffect4(() => {
     stamp.current = "";
+    setTrouble("");
+    setFailed({});
     setReel(null);
     select(null);
     setWord("");
@@ -3686,13 +3729,13 @@ function Studio({ ctx, net, news }) {
     if (!address)
       return;
     const stop = new AbortController;
-    let url = "", again = 0;
+    let again = 0;
     setLoading(0);
+    fail("video", false);
     net.video(reel.id, "base", wanted, setLoading, stop.signal).then((blob) => {
       if (stop.signal.aborted)
         return;
-      url = URL.createObjectURL(blob);
-      setVideo({ address, url, blob, pieces: wanted.pieces, length: wanted.length, footage: wanted.footage });
+      setVideo({ address, url: URL.createObjectURL(blob), blob, pieces: wanted.pieces, length: wanted.length, footage: wanted.footage });
       setLoading(null);
     }, (error) => {
       if (stop.signal.aborted)
@@ -3700,21 +3743,37 @@ function Studio({ ctx, net, news }) {
       setLoading(null);
       if (error instanceof Refused)
         look.current();
+      if (serverBroke(error))
+        return fail("video", true);
       again = setTimeout(() => setAttempt((count) => count + 1), SLOW);
     });
     return () => {
       clearTimeout(again);
       stop.abort(new Error("another video"));
-      if (url)
-        setTimeout(() => URL.revokeObjectURL(url), 2000);
     };
   }, [address, net, attempt]);
+  useEffect4(() => {
+    if (video)
+      return () => setTimeout(() => URL.revokeObjectURL(video.url), 2000);
+  }, [video]);
   const fonts = [...new Set([reel?.stage, reel?.last?.before?.stage].flatMap((stage) => stage ? Object.values(stage.fonts).flat() : []))].join();
   useEffect4(() => {
     if (!fonts)
       return;
     let live = true;
-    Promise.all(fonts.split(",").map((name) => net.font(id, name, loadFont))).then(() => live && setFontReady(fonts), () => live && ctx.setTimeout(() => setFontTry((count) => count + 1), SLOW));
+    fail("fonts", false);
+    Promise.all(fonts.split(",").map((name) => net.font(id, name, loadFont))).then(() => {
+      fontFails.current = 0;
+      if (live)
+        setFontReady(fonts);
+    }, (error) => {
+      if (!live)
+        return;
+      if (!serverBroke(error) || ++fontFails.current < 5)
+        return ctx.setTimeout(() => setFontTry((count) => count + 1), SLOW);
+      fontFails.current = 0;
+      fail("fonts", true);
+    });
     return () => {
       live = false;
     };
@@ -3748,7 +3807,7 @@ function Studio({ ctx, net, news }) {
       if (error instanceof Refused)
         refused(error);
       else
-        say(t("lostAnswer"), "bad");
+        say(t(serverBroke(error) ? "serverEdit" : "lostAnswer"), "bad");
       stamp.current = "";
       look.current();
     } finally {
@@ -3797,7 +3856,7 @@ function Studio({ ctx, net, news }) {
       setTimeout(() => URL.revokeObjectURL(url), 60000);
     } catch (error) {
       if (!stop.signal.aborted)
-        error instanceof Refused ? refused(error) : say(t("offline"), "bad");
+        oops(error);
     }
     setSaved(null);
   };
@@ -3826,7 +3885,7 @@ function Studio({ ctx, net, news }) {
         setId(into);
       }
     } catch (error) {
-      return error instanceof Refused ? refused(error) : say(t("offline"), "bad");
+      return oops(error);
     }
     setTab("files");
     const rows = files.map((file) => ({ reel: into, key: `${into}/${file.name}/${file.size}/${file.lastModified}`, name: file.name, size: file.size, have: 0, state: "go", file, control: { state: "go" } }));
@@ -3845,7 +3904,7 @@ function Studio({ ctx, net, news }) {
           change(row.key, { state: "done", have: row.size, why: t(answer.new ? "taken" : "known", number) });
         }
       } catch (error) {
-        change(row.key, { state: "failed", why: t(`refused.${["no_space", "bad_file", "unreadable"].includes(error.code) ? error.code : "other"}`) });
+        change(row.key, { state: "failed", why: t(`refused.${["no_space", "bad_file", "unreadable", "slow", "server"].includes(error.code) ? error.code : "other"}`) });
       }
       if (controls.current.get(row.key) === row.control)
         controls.current.delete(row.key);
@@ -3853,7 +3912,7 @@ function Studio({ ctx, net, news }) {
   };
   const editable = Boolean(reel?.clips.length) && !offline && !agentBusy && !saving && !BUSY.includes(phase);
   const title = reel ? reel.title || t("reel", reel.id) : t("studio");
-  const studio = { t, lang, reel, phase, net, clock: clock2, video: video?.address.startsWith(`${id}/`) ? video : null, loading, fontReady: Boolean(fonts) && fontReady === fonts, editable, offline, agentBusy, saving };
+  const studio = { t, lang, reel, work, phase, net, clock: clock2, video: video?.address.startsWith(`${id}/`) ? video : null, loading, fontReady: Boolean(fonts) && fontReady === fonts, editable, offline, agentBusy, saving };
   const turn = (value) => {
     setMode(value);
     ctx.storage.set("mode", value);
@@ -3866,9 +3925,9 @@ function Studio({ ctx, net, news }) {
     if (body.current)
       body.current.scrollTop = 0;
   };
-  const [tone, state, alive] = status(t, { reel, phase, offline, trouble, agentBusy, list });
+  const [tone, state, alive] = status(t, { reel, work, phase, offline, trouble, agentBusy, list });
   const versions = reel ? t("versions", reel.rev, reel.video ? reel.video.rev : t("noVideo")) : "";
-  const note = reel ? noteOf({ t, lang, reel, phase, offline, make, install, saving: saving || agentBusy, retry: () => {
+  const note = reel ? noteOf({ t, lang, reel, work, phase, offline, make, install, saving: saving || agentBusy, retry: () => {
     stamp.current = "";
     look.current();
   }, ask: (text) => mark(clock2.frame, text, true) }) : null;
@@ -3881,11 +3940,18 @@ function Studio({ ctx, net, news }) {
       head: t("offline"),
       act: { label: t("again"), run: () => look.current() }
     });
+  else if (trouble === "not_found")
+    content = /* @__PURE__ */ jsx6(Trouble, {
+      t,
+      text: t("goneText"),
+      head: t("errors.not_found"),
+      act: { label: t("toOthers"), run: () => setId(null) }
+    });
   else if (trouble && !reel)
     content = /* @__PURE__ */ jsx6(Trouble, {
       t,
       head: errorOf(t, trouble),
-      text: t(trouble === "unknown_schema" ? "newerText" : "brokenText"),
+      text: t({ unknown_schema: "newerText", server: "serverNote" }[trouble] ?? "brokenText"),
       act: { label: t("again"), run: () => look.current() }
     });
   else if (!id && !list)
@@ -4148,6 +4214,22 @@ function Studio({ ctx, net, news }) {
             })
           ]
         }),
+        [["video", setAttempt], ["fonts", setFontTry]].map(([what, retry]) => reel && failed[what] && /* @__PURE__ */ jsxs6("div", {
+          className: "say",
+          role: "alert",
+          "data-tone": "bad",
+          "data-failed": what,
+          children: [
+            /* @__PURE__ */ jsx6("span", {
+              children: t(`${what}Failed`)
+            }),
+            /* @__PURE__ */ jsx6("button", {
+              className: "link",
+              onClick: () => retry((count) => count + 1),
+              children: t("again")
+            })
+          ]
+        }, what)),
         /* @__PURE__ */ jsx6("div", {
           className: "st-body",
           ref: body,
@@ -4212,7 +4294,7 @@ var errorOf = (t, code) => {
   const own = t(`errors.${code}`);
   return own === `errors.${code}` ? t("error") : own;
 };
-function status(t, { reel, phase, offline, trouble, agentBusy, list }) {
+function status(t, { reel, work, phase, offline, trouble, agentBusy, list }) {
   const blue = "var(--portal-text-brand)", green = "var(--portal-status-online)", amber = "var(--portal-status-attention)", red = "var(--portal-text-danger)", grey = "var(--portal-text-quaternary)";
   if (offline)
     return [grey, t("offline")];
@@ -4221,7 +4303,7 @@ function status(t, { reel, phase, offline, trouble, agentBusy, list }) {
   if (!reel)
     return [grey, list ? t("empty") : t("loading")];
   if (phase === "render")
-    return [blue, t(reel.work.kind === "final" ? "renderFinal" : "renderDraft"), true];
+    return [blue, t(work.kind === "final" ? "renderFinal" : "renderDraft"), true];
   if (phase === "setup" || phase === "fetch" || phase === "transcribe" || phase === "work")
     return [blue, t(phase), true];
   if (agentBusy)
@@ -4232,7 +4314,7 @@ function status(t, { reel, phase, offline, trouble, agentBusy, list }) {
     return [grey, t(reel.clips.length ? "assembled" : "waiting")];
   return [{ draft: green, final: green, stale: amber, error: red }[phase] ?? grey, t(phase)];
 }
-function noteOf({ t, lang, reel, phase, offline, make, install, saving, retry, ask }) {
+function noteOf({ t, lang, reel, work, phase, offline, make, install, saving, retry, ask }) {
   if (offline)
     return /* @__PURE__ */ jsxs6("div", {
       className: "note",
@@ -4255,7 +4337,6 @@ function noteOf({ t, lang, reel, phase, offline, make, install, saving, retry, a
         })
       ]
     });
-  const work = reel.work;
   if (phase === "render")
     return /* @__PURE__ */ jsxs6("div", {
       className: "note",
@@ -4499,7 +4580,7 @@ var STRINGS = {
     enable: "Turn the plugin on for this agent, then open the Studio again.",
     again: "Try again",
     askAgent: "Ask the agent",
-    errors: { no_model: "A speech model is needed", not_yet: "This version cannot draw that yet", bad_file: "The file cannot be read", broken: "The project cannot be read", unknown_schema: "Hermes has to be restarted", no_libraries: "The media libraries are not here yet", little_memory: "Too little free memory" },
+    errors: { not_found: "This reel has been deleted", server: "An error on the agent’s side", no_model: "A speech model is needed", not_yet: "This version cannot draw that yet", bad_file: "The file cannot be read", broken: "The project cannot be read", unknown_schema: "Hermes has to be restarted", no_libraries: "The media libraries are not here yet", little_memory: "Too little free memory" },
     setup: "Installing the libraries",
     setupTitle: "Getting ready to work with video",
     setupLibraries: "Media libraries, about 450 MB.",
@@ -4658,12 +4739,21 @@ var STRINGS = {
       busy: () => "The reel is being saved by someone else, try once more.",
       no_libraries: () => "Video needs its libraries, about 450 MB from pypi.org, and two models from github.com: one turns Russian and English speech into words, 40 MB, the other finds faces, 0.2 MB. All once.",
       no_space: () => "There is not enough free space where the agent works.",
+      slow: () => "The file has come whole, but the agent’s machine had no time to take it in. Choose it again later: it will not be sent anew.",
+      server: () => "An error happened on the agent’s side. What was sent is kept: choose the file again, and it goes on from there.",
       unreadable: () => "The file cannot be read from the disk any more. Choose it again.",
       bad_file: () => "This file does not fit: a video, a photo or music is needed.",
       gone: () => "The file is no longer there, opening the new one.",
       refused: () => "The edit cannot be made there. The reel is as it was.",
       other: () => "It did not work. The reel is as it was."
     },
+    stumbled: "The agent’s side broke over a piece of the file. It is tried again.",
+    serverNote: "The agent is there, but an error happened on its side. If it does not pass, restart Hermes.",
+    serverEdit: "The agent is there, but an error happened on its side. Look on the screen whether the edit was made.",
+    videoFailed: "The video did not load: an error happened on the agent’s side.",
+    fontsFailed: "The fonts did not load: an error happened on the agent’s side. Captions and titles are not drawn.",
+    goneText: "It was deleted together with its copies of the files. Your own files are safe.",
+    toOthers: "Show the other reels",
     lostAnswer: "The connection broke during the edit. Check on the screen whether it was made.",
     otherReel: (name) => `The agent is working on another reel: ${name}`,
     show: "Show",
@@ -4765,7 +4855,7 @@ var STRINGS = {
     enable: "Включи плагин для этого агента и открой Студию снова.",
     again: "Повторить",
     askAgent: "Спросить агента",
-    errors: { no_model: "Нужна модель для расшифровки речи", not_yet: "Такое эта версия рисовать ещё не умеет", bad_file: "Файл не читается", broken: "Проект не читается", unknown_schema: "Нужно перезапустить Hermes", no_libraries: "Нет библиотек для видео", little_memory: "Мало свободной памяти" },
+    errors: { not_found: "Этот ролик удалён", server: "Ошибка на стороне агента", no_model: "Нужна модель для расшифровки речи", not_yet: "Такое эта версия рисовать ещё не умеет", bad_file: "Файл не читается", broken: "Проект не читается", unknown_schema: "Нужно перезапустить Hermes", no_libraries: "Нет библиотек для видео", little_memory: "Мало свободной памяти" },
     setup: "Ставлю библиотеки",
     setupTitle: "Готовлюсь работать с видео",
     setupLibraries: "Библиотеки для видео, около 450 МБ.",
@@ -4924,12 +5014,21 @@ var STRINGS = {
       busy: () => "Ролик сейчас сохраняет кто-то ещё, попробуй ещё раз.",
       no_libraries: () => "Сначала нужны библиотеки для видео, около 450 МБ с pypi.org, и две модели с github.com: одна превращает русскую и английскую речь в текст, 40 МБ, другая находит лица, 0,2 МБ. Всё это один раз.",
       no_space: () => "Там, где работает агент, не хватает места на диске.",
+      slow: () => "Файл дошёл целиком, но компьютер агента не успел его принять. Выбери его ещё раз позже: заново он не отправится.",
+      server: () => "Ошибка на стороне агента. Отправленное сохранено: выбери файл ещё раз, и загрузка пойдёт дальше.",
       unreadable: () => "Файл больше не читается с диска. Выбери его ещё раз.",
       bad_file: () => "Такой файл не подходит: нужно видео, фото или музыка.",
       gone: () => "Этого файла уже нет, открываю новый.",
       refused: () => "Сюда так не поставить. Ролик остался как был.",
       other: () => "Не получилось. Ролик остался как был."
     },
+    stumbled: "У агента произошла ошибка на куске файла. Пробую ещё раз.",
+    serverNote: "Агент на связи, но у него произошла ошибка. Если не пройдёт, перезапусти Hermes.",
+    serverEdit: "Агент на связи, но у него произошла ошибка. Проверь на экране, сделана ли правка.",
+    videoFailed: "Видео не загрузилось: ошибка на стороне агента.",
+    fontsFailed: "Шрифты не загрузились: ошибка на стороне агента. Субтитры и титры не нарисованы.",
+    goneText: "Он удалён вместе с копиями файлов. Твои исходники целы.",
+    toOthers: "Показать другие ролики",
     lostAnswer: "Связь прервалась во время правки. Проверь на экране, сделана ли она.",
     otherReel: (name) => `Агент работает над другим роликом: ${name}`,
     show: "Показать",

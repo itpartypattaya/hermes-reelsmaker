@@ -104,6 +104,15 @@ def app(data: Path, tempo: float, tokens: Path | None, real: bool = False):
         project = backend.Project.open(projects, reel)
         return backend.ops.edit(project, project.load().rev, "agent", edits)
 
+    @page.post("/mock/recover/{reel}")
+    def recover(reel: str):
+        """The last version and the reel are spoiled, and the agent brings back the one before."""
+        project = backend.Project.open(projects, reel)
+        (project.folder / "history" / f"{project.load().rev:06d}.json").write_bytes(b"{")
+        (project.folder / "reel.json").write_bytes(b"{")
+        project.recover()
+        return {"rev": project.load().rev}
+
     @page.get("/mock/file/{reel}/{name}")
     def raw(reel: str, name: str):
         return backend.Project.open(projects, reel).load().data[name]

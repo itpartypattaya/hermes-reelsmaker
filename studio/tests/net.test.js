@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
-import { connect } from '../net.js'
+import { connect, Refused, serverBroke } from '../net.js'
 
 const CHUNK = 1 << 20
 
@@ -35,4 +36,68 @@ test('a small font is one question, and a refused one is asked for again later',
   await assert.rejects(shy.font('r-1', 'x', async () => 1))
   gone = false
   assert.equal(await shy.font('r-1', 'x', async () => 1), 1)
+})
+
+// The agent's side, as the upload of a file sees it: `answer(path, body)` may throw.
+const sending = (size, answer) => {
+  const said = [], asked = []
+  const net = connect({ rest: async (path, { body }) => { asked.push(path); return answer(path, body, asked) } })
+  const file = new File([new Uint8Array(size)], 'море.mp4')
+  return { said, asked, go: () => net.upload('r-1', file, { state: 'go' }, facts => said.push(facts.state)) }
+}
+const hurried = async act => { // the waits between the tries are not worth waiting for here
+  const real = globalThis.setTimeout
+  globalThis.setTimeout = done => setImmediate(done)
+  try { return await act() } finally { globalThis.setTimeout = real }
+}
+
+test('an error of the server is tried a few times, called by its name and then given up', () => hurried(async () => {
+  let broken = true
+  const { said, asked, go } = sending(1000, async path => {
+    if (path.endsWith('/upload')) return { upload: 'u-1', have: 0 }
+    if (broken && asked.length < 100) throw new Error("Error invoking remote method 'hermes:api': Error: 500: Internal Server Error")
+    return { have: 1000, source: 's1' }
+  })
+  await assert.rejects(go(), error => error.code === 'server')
+  assert.ok(asked.length < 20, `asked ${asked.length} times`)
+  assert.ok(!said.includes('broken') && said.includes('stumbled'), 'nobody says that the connection broke')
+  broken = false
+  assert.equal((await go()).source, 's1')
+}))
+
+test('an upload outlives a connection that is away for long', () => hurried(async () => {
+  const lost = ['fetch failed', '502: Bad Gateway', '504: <html>', 'net::ERR_INTERNET_DISCONNECTED', '503: no agent']
+  let left = 40
+  const { said, go } = sending(1000, async path => {
+    if (left-- > 0) throw new Error(lost[left % lost.length])
+    return path.endsWith('/upload') ? { upload: 'u-1', have: 0 } : { have: 1000, source: 's1' }
+  })
+  assert.equal((await go()).source, 's1')
+  assert.ok(said.includes('broken') && !said.includes('stumbled'))
+}))
+
+test('a picture that did not come says whether it is worth asking again', async () => {
+  let answer
+  const net = connect({ rest: async () => { if (answer instanceof Error) throw answer; return answer } })
+  const why = given => { answer = given; return net.still('r-1', 's1', 5).then(() => 'came', error => Boolean(error.later)) }
+  assert.equal(await why({ pictures: {}, late: ['s1:5'] }), true, 'the machine was busy')
+  assert.equal(await why(new Error('504: ')), true, 'the line broke')
+  assert.equal(await why({ pictures: {} }), false, 'the film is damaged')
+  assert.equal(await why({ refused: { code: 'no_libraries', text: '' } }), false)
+  assert.equal(await why({ pictures: { 's1:5': 'AAAA' } }), 'came', 'nothing of it is remembered')
+})
+
+test('an error of the server and a broken line are told apart', () => {
+  const kind = text => serverBroke(new Error(text))
+  assert.deepEqual(['500: Internal Server Error', "Error invoking remote method 'x': Error: 500: at 504"].map(kind), [true, true])
+  assert.deepEqual(['502: Bad Gateway', '503: ', '504: 500', '522: ', '404: ', 'fetch failed', 'Timed out connecting to Hermes backend after 500ms', 'Expected JSON from http://127.0.0.1:9119/api/reel/r-1/video/base/500?at=0 but got HTML (status 200)'].map(kind), Array(8).fill(false))
+  assert.equal(serverBroke(new Refused({ code: 'refused', text: 'only 500 letters' })), false)
+})
+
+test('the end of an upload is waited for longer than the agent may work on it', async () => {
+  const limit = +/TAKE_LIMIT = (\d+)/.exec(readFileSync(new URL('../../dashboard/engine.py', import.meta.url), 'utf8'))[1]
+  const waits = []
+  const net = connect({ rest: async (path, { timeoutMs }) => { if (path.endsWith('/end')) waits.push(timeoutMs); return path.endsWith('/upload') ? { upload: 'u-1', have: 9 } : { source: 's1' } } })
+  await net.upload('r-1', new File([new Uint8Array(9)], 'a.mp4'), { state: 'go' }, () => {})
+  assert.ok(waits[0] > limit * 1000, `${waits[0]} ms, and the agent has ${limit} s: nobody would hear that the time was up`)
 })

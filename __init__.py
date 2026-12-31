@@ -337,13 +337,16 @@ def _overview(ctx: ToolCall, project: Project) -> dict:
     if links := jobs.put_off(project):
         out["links_stopped"] = links
     step = _next(project, reel, state, _in_telegram(ctx))
-    if state and state.get("refused"):
-        what = "did not come" if state["kind"] == "fetch" else "could not be heard"
-        step = f"First tell the person which files {what} and why (`work.refused`). {step}"
     if waiting := jobs.waiting(project):
         out["files_waiting"] = waiting
         if state is None or state["state"] not in jobs.BUSY:
-            step = _lacks(ctx) or "Call reelsmaker_open with files=files_waiting."
+            take = _lacks(ctx) or "Call reelsmaker_open with files=files_waiting."
+            ready = state and state["state"] == "done" and "file" in state
+            shown = ready and jobs.is_current(project, state)
+            step = f"{step} Then: {take}" if shown else take
+    if state and state.get("refused"):
+        what = "did not come" if state["kind"] == "fetch" else "could not be heard"
+        step = f"First tell the person which files {what} and why (`work.refused`). {step}"
     if state and state["state"] == "stopped":
         step = (
             "The person has stopped this: start nothing unasked, ask what they want. When they "

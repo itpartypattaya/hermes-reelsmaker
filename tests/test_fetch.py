@@ -118,6 +118,8 @@ def test_a_folder_of_yandex_is_told_from_a_file(disk):
         "https://[64:ff9b::7f00:1]/a",
         "https://[2002:7f00:1::1]/a",
         "https://[2001:0:7f00:1::1]/a",
+        "https://[::127.0.0.1]/a",
+        "https://[::ffff:0:7f00:1]/a",
         "https://169.254.169.254/latest",
         "https://inner.example/a",
         "http://files.example/a.mov",

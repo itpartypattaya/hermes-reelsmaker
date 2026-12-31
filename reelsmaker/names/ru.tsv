@@ -30,6 +30,9 @@ Gmail	Джимейл	service	джимейл,джимэйл,gml
 App Store	Апп Стор	service	эпстор,эпп стор,апстор,апп стор,эп стор,эпстар,app star	webster,вебстер
 Notion	Ноушен	service	ноушен,ноушн,ноушэн	наушин
 Trello	Трелло	service	трелло	
+Asana	Асана	service		=асана,=асаны,=асане,=асану,=асаной
+Jira	Джира	service		=джира,=джиры,=джире,=джиру,=джирой,=джири
+Obsidian	Обсидиан	service		=обсидиан,=обсидиана,=обсидиану,=обсидианом,=обсидиане
 Slack	Слак	service	слак,слэк	
 Tilda	Тильда	service		тильда
 Canva	Канва	service		канва
@@ -39,12 +42,25 @@ Photoshop	Фотошоп	service	фотошоп,photo shop
 Blender	Блендер	service		блендер
 CapCut	Капкат	service	капкат,кэпкат,кап кат,кэп кат,кавкат	
 Premiere Pro	Премьер Про	service		премьер про
+Premiere	Премьер	service		=премьер,=премьере,=премьером
+After Effects	Афтер Эффектс	service	афтер эффектс	
 DaVinci Resolve	Давинчи Резолв	service	давинчи резолв,да винчи резолв,давинчи резов,da vinci resolve	
 WordPress	Вордпресс	service	вордпресс,вордпрес,word press	
 Битрикс24		service	битрикс двадцать четыре,битрикс 24,bitrix24,bitrix 24,b3x24	
 amoCRM	амоСРМ	service	амо срм,амо си эр эм,амоцрм,амосрм,моэсрм,моэс рм	
 GitHub	Гитхаб	service	гитхаб,гит хаб	
 Docker	Докер	service		докер
+Kubernetes	Кубернетес	service	кубернетес	
+Nginx		service	=энджин икс,=энджин икса,=энджин иксу,=энджин иксом,=энджин иксе,=engine x,=enginex	
+Postgres	Постгрес	service	постгрес	
+Supabase	Супабейс	service	супабейс	
+Tailwind	Тейлвинд	service	тейлвинд	
+Prometheus	Прометеус	service	прометеус,прометеос,=прометео	=прометей,=прометея,=прометею,=прометеем,=прометее
+Grafana	Графана	service	графана	
+Puppeteer	Паппетир	service	=по пятир	паппетир,=папе тир,=папе тире
+Playwright	Плейрайт	service	плейрайт,=playwrite	
+Chrome	Хром	service		=хром,=хрома,=хрому,=хромом,=хроме
+VS Code		service	=ви эс код,=ви эс кода,=ви эс коду,=ви эс кодом,=ви эс коде,=vs код,=vs кода,=vs коду,=vs кодом,=vs коде,=вс код,=вс кода,=вс коду,=вс кодом,=вс коде	
 Word	Ворд	service	ворд	
 Excel	Эксель	service	эксель	
 PowerPoint	Пауэрпоинт	service	пауэрпоинт,павер поинт,пауэр поинт,паверпоинт,power point	
@@ -84,6 +100,8 @@ GoPro	ГоуПро	device	гопро,гоу про,go pro
 DJI	ДиДжиАй	it	диджиай,ди джи ай	
 Dyson	Дайсон	brand	дайсон	
 Tesla	Тесла	it		тесла
+Binance	Бинанс	brand	байненс,бинанс	
+OKX		brand	=akx	=окх,=окей икс
 SpaceX	СпейсИкс	it	спейс икс,спейсикс,спэйс икс	
 Adobe	Адоби	it	адоби	
 Oracle	Оракл	it	оракл	
@@ -102,6 +120,13 @@ Claude	Клод	ai		клод
 Claude Code	Клод Код	ai	клод код,cloud код	
 Claude Opus	Клод Опус	ai	клод опус,клодопус,клодотбус,колод опус	
 Claude Sonnet	Клод Соннет	ai	клод соннет,клод сонет,клод sonnet,клодцонет	
+Claude Haiku	Клод Хайку	ai	клод хайку	
+Opus	Опус	ai		=опус,=опуса,=опусу,=опусом,=опусе
+Sonnet	Соннет	ai		=соннет,=соннета,=соннету,=соннетом,=соннете,=сонет,=сонета,=сонету,=сонетом,=сонете
+Haiku	Хайку	ai		=хайку
+Fable	Фейбл	ai	фейбл,=фейбли	
+Codex	Кодекс	ai		=кодекс,=кодекса,=кодексу,=кодексом,=кодексе
+Hermes	Гермес	ai		=гермес,=гермеса,=гермесу,=гермесом,=гермесе
 Gemini	Джемини	ai	джемини,джеминай	
 DeepSeek	Дипсик	ai	дипсик,дип сик	
 Midjourney	Миджорни	ai	миджорни,мид джорни,mid journey	
@@ -112,9 +137,11 @@ Cursor	Курсор	ai		курсор
 Grok	Грок	ai	грок	
 Qwen	Квен	ai	квен	квин
 Llama	Лама	ai		лама
+Ollama	Оллама	ai	=оллама,=олламы,=олламе,=олламу,=олламой	=аллама,=алламы,=алламе,=алламу,=алламой
 Mistral	Мистраль	ai		мистраль
 Mistral AI	Мистраль ЭйАй	ai	мистраль эй ай,мистералияй	
 Hugging Face	Хаггинг Фейс	ai	хаггинг фейс,хагинг фейс,hackging face	
+OpenRouter	Опен Роутер	ai	опен роутер,open роутер,open router,openrouter	
 Suno	Суно	ai	суно	
 ElevenLabs	Элевенлабс	ai	элевен лабс,илевен лабс,элевенлабс,eleven labs,eliven labs,11 labs	
 HeyGen	ХейГен	ai	хейген,хэйген,хей ген,hey gen	
@@ -147,6 +174,11 @@ KPI		term	кей пи ай,кипиай,=кпиай
 A/B-тест		term	эй би тест,а б тест,ab тест,аб тест,a b тест,айби тест	ib тест
 UGC		term	ю джи си	
 API		term	эй пи ай,апиай,айпи ай	
+MCP		term	=эм си пи	=msp
+PHP		term	=пи эйч пи,=пхп,=pihp	
+AMPHP		term	=эй эм пи эйч пи,=imphp,=emphp,=mphp	
+PHP-FPM		term	=php fpm,=phpfpm,=пи эйч пи эф пи эм	
+FPM		term	=эф пи эм	
 MVP		term	эм ви пи	
 UX		term	ю икс	
 UI		term	ю ай	

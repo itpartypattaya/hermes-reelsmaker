@@ -9,19 +9,28 @@ from __future__ import annotations
 
 import contextlib
 import re
+import subprocess
 import sys
 from pathlib import Path
 from typing import Any
 
 from ..reelsmaker import checks, environment, framing, jobs, media, noto, render
-from ..reelsmaker.brand import Look, family, home_of, layout_of, stamp
+from ..reelsmaker.brand import Look, default, family, home_of, layout_of, stamp
 from ..reelsmaker.ops import names_in
 from ..reelsmaker.project import Project, ProjectError, Reel
 from ..reelsmaker.texts import more_fonts
 
 BUSY = jobs.BUSY
 STILLS_LIMIT = 25  # s; eight pictures take two or three, and somebody is waiting
+TAKE_LIMIT = 1800  # s; a large file on a slow disk, as behind a link; studio/net.js waits longer
 VIDEO = re.compile(r"(\d+)-[0-9a-f]+\.mp4")
+
+
+class Late(ProjectError):
+    """The machine was too busy, or the process did not start. The file itself is as good as before,
+    and the same may be asked again."""
+
+    code = "slow"
 
 
 class Engine:
@@ -131,14 +140,27 @@ class Engine:
         fonts = noto.installed(home_of(project))
         return ".".join([stamp(project, reel.data.get("brand")), *fonts])
 
+    def brand_of_new(self, data: Path) -> dict:
+        """What a reel begins with, as when the agent starts one."""
+        slug = default(data)
+        return {"brand": slug} if slug else {}
+
     def suffixes(self) -> set[str]:
         return media.VIDEOS | media.PHOTOS | media.MUSIC
 
     # The files of the person are opened by native decoders. A damaged one may bring such a decoder
     # down, so it happens in a process of its own and never in that of Hermes.
 
+    def _ask(self, project: Project, command: str, *facts: object, limit: float) -> Any:
+        try:
+            return jobs.helper(self.python(), command, project.folder, *facts, limit=limit)
+        except ProjectError as error:
+            if isinstance(error.__context__, (subprocess.TimeoutExpired, OSError)):
+                raise Late(str(error)) from error
+            raise
+
     def take(self, project: Project, path: Path) -> dict:
-        return jobs.helper(self.python(), "take", project.folder, path, "person")
+        return self._ask(project, "take", path, "person", limit=TAKE_LIMIT)
 
     def name(self, project: Project, source_id: str, names: list[str]) -> None:
         """What the person calls the file: in a project it is named by its content."""
@@ -149,4 +171,4 @@ class Engine:
     def stills(self, project: Project, wanted: list[tuple[Path, int, Path]]) -> None:
         """Write small pictures: (source, its frame, the JPEG to write) for each."""
         facts = [each for one in wanted for each in one]
-        jobs.helper(self.python(), "stills", project.folder, *facts, limit=STILLS_LIMIT)
+        self._ask(project, "stills", *facts, limit=STILLS_LIMIT)
