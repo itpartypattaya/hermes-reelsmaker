@@ -196,6 +196,18 @@ def test_a_cut_of_new_takes_the_words_and_not_what_stands_between(spoken):
     assert said == ["w6-w6", "w7-w9", "w1-w1"]
 
 
+def test_new_is_still_known_after_its_pieces_were_joined(spoken):
+    spoken.edit(
+        {"op": "add_clip", "src": "s1", "from": "w1", "to": "w9", "after": "end"},
+        {"op": "tighten", "clip": "new"},
+        {"op": "join", "clip": "new"},
+        {"op": "look", "clip": "new", "sound": "off"},
+        {"op": "cut", "clip": "new", "from": "w5", "to": "w7"},
+    )
+    said = [clip.split(":")[1] for clip in spoken.clips()][1:]
+    assert said == ["w1-w4", "w8-w9"]
+
+
 def test_join_gives_the_pause_back(spoken):
     before = spoken.content()
     spoken.edit({"op": "tighten", "clip": "c1"})

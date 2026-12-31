@@ -675,7 +675,8 @@ def _prepare(project: Project, state: dict, say: _Reporter) -> dict:
             continue
         talk = speech.stretches(sound) if len(sound) else []
         if talk:
-            lang = options.get("lang") or project.load().data.get("lang")
+            own = analysis(project, source["id"]) if "transcript" in source else None
+            lang = options.get("lang") or (own or project.load().data).get("lang")
             model, lang = _model(options, lang, sound, home, say)
             checker = _checker(options, seconds, home) if model == tinyasr.NAME else None
             words, lang = speech.hear(sound, talk, model, lang, home, _hint(project), checker, part)

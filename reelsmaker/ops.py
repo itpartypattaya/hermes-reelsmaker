@@ -103,6 +103,7 @@ def _apply(project: Project, first: Reel, edits: list[dict]) -> tuple[dict, dict
                 new = [changes[-1]["clip"]]
             elif args.get("clip") in new or "among" in args:
                 new = [*new, *(name for name in after.clips if name not in reel.clips)]
+            new = [name for name in new if name in after.clips]  # a join has made one of two
         except Invalid as error:
             raise EditRefused(
                 f"Edit {number} ({args['op']}): {error}. Nothing was changed."

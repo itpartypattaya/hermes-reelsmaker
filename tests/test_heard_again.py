@@ -150,6 +150,15 @@ def test_a_language_for_the_unclear_file_leaves_the_clear_one_alone(heard, tmp_p
     assert (said(heard), heard.load().data["lang"]) == ("хеллоу май френдс", "ru")
 
 
+def test_another_model_hears_a_file_in_its_own_language(heard, tmp_path):
+    """The reel is Russian, this file is English and was heard so. Only the model is to change."""
+    media.take(heard, film(tmp_path / "b.mp4", 2))
+    prepare(heard, lang="en")
+    assert prepare(heard, model="small", source="s2")["heard"] == ["s2"]
+    known = jobs.analysis(heard, "s2")
+    assert (known["model"], known["lang"], known["words"]) == ("small", "en", 4)
+
+
 def test_an_undo_does_not_bring_a_cut_made_of_other_words(heard):
     """The numbers of words are addresses: w1..w3 of another hearing is another phrase."""
     jobs.edit_now(heard, "agent", [CLIP])
