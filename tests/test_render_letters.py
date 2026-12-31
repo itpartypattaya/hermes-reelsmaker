@@ -111,6 +111,18 @@ def test_a_title_divides_itself_and_its_accent_goes_along(draws, exe):  # noqa: 
     assert "".join(marked) == "常见错误"
 
 
+@pytest.mark.parametrize(
+    ("text", "accent", "marked"),
+    [("三个常见错误", "错误！", "错误"), ("用iPhone手机拍视频", "iphone手机", "iPhone手机")],
+)
+def test_only_the_accent_is_marked_however_it_is_named(draws, exe, text, accent, marked):  # noqa: F811
+    bench = draws(KETTLE)
+    bench.edit({"op": "add_scene", "type": "hook", "props": {"text": text, "accent": accent},
+                "at": {"clip": "c1", "from": "w1", "to": "w11"}})  # fmt: skip
+    seen = [each["text"] for each in watched(bench, exe, [40], SEEN)[0] if each["on"] == MARK]
+    assert "".join(seen) == marked
+
+
 def test_the_breaks_of_the_writer_stay(draws, exe):  # noqa: F811
     bench = draws(KETTLE)
     bench.edit({"op": "add_scene", "type": "cta", "at": "end", "props": {"text": "欢迎\n光临小店"}})
