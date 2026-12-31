@@ -206,6 +206,23 @@ def test_a_corrected_word_costs_only_its_own_piece(bench, exe):
         assert made["reused"] == 2
 
 
+def test_another_text_of_the_card_leaves_every_other_piece(bench, exe):
+    """The page keeps every title from the start: one that is hidden must not name the picture."""
+    for first, last in (("w1", "w3"), ("w4", "w5"), ("w7", "w8")):
+        bench.edit({"op": "add_clip", "src": "s1", "from": first, "to": last, "after": "end"})
+    bench.edit({"op": "add_scene", "type": "cta", "at": "end", "props": {"text": "Приходите"}})
+    out, made = make(bench, exe)
+    assert (made["pieces"], made["reused"]) == (4, 0)
+    before = pictures(out, 540, 960)
+    card = bench.reel.data["scenes"][0]["id"]
+    bench.edit({"op": "change_scene", "scene": card, "props": {"text": "Заходите"}})
+    out, made = make(bench, exe)
+    after = pictures(out, 540, 960)
+    assert made["reused"] == 3
+    assert after[0] == before[0]
+    assert after[-1] != before[-1]  # and the card is the new one
+
+
 def test_the_base_is_the_same_reel_without_graphics_and_outlives_a_caption(bench, exe):
     for first, last in (("w1", "w3"), ("w6", "w8")):
         bench.edit({"op": "add_clip", "src": "s1", "from": first, "to": last, "after": "end"})

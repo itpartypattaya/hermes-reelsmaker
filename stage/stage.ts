@@ -277,8 +277,10 @@ export const createStage = (host: HTMLElement, P: Props) => {
     const seen = [...on.flatMap((c) => c.boxes.map((h) => h.box)), ...(b ? plates : []), ...(P.debugCode ? bits : [])];
     const whole = field.style.display === "block" || on.some(({ s }) => s.type === "cta");
     const box = whole ? [0, 0, 1080, 1920] : around(seen);
+    // A hidden layer is not in the picture: a new title must leave the pieces without it as they are.
+    const drawn = () => ([...root.children] as HTMLElement[]).filter((e) => e.style.display !== "none").map((e) => e.outerHTML).join("");
     // a picture is named by its mark: its bytes would make every key as long as itself
-    return { key: box ? root.innerHTML.replace(/src="data:[^"]*"/g, "") : "", box };
+    return { key: box ? drawn().replace(/src="data:[^"]*"/g, "") : "", box };
   };
   const around = (list: HTMLElement[]): number[] | null => {
     const o = root.getBoundingClientRect(), s = o.width / 1080 || 1;
