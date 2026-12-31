@@ -42,6 +42,8 @@ hermes plugins install itpartypattaya/hermes-reelsmaker --enable
 hermes gateway restart
 ```
 
+Если «Студии» нет в боковом меню, включи у плагина Desktop UI в том же списке.
+
 Для первого ролика понадобится ещё кое-что. Плагин спросит, прежде чем скачивать:
 
 | Что | Размер | Откуда | Когда |

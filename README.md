@@ -42,7 +42,9 @@ hermes plugins install itpartypattaya/hermes-reelsmaker --enable
 hermes gateway restart
 ```
 
-The first video needs two more things, and the plugin asks before it brings them:
+If Reel Studio does not appear in the side menu, turn on the Desktop UI of the plugin in the same list.
+
+The first video needs a few more things, and the plugin asks before it brings them:
 
 | What | Size | From | When |
 |---|---|---|---|
