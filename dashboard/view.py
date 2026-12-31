@@ -57,7 +57,7 @@ def _phase(
 ) -> str:
     state = work["state"] if work else ""
     if state in BUSY:
-        if work["kind"] == "setup":
+        if work["kind"] in ("setup", "font"):
             return "setup"
         if work["kind"] == "fetch":
             return "fetch"

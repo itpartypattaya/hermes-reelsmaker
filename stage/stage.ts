@@ -13,7 +13,7 @@ type Scene = { id: string; type: "hook" | "title" | "cta" | "cover"; from: numbe
   zones?: [number, number][]; logo?: string };
 type Props = {
   brand: { primary: string; accent: string; light: string; textOnPrimary: string; textOnAccent: string; mark: string; textOnMark: string };
-  fonts: { heading: string; body: string };
+  fonts: { heading: string; body: string; more?: string[] }; // `more` draw the characters that the others lack
   // spans: seconds of each clip, by "seg" of a word. highlight: the phrase stands whole and the word that is said is marked;
   // without it the words come one by one.
   captions?: { words: Word[]; top?: number; spans?: [number, number][]; highlight?: boolean };
@@ -117,7 +117,7 @@ export const createStage = (host: HTMLElement, P: Props) => {
   // filters and lose frames. One see-through corner pixel keeps every capture RGBA (the renderer checks it).
   root.style.clipPath = "polygon(1px 0, 100% 0, 100% 100%, 0 100%, 0 1px, 1px 1px)";
   setMeasureHost(host, root);
-  const { brand } = P, { heading, body } = P.fonts;
+  const { brand } = P, [heading, body] = [P.fonts.heading, P.fonts.body].map((name) => [name, ...(P.fonts.more ?? [])].join(", "));
   const pictures: HTMLImageElement[] = [];
   const picture = (parent: HTMLElement, data: string, css: Css) => {
     const e = document.createElement("img");
@@ -325,12 +325,17 @@ export const createStage = (host: HTMLElement, P: Props) => {
   return { seek, plan, root, texts, ready, blocks: blocks.map((b) => ({ start: b.start, end: b.end, lines: b.lines.map(text), size: b.size, top: b.top })) };
 };
 
+export const bytesOf = (base64: string) => {
+  const text = atob(base64), out = new Uint8Array(text.length);
+  for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i);
+  return out;
+};
 // Fonts travel as bytes: the same call works in Hermes Desktop, in a browser and in the renderer, with no file access.
-export const loadFont = async (family: string, base64: string) => {
-  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-  const face = new FontFace(family, bytes, { weight: "100 900" });
+// In pieces: a Chinese font is 18 MB, and as one text it would cost the browser half a gigabyte for a moment.
+export const loadFont = async (family: string, pieces: Uint8Array[]) => {
+  const face = new FontFace(family, await new Blob(pieces).arrayBuffer(), { weight: "100 900" });
   document.fonts.add(await face.load());
   if (!document.fonts.check(`700 60px "${family}"`)) throw new Error(`font ${family} did not load`);
   return family;
 };
-(globalThis as any).ReelStage = { createStage, loadFont };
+(globalThis as any).ReelStage = { createStage, loadFont, bytesOf };

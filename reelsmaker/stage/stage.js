@@ -558,7 +558,7 @@
     const root = el(host, { position: "absolute", left: "0", top: "0", width: "1080px", height: "1920px", overflow: "hidden" });
     root.style.clipPath = "polygon(1px 0, 100% 0, 100% 100%, 0 100%, 0 1px, 1px 1px)";
     setMeasureHost(host, root);
-    const { brand } = P, { heading, body } = P.fonts;
+    const { brand } = P, [heading, body] = [P.fonts.heading, P.fonts.body].map((name) => [name, ...P.fonts.more ?? []].join(", "));
     const pictures = [];
     const picture = (parent, data, css) => {
       const e = document.createElement("img");
@@ -835,13 +835,18 @@
     const ready = Promise.all(pictures.map((e) => e.decode())).then(() => true);
     return { seek, plan, root, texts, ready, blocks: blocks.map((b) => ({ start: b.start, end: b.end, lines: b.lines.map(text), size: b.size, top: b.top })) };
   };
-  var loadFont = async (family, base64) => {
-    const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-    const face = new FontFace(family, bytes, { weight: "100 900" });
+  var bytesOf = (base64) => {
+    const text = atob(base64), out = new Uint8Array(text.length);
+    for (let i = 0;i < text.length; i++)
+      out[i] = text.charCodeAt(i);
+    return out;
+  };
+  var loadFont = async (family, pieces) => {
+    const face = new FontFace(family, await new Blob(pieces).arrayBuffer(), { weight: "100 900" });
     document.fonts.add(await face.load());
     if (!document.fonts.check(`700 60px "${family}"`))
       throw new Error(`font ${family} did not load`);
     return family;
   };
-  globalThis.ReelStage = { createStage, loadFont };
+  globalThis.ReelStage = { createStage, loadFont, bytesOf };
 })();

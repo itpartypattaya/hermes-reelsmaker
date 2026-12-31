@@ -14,7 +14,11 @@ export const wait = ms => new Promise(done => setTimeout(done, ms))
 const forGood = error => /\b4(?!08|29)\d\d\b/.test(String(error?.message))
 export const notThere = error => !(error instanceof Refused) && /\b(404|409)\b/.test(String(error?.message))
 
-const bytesOf = base64 => Uint8Array.from(atob(base64), char => char.charCodeAt(0))
+const bytesOf = base64 => {
+  const text = atob(base64), out = new Uint8Array(text.length)
+  for (let i = 0; i < text.length; i++) out[i] = text.charCodeAt(i)
+  return out
+}
 const base64Of = bytes => {
   let text = ''
   for (let at = 0; at < bytes.length; at += 32768) text += String.fromCharCode(...bytes.subarray(at, at + 32768))
@@ -29,6 +33,33 @@ export function connect(ctx) {
     return answer
   }
   const post = (path, body, timeoutMs) => ask(path, { method: 'POST', body: body ?? {}, ...(timeoutMs ? { timeoutMs } : {}) })
+  // A file from byte `from` on, four pieces at a time: a far machine answers in 0.2 s, and one by one
+  // that adds up. `address` ends where the number of the first byte goes.
+  const pieces = async (address, from, size, say, signal) => {
+    const parts = []
+    let next = from, got = 0, over = false
+    await Promise.all([0, 1, 2, 3].map(async () => {
+      while (next < size && !over) {
+        const at = next
+        next += CHUNK
+        for (let tries = 0; ; tries++) {
+          if (signal?.aborted) throw signal.reason
+          if (over) return
+          try {
+            const piece = bytesOf((await ask(address + at, { timeoutMs: 120000 })).data)
+            parts[(at - from) / CHUNK] = piece
+            got += piece.length
+            break
+          } catch (error) {
+            if (error instanceof Refused || tries >= 4) { over = true; throw error }
+            await wait(700 * (tries + 1))
+          }
+        }
+        if (!over && !signal?.aborted) say?.(Math.round((100 * got) / size))
+      }
+    }))
+    return parts
+  }
   const pictures = new Map(), wanted = []
   const fonts = new Map()
   let drawing = false
@@ -58,8 +89,12 @@ export function connect(ctx) {
     make: (reel, what, rev) => post(`/reel/${reel}/make`, { what, rev }),
     stop: reel => post(`/reel/${reel}/stop`),
     // A font has a name of its own content, so what was loaded once serves every reel.
-    font(reel, role, name, load) {
-      if (!fonts.has(name)) fonts.set(name, ask(`/reel/${reel}/font/${role}`, { timeoutMs: 120000 }).then(answer => load(name, answer.data)).catch(error => { fonts.delete(name); throw error }))
+    font(reel, name, load) {
+      const bring = async () => {
+        const address = `/reel/${reel}/font/${name}?at=`, first = await ask(`${address}0`, { timeoutMs: 120000 })
+        return load(name, [bytesOf(first.data), ...await pieces(address, CHUNK, first.size)])
+      }
+      if (!fonts.has(name)) fonts.set(name, bring().catch(error => { fonts.delete(name); throw error }))
       return fonts.get(name)
     },
     cover: reel => ask(`/reel/${reel}/cover`, { timeoutMs: 60000 }).then(answer => `data:image/jpeg;base64,${answer.data}`),
@@ -77,32 +112,9 @@ export function connect(ctx) {
       return pictures.get(key)
     },
 
-    // The whole file into memory, four pieces at a time: a far machine answers in 0.2 s, and one by
-    // one that adds up. A stream shows its first frame sooner, but gets stuck when it is wound.
+    // The whole file into memory. A stream shows its first frame sooner, but gets stuck when it is wound.
     async video(reel, kind, { file, size }, say, signal) {
-      const parts = []
-      let next = 0, got = 0, over = false
-      await Promise.all([0, 1, 2, 3].map(async () => {
-        while (next < size && !over) {
-          const at = next
-          next += CHUNK
-          for (let tries = 0; ; tries++) {
-            if (signal?.aborted) throw signal.reason
-            if (over) return
-            try {
-              const piece = bytesOf((await ask(`/reel/${reel}/video/${kind}/${file}?at=${at}`, { timeoutMs: 120000 })).data)
-              parts[at / CHUNK] = piece
-              got += piece.length
-              break
-            } catch (error) {
-              if (error instanceof Refused || tries >= 4) { over = true; throw error }
-              await wait(700 * (tries + 1))
-            }
-          }
-          if (!over && !signal?.aborted) say?.(Math.round((100 * got) / size))
-        }
-      }))
-      return new Blob(parts, { type: 'video/mp4' })
+      return new Blob(await pieces(`/reel/${reel}/video/${kind}/${file}?at=`, 0, size, say, signal), { type: 'video/mp4' })
     },
 
     // `control.state` is changed from outside: 'go', 'pause', 'drop', and 'leave' when the Studio is

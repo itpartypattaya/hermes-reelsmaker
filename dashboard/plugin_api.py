@@ -354,10 +354,18 @@ class Panel:
 
             return answer(act)
 
-        @router.get("/reel/{reel}/font/{role}")
-        def font(reel: str, role: Literal["heading", "body"]) -> dict:
+        @router.get("/reel/{reel}/font/{name}")
+        def font(reel: str, name: str, at: int = 0) -> dict:
+            """In pieces: Chinese is 18 MB, and the machine of the agent may be far away."""
+
             def act() -> dict:
-                return {"data": base64.b64encode(engine().font(opened(reel), role)).decode()}
+                path = engine().fonts(opened(reel)).get(name)
+                if path is None:
+                    raise Refused("gone", "The reel has no such font now.")
+                with open(path, "rb") as file:
+                    file.seek(max(0, at))
+                    piece = base64.b64encode(file.read(CHUNK)).decode()
+                return {"data": piece, "size": path.stat().st_size}
 
             return answer(act)
 

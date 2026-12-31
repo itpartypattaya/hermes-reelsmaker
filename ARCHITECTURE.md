@@ -33,6 +33,7 @@
 | `reelsmaker/repeats.py`, `cutting.py` | repeated takes, phrases, the offered cut |
 | `reelsmaker/faces.py`, `framing.py` | where the faces are, what part of the film is shown and how the camera moves |
 | `reelsmaker/brand.py`, `fonts.py` | brands and their rules, the letters a font has |
+| `reelsmaker/noto.py` | writing that Inter does not have: which Noto Sans it needs, its download |
 | `reelsmaker/checks.py` | what a person would point a finger at |
 | `reelsmaker/render.py`, `chrome.py`, `sound.py` | the picture, the titles and captions, the sound |
 | `reelsmaker/jobs.py`, `wait.py`, `environment.py` | long work in its own process, its notice, its libraries |
@@ -55,7 +56,7 @@ Data from outside is checked once, where it comes in.
 | A request of the Studio | `dashboard/plugin_api.py`: numbers of reels, files and revisions, never paths, and a short list of edits. Hermes checks who is asking |
 | An edit | `schema.py` and `ops.py`; paths in a project cannot lead out of it |
 | Words of a person on the screen | put in as text, never as markup, `stage/stage.ts`; the page of the renderer has no network |
-| Libraries and models | named versions; TinyASR and YuNet are also checked by their sums. Packages of PyPI and Whisper are not |
+| Libraries, models, Noto Sans | named versions; TinyASR, YuNet and Noto Sans are also checked by their sums. Packages of PyPI and Whisper are not |
 | Somebody else in the same messenger bot | `_mine` in `__init__.py`: a reel opens only for the one who began it, known by the number of the sender, or of the chat when there is none. The Studio shows all the reels, and brands are common |
 
 Processes are started with a list of arguments and without a shell. The one exception is the command that waits for the end of a work, `_watch` in `__init__.py`: it goes through the terminal of Hermes, all of it is ours, and the number of the project has been checked.

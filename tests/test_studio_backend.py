@@ -14,7 +14,9 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
+from test_noto import borrowed, comes
 
+from reelsmaker import brand
 from reelsmaker.jobs import result_path
 
 pytest.importorskip("fastapi", reason="the backend of the panel needs FastAPI, Hermes brings it")
@@ -821,11 +823,21 @@ def test_a_brand_that_changed_is_seen_without_an_edit(screen, talk):
     assert after["reel"]["stage"]["brand"]["accent"] == "#F4C95D"
 
 
+def fetched(screen: Screen, bench, name: str) -> bytes:
+    """A font as the Studio takes it: piece by piece."""
+    path, out = f"/reel/{bench.project.id}/font/{name}", b""
+    while len(out) < (answer := screen.get(path, at=len(out)))["size"]:
+        out += base64.b64decode(answer["data"])
+    return out
+
+
 def test_the_screen_gets_the_fonts_of_the_reel_and_no_others(screen, talk):
     stage = screen.get(f"/reel/{talk.project.id}")["reel"]["stage"]
     assert stage["fonts"] == {"heading": "Inter", "body": "Inter"}
-    font = base64.b64decode(screen.get(f"/reel/{talk.project.id}/font/body")["data"])
-    assert font[:4] == b"\x00\x01\x00\x00"
+    assert fetched(screen, talk, "Inter") == brand.INTER.read_bytes()
+    for other in ("body", "noto-sans-sc", "InterVariable.ttf"):
+        answer = screen.get(f"/reel/{talk.project.id}/font/{other}")
+        assert answer["refused"]["code"] == "gone"
     assert screen.client.get(f"/reel/{talk.project.id}/font/..%2F..").status_code in (404, 422)
 
 
@@ -986,3 +998,25 @@ def test_the_screen_is_told_where_no_space_stands(screen, empty):
     ]  # fmt: skip
     assert words[2]["heard"] == "常见"
     assert reel["title"] == "三个常见错误 iPhone"
+
+
+def test_a_font_that_has_come_reaches_the_screen_without_an_edit(screen, talk, monkeypatch):
+    """Larger than a piece. And the edit before, shown beside, still has it when the reel does not
+    need it any more."""
+    title = {"op": "add_scene", "type": "hook", "at": "start", "props": {"text": "水壶"}}
+    talk.edit(title)
+    reel = look(screen, talk)
+    assert "more" not in reel["stage"]["fonts"]
+    assert "other_writing" in [each["code"] for each in reel["findings"]]
+    content = borrowed({"水": "W", "壶": "W"}) + bytes(3 << 20)
+    noto = sys.modules[screen.backend.view.Engine.__module__].noto
+    comes(monkeypatch, brand.home_of(talk.project), "noto-sans-sc", content, noto)
+    reel = look(screen, talk)
+    (name,) = reel["stage"]["fonts"]["more"]
+    assert "other_writing" not in [each["code"] for each in reel["findings"]]
+    assert fetched(screen, talk, name) == content
+    talk.edit({"op": "remove_scene", "scene": "g1"})
+    reel = look(screen, talk)
+    assert "more" not in reel["stage"]["fonts"]
+    assert reel["last"]["before"]["stage"]["fonts"]["more"] == [name]
+    assert fetched(screen, talk, name) == content

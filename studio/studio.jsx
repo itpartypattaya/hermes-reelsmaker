@@ -111,11 +111,12 @@ export function Studio({ ctx, net, news }) {
     return () => { clearTimeout(again); stop.abort(new Error('another video')); if (url) setTimeout(() => URL.revokeObjectURL(url), 2000) }
   }, [address, net, attempt])
   // Nothing is drawn before its fonts are here: with others the lines would break elsewhere.
-  const fonts = reel?.stage ? Object.entries(reel.stage.fonts).map(pair => pair.join('=')).join() : ''
+  // The picture "before" may have a font that the reel does not need any more.
+  const fonts = [...new Set([reel?.stage, reel?.last?.before?.stage].flatMap(stage => stage ? Object.values(stage.fonts).flat() : []))].join()
   useEffect(() => {
     if (!fonts) return
     let live = true
-    Promise.all(fonts.split(',').map(pair => pair.split('=')).map(([role, name]) => net.font(id, role, name, loadFont)))
+    Promise.all(fonts.split(',').map(name => net.font(id, name, loadFont)))
       .then(() => live && setFontReady(fonts), () => live && ctx.setTimeout(() => setFontTry(count => count + 1), SLOW))
     return () => { live = false }
   }, [id, fonts, fontTry])

@@ -53,6 +53,9 @@ its `next` says. The instruction is kept in the project: never ask the person to
 - `refused_files` and `work.refused`: which file failed and why.
 - What is left in `findings` after your corrections: a text on a face, a number nobody says, words
   said twice at a joint, too little time to read, a letter the font does not have.
+- `other_writing` in `findings`: the reel has Chinese, Thai or other signs that the font lacks. Name
+  the font offered there, its size and where it comes from. Only after a yes to that font:
+  `reelsmaker_make what=setup font=<its name>`, then a new draft. After a no do not ask again.
 - `little_memory`: too little memory for the speech model. Pass on the choice: close
   other programs, a browser first; another model it names; or go on (`anyway=true`), slower.
 - What this version cannot do, when it is asked for: other scenes than the three below, colour

@@ -29,8 +29,8 @@ from typing import Any
 
 import psutil
 
-from . import environment, faces, framing, letters, media, sound
-from .brand import Look, family, layout_of, mark_of
+from . import environment, faces, framing, letters, media, noto, sound
+from .brand import Look, family, home_of, layout_of, mark_of
 from .chrome import PROFILE, Chrome, ChromeError, find_chromium
 from .framing import HEIGHT, WIDTH
 from .project import FPS, Project, ProjectError, Reel
@@ -143,6 +143,7 @@ def job_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
         inserts.append(row)
     job = {"clips": clips, "inserts": inserts, "stage": stage, "silent": silent}
     job["fonts"] = {family(path): str(path) for path in look.fonts.values()}
+    job["fonts"] |= {name: str(path) for name, path in more_fonts(project, reel, look).items()}
     job["field"] = look.colors["primary"]  # what lies under the card and around the window
     job["card"] = reel.length - reel.footage
     if "music" in data:
@@ -196,7 +197,7 @@ def _cover(project: Project, reel: Reel, look: Look, clips: list[dict]) -> dict:
     boxes = faces.looks_between(note, frame, frame + 1)[0] if note else []
     seen = [framing.on_screen((x, y, x + w, y + h), placed, frame) for x, y, w, h, _ in boxes]
     seen = [box for box in seen if box[2] > 0 and box[0] < framing.WHOLE[2]]  # who is cut off
-    stage: dict = {"brand": _colours(look), "fonts": _fonts(look), "scenes": []}
+    stage: dict = {"brand": _colours(look), "fonts": _fonts(project, reel, look), "scenes": []}
     if cover.get("text", "").strip():
         scene = {"id": "cover", "type": "cover", "from": 0, "to": 1, "text": cover["text"]}
         if cover.get("small"):
@@ -216,8 +217,48 @@ def _colours(look: Look) -> dict:
     return plain | {name: colors[own] for name, own in names.items()}
 
 
-def _fonts(look: Look) -> dict:
-    return {role: family(path) for role, path in look.fonts.items()}
+def _fonts(project: Project, reel: Reel, look: Look) -> dict:
+    """The names of the fonts; `more` draw what the others lack."""
+    out: dict = {role: family(path) for role, path in look.fonts.items()}
+    if more := more_fonts(project, reel, look):
+        out["more"] = list(more)
+    return out
+
+
+def more_fonts(project: Project, reel: Reel, look: Look) -> dict[str, Path]:
+    """{name on the page: file} of the Noto fonts that are here and that this reel needs."""
+    home = home_of(project)
+    here = noto.installed(home)
+    if not here:
+        return {}
+    needed = noto.lacking(
+        [(path, text) for path, _, _, text in texts_of(reel, look)], reel.data.get("lang")
+    )
+    return {noto.family(name): noto.path_of(home, name) for name in needed if name in here}
+
+
+def texts_of(reel: Reel, look: Look) -> list[tuple[Path, str, int | None, str]]:
+    """(its font, id, moment, text) of everything that will be written in the picture."""
+    heading, body = look.fonts["heading"], look.fonts["body"]
+    out: list[tuple[Path, str, int | None, str]] = []
+    for scene in reel.data["scenes"]:
+        place, props = reel.scene_frames(scene), scene["props"]
+        if place is None or place[0] >= place[1] or _no_scene(scene):
+            continue
+        small = body if scene["type"] == "cta" else heading
+        for font, name in ((heading, "text"), (small, "small")):
+            if props.get(name):
+                out.append((font, scene["id"], place[0], props[name]))
+    cover = reel.data.get("cover", {})
+    out += [(heading, "cover", None, cover[name]) for name in ("text", "small") if cover.get(name)]
+    if _style(reel, look) == "plate":
+        words = caption_words(reel)
+        out += [(body, "captions", int(word["start"] * FPS), word["text"]) for word in words]
+    return out
+
+
+def _style(reel: Reel, look: Look) -> str:
+    return reel.data["captions"].get("style") or look.data.get("style") or "plate"
 
 
 def _free(boxes: list, top: float, bottom: float) -> list[list[int]]:
@@ -245,7 +286,7 @@ def stage_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
     """What the page draws. The renderer and the Studio both take it from here, so they agree."""
     look = look or Look(project, reel.data.get("brand"))
     layout = layout_of(project, reel, look)
-    stage: dict = {"brand": _colours(look), "fonts": _fonts(look)}
+    stage: dict = {"brand": _colours(look), "fonts": _fonts(project, reel, look)}
     seen = framing.Faces(project, reel, layout)
     logo = look.logo(look.colors["primary"])
     high = HIGH
@@ -254,8 +295,7 @@ def stage_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
         if logo:
             stage["frame"]["logo"] = logo
             high = framing.WINDOW[1] + 20
-    style = reel.data["captions"].get("style") or look.data.get("style") or "plate"
-    words = caption_words(reel) if style == "plate" else []
+    words = caption_words(reel) if _style(reel, look) == "plate" else []
     top = CAPTIONS
     if words:
         chins = [box[3] for _, box in seen.between(0, reel.footage)]
@@ -642,8 +682,13 @@ class Stage:
             )
             chrome.js((STAGE / "stage.js").read_text(encoding="utf-8") + ";1")
             for name, file in self.fonts.items():
-                font = base64.b64encode(Path(file).read_bytes()).decode()
-                chrome.js(f"ReelStage.loadFont({json.dumps(name)}, '{font}')", 30)
+                chrome.js("globalThis.FONT = [], 1")
+                with open(file, "rb") as font:
+                    while piece := font.read(3 << 20):
+                        text = base64.b64encode(piece).decode()
+                        chrome.js(f"FONT.push(ReelStage.bytesOf('{text}'))", 30)
+                chrome.js(f"ReelStage.loadFont({json.dumps(name)}, FONT)", 30)
+                chrome.js("FONT = null, 1")
             self.draw(chrome, self.props)
         except BaseException:
             chrome.close()

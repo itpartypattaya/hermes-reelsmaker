@@ -7,7 +7,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from . import chrome, faces, tinyasr
+from . import chrome, faces, noto, tinyasr
 from .media import SPARE
 
 SYSTEMS = {("Windows", "AMD64"), ("Linux", "x86_64"), ("Darwin", "arm64")}
@@ -61,6 +61,10 @@ def check(folder: Path) -> list[tuple[bool, str]]:
     else:
         lacks = "No face model yet, 0.2 MB: the camera does not follow the face"
         out.append((False, f"{lacks}. The setup in the chat brings it"))
+
+    fonts = ", ".join(noto.FONTS[name].title for name in noto.installed(folder))
+    other = fonts or "Noto Sans is offered when it is met"
+    out.append((True, f"Writing that Inter does not have: {other}"))
 
     while not folder.exists():
         folder = folder.parent

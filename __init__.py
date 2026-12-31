@@ -24,6 +24,7 @@ from .reelsmaker import (
     inbox,
     jobs,
     letters,
+    noto,
 )
 from .reelsmaker.ops import edit, edit_now, names_in
 from .reelsmaker.project import FPS, NotFound, Project, ProjectError, Reel, _write
@@ -227,7 +228,7 @@ def _overview(ctx: ToolCall, project: Project) -> dict:
     reel = project.load()
     state = jobs.status(project)
     if state and state["state"] == "cut_off":
-        python = sys.executable if state["kind"] == "setup" else _python(ctx)
+        python = sys.executable if state["kind"] in jobs.BARE else _python(ctx)
         state = jobs.go_on(project, python)
     sources = []
     names = jobs.names(project)
@@ -627,7 +628,7 @@ def reelsmaker_make(
         Literal["setup", "prepare", "draft", "final", "stop"],
         Field(
             description="setup: install the media libraries and the models of speech and faces, "
-            "once, only after the person's yes. "
+            "once, only after the person's yes; with `font`, that font alone. "
             "prepare: speech to words. draft: quick video. final: full quality."
         ),
     ],
@@ -646,6 +647,13 @@ def reelsmaker_make(
     anyway: Annotated[
         bool, Field(description="The person agreed to listen although memory is short.")
     ] = False,
+    font: Annotated[
+        str,
+        Field(
+            description="For setup: a font that `findings` have offered, like noto-sans-jp. Only "
+            "after the person's yes to this very download."
+        ),
+    ] = "",
 ) -> dict | ToolError:
     """Do the long work in its own process: listen to the speech, render a draft or the final
     vertical video (Reels, Shorts, TikTok).
@@ -656,8 +664,13 @@ def reelsmaker_make(
         if what == "stop":
             return {"project": opened.id, "work": _state(ctx, opened, jobs.stop(opened))}
         options: dict = {}
-        python = sys.executable
-        if what == "setup":
+        python, kind = sys.executable, what
+        if font:
+            noto.check(font)
+            if what != "setup":
+                raise ProjectError("A font is brought by what=setup, and nothing else is done.")
+            kind, options = "font", {"font": font}
+        elif what == "setup":
             options = {"home": str(ctx.services.data_dir)}
         else:
             python = _python(ctx)
@@ -666,7 +679,7 @@ def reelsmaker_make(
             options["anyway"] = anyway
         if what in ("draft", "final"):
             options = {"telegram": _in_telegram(ctx)}
-        jobs.start(opened, what, python, **options)
+        jobs.start(opened, kind, python, **options)
         answer = _overview(ctx, opened)
         out = {name: answer[name] for name in ("project", "work", "next")}
         if what in ("draft", "final"):  # known before a picture is drawn: time to put it right
