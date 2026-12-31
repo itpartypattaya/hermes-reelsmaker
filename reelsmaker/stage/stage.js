@@ -773,7 +773,8 @@
       const seen = [...on.flatMap((c) => c.boxes.map((h) => h.box)), ...b ? plates : [], ...P.debugCode ? bits : []];
       const whole = field.style.display === "block" || on.some(({ s }) => s.type === "cta");
       const box = whole ? [0, 0, 1080, 1920] : around(seen);
-      return { key: box ? root.innerHTML.replace(/src="data:[^"]*"/g, "") : "", box };
+      const drawn = () => [...root.children].filter((e) => e.style.display !== "none").map((e) => e.outerHTML).join("");
+      return { key: box ? drawn().replace(/src="data:[^"]*"/g, "") : "", box };
     };
     const around = (list) => {
       const o = root.getBoundingClientRect(), s = o.width / 1080 || 1;
