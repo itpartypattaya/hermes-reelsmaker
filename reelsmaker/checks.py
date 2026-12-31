@@ -16,12 +16,13 @@ from collections.abc import Iterable
 from pathlib import Path
 from typing import Any
 
-from . import brand, faces, framing
+from . import brand, faces, framing, noto
 from .fonts import BadFont, missing
 from .letters import SIGN, SIGNS, joined, size
 from .project import ENTRANCE, EXIT, FPS, Project, Reel, reading_time
 from .repeats import tokens
 from .schema import SCENES
+from .texts import more_fonts, texts_of
 
 EDGE = 20  # px a text may come near to a face before it is said to touch it
 SAFE = (40, 240, 980, 1510)  # what the interface of the apps leaves free: left, top, right, bottom
@@ -61,7 +62,34 @@ def written(project: Project, reel: Reel, look: brand.Look | None = None) -> lis
     out += _forbidden(reel, look)
     out += _people(project, reel, brand.layout_of(project, reel, look))
     out += _music(reel)
+    out += _other_writing(project, reel, look)
     return out
+
+
+def _other_writing(project: Project, reel: Reel, look: brand.Look) -> list[dict]:
+    """Chinese, Thai and others in a font without them, and a font to download that has them."""
+    texts = texts_of(reel, look)
+    out = []
+    for name, signs in _to_offer(project, reel, texts).items():
+        found = [(where, at) for _, where, at, text in texts if set(signs) & set(text)]
+        some = " ".join(signs[:5]) + (" and others" if len(signs) > 5 else "")
+        text = (
+            f"The font has no {some}: they are drawn with whatever font this machine has, or as "
+            f"empty boxes. There is {noto.offered(name)}, once. Tell the person this and ask; only "
+            f"after a yes call reelsmaker_make what=setup font={name}, then make the draft again. "
+            "After a no leave it so."
+        )
+        at = min((at for _, at in found if at is not None), default=None)
+        ids = dict.fromkeys(where for where, _ in found)
+        out.append(finding("other_writing", text, at, ids, some.partition(" and")[0]))
+    return out
+
+
+def _to_offer(project: Project, reel: Reel, texts: list) -> dict[str, str]:
+    """{Noto font that is not here: the characters that wait for it}."""
+    here = noto.installed(brand.home_of(project))
+    needed = noto.lacking([(path, text) for path, _, _, text in texts], reel.data.get("lang"))
+    return {name: signs for name, signs in needed.items() if name not in here}
 
 
 def _on_screen(reel: Reel) -> list[tuple[str, str, int | None, str]]:
@@ -289,7 +317,7 @@ def drawn(
         texts = [*texts, *(text for text in cover["texts"] if text["box"])]
     out += _under_buttons(texts)
     out += _pale(texts)
-    out += _letters(texts, look)
+    out += _letters(project, reel, texts, look)
     return out
 
 
@@ -358,15 +386,20 @@ def _pale(texts: list[dict]) -> list[dict]:
     return out
 
 
-def _letters(texts: list[dict], look: brand.Look) -> list[dict]:
+def _letters(project: Project, reel: Reel, texts: list[dict], look: brand.Look) -> list[dict]:
+    """What no font of ours has drawn. What a font to download would draw is told by `written`."""
+    more = more_fonts(project, reel, look).values()
+    told = "".join(_to_offer(project, reel, texts_of(reel, look)).values())
     lacks: dict[Path, dict] = {}
     for text in texts:
         path = look.fonts["body" if text["kind"] == "captions" else "heading"]
         try:
             gone = missing(path, text["text"])
+            for other in more:
+                gone = missing(other, gone)
         except BadFont:
             continue  # it was checked when it came in; the page has drawn with it
-        if gone:
+        if gone := "".join(c for c in gone if c not in told):
             one = lacks.setdefault(path, {"at": text["from"], "letters": "", "ids": []})
             one["letters"] += "".join(c for c in gone if c not in one["letters"])
             one["ids"].append(text["id"])

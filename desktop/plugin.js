@@ -975,7 +975,7 @@ var createStage = (host, P) => {
   const root = el(host, { position: "absolute", left: "0", top: "0", width: "1080px", height: "1920px", overflow: "hidden" });
   root.style.clipPath = "polygon(1px 0, 100% 0, 100% 100%, 0 100%, 0 1px, 1px 1px)";
   setMeasureHost(host, root);
-  const { brand } = P, { heading, body } = P.fonts;
+  const { brand } = P, [heading, body] = [P.fonts.heading, P.fonts.body].map((name) => [name, ...P.fonts.more ?? []].join(", "));
   const pictures = [];
   const picture = (parent, data, css) => {
     const e = document.createElement("img");
@@ -1253,15 +1253,20 @@ var createStage = (host, P) => {
   const ready = Promise.all(pictures.map((e) => e.decode())).then(() => true);
   return { seek, plan, root, texts, ready, blocks: blocks.map((b) => ({ start: b.start, end: b.end, lines: b.lines.map(text), size: b.size, top: b.top })) };
 };
-var loadFont = async (family, base64) => {
-  const bytes = Uint8Array.from(atob(base64), (c) => c.charCodeAt(0));
-  const face = new FontFace(family, bytes, { weight: "100 900" });
+var bytesOf = (base64) => {
+  const text = atob(base64), out = new Uint8Array(text.length);
+  for (let i = 0;i < text.length; i++)
+    out[i] = text.charCodeAt(i);
+  return out;
+};
+var loadFont = async (family, pieces) => {
+  const face = new FontFace(family, await new Blob(pieces).arrayBuffer(), { weight: "100 900" });
   document.fonts.add(await face.load());
   if (!document.fonts.check(`700 60px "${family}"`))
     throw new Error(`font ${family} did not load`);
   return family;
 };
-globalThis.ReelStage = { createStage, loadFont };
+globalThis.ReelStage = { createStage, loadFont, bytesOf };
 
 // studio/player.jsx
 import { jsx as jsx2, jsxs as jsxs2 } from "react/jsx-runtime";
@@ -1851,7 +1856,7 @@ function Auto({ studio, note, onPick }) {
             value: reel.work.percent ?? 0
           }),
           /* @__PURE__ */ jsx3("p", {
-            children: t((reel.work.step ?? "").startsWith("downloading") ? "setupModel" : "setupLibraries")
+            children: t(reel.work.kind === "font" ? "setupFont" : (reel.work.step ?? "").startsWith("downloading") ? "setupModel" : "setupLibraries")
           }),
           /* @__PURE__ */ jsx3("p", {
             className: "dim",
@@ -3333,7 +3338,12 @@ class Refused extends Error {
 var wait = (ms) => new Promise((done) => setTimeout(done, ms));
 var forGood = (error) => /\b4(?!08|29)\d\d\b/.test(String(error?.message));
 var notThere = (error) => !(error instanceof Refused) && /\b(404|409)\b/.test(String(error?.message));
-var bytesOf = (base64) => Uint8Array.from(atob(base64), (char) => char.charCodeAt(0));
+var bytesOf2 = (base64) => {
+  const text = atob(base64), out = new Uint8Array(text.length);
+  for (let i = 0;i < text.length; i++)
+    out[i] = text.charCodeAt(i);
+  return out;
+};
 var base64Of = (bytes) => {
   let text = "";
   for (let at = 0;at < bytes.length; at += 32768)
@@ -3349,6 +3359,37 @@ function connect(ctx) {
     return answer;
   };
   const post = (path, body, timeoutMs) => ask(path, { method: "POST", body: body ?? {}, ...timeoutMs ? { timeoutMs } : {} });
+  const pieces = async (address, from, size, say, signal) => {
+    const parts = [];
+    let next = from, got = 0, over = false;
+    await Promise.all([0, 1, 2, 3].map(async () => {
+      while (next < size && !over) {
+        const at = next;
+        next += CHUNK;
+        for (let tries = 0;; tries++) {
+          if (signal?.aborted)
+            throw signal.reason;
+          if (over)
+            return;
+          try {
+            const piece = bytesOf2((await ask(address + at, { timeoutMs: 120000 })).data);
+            parts[(at - from) / CHUNK] = piece;
+            got += piece.length;
+            break;
+          } catch (error) {
+            if (error instanceof Refused || tries >= 4) {
+              over = true;
+              throw error;
+            }
+            await wait(700 * (tries + 1));
+          }
+        }
+        if (!over && !signal?.aborted)
+          say?.(Math.round(100 * got / size));
+      }
+    }));
+    return parts;
+  };
   const pictures = new Map, wanted = [];
   const fonts = new Map;
   let drawing = false;
@@ -3381,9 +3422,13 @@ function connect(ctx) {
     edit: (reel, rev, edit) => post(`/reel/${reel}/edit`, { base_rev: rev, edits: [edit] }),
     make: (reel, what, rev) => post(`/reel/${reel}/make`, { what, rev }),
     stop: (reel) => post(`/reel/${reel}/stop`),
-    font(reel, role, name, load) {
+    font(reel, name, load) {
+      const bring = async () => {
+        const address = `/reel/${reel}/font/${name}?at=`, first = await ask(`${address}0`, { timeoutMs: 120000 });
+        return load(name, [bytesOf2(first.data), ...await pieces(address, CHUNK, first.size)]);
+      };
       if (!fonts.has(name))
-        fonts.set(name, ask(`/reel/${reel}/font/${role}`, { timeoutMs: 120000 }).then((answer) => load(name, answer.data)).catch((error) => {
+        fonts.set(name, bring().catch((error) => {
           fonts.delete(name);
           throw error;
         }));
@@ -3403,35 +3448,7 @@ function connect(ctx) {
       return pictures.get(key);
     },
     async video(reel, kind, { file, size }, say, signal) {
-      const parts = [];
-      let next = 0, got = 0, over = false;
-      await Promise.all([0, 1, 2, 3].map(async () => {
-        while (next < size && !over) {
-          const at = next;
-          next += CHUNK;
-          for (let tries = 0;; tries++) {
-            if (signal?.aborted)
-              throw signal.reason;
-            if (over)
-              return;
-            try {
-              const piece = bytesOf((await ask(`/reel/${reel}/video/${kind}/${file}?at=${at}`, { timeoutMs: 120000 })).data);
-              parts[at / CHUNK] = piece;
-              got += piece.length;
-              break;
-            } catch (error) {
-              if (error instanceof Refused || tries >= 4) {
-                over = true;
-                throw error;
-              }
-              await wait(700 * (tries + 1));
-            }
-          }
-          if (!over && !signal?.aborted)
-            say?.(Math.round(100 * got / size));
-        }
-      }));
-      return new Blob(parts, { type: "video/mp4" });
+      return new Blob(await pieces(`/reel/${reel}/video/${kind}/${file}?at=`, 0, size, say, signal), { type: "video/mp4" });
     },
     async upload(reel, file, control, say) {
       const read = (at) => file.slice(at, at + CHUNK).arrayBuffer().catch(() => {
@@ -3674,12 +3691,12 @@ function Studio({ ctx, net, news }) {
         setTimeout(() => URL.revokeObjectURL(url), 2000);
     };
   }, [address, net, attempt]);
-  const fonts = reel?.stage ? Object.entries(reel.stage.fonts).map((pair) => pair.join("=")).join() : "";
+  const fonts = [...new Set([reel?.stage, reel?.last?.before?.stage].flatMap((stage) => stage ? Object.values(stage.fonts).flat() : []))].join();
   useEffect4(() => {
     if (!fonts)
       return;
     let live = true;
-    Promise.all(fonts.split(",").map((pair) => pair.split("=")).map(([role, name]) => net.font(id, role, name, loadFont))).then(() => live && setFontReady(fonts), () => live && ctx.setTimeout(() => setFontTry((count) => count + 1), SLOW));
+    Promise.all(fonts.split(",").map((name) => net.font(id, name, loadFont))).then(() => live && setFontReady(fonts), () => live && ctx.setTimeout(() => setFontTry((count) => count + 1), SLOW));
     return () => {
       live = false;
     };
@@ -4469,6 +4486,7 @@ var STRINGS = {
     setupTitle: "Getting ready to work with video",
     setupLibraries: "Media libraries, about 450 MB.",
     setupModel: "The model that turns Russian and English speech into words, 40 MB, and one that finds faces, 0.2 MB. Another language needs a larger one: the agent asks about it when it meets one.",
+    setupFont: "Noto Sans, a font for the characters that the reel has and Inter lacks.",
     setupNote: "This happens once. You can close the Studio.",
     install: "Install",
     newerText: "The plugin was updated, and Hermes still runs the old one. The reel is whole.",
@@ -4510,6 +4528,7 @@ var STRINGS = {
       under_buttons: () => "A text goes under the buttons of the app.",
       pale: () => "The text is hard to read: its colour is too close to the plate.",
       no_letter: (what) => `The font has no ${what}: these letters look different.`,
+      other_writing: (what) => `The font has no ${what}: they are drawn with whatever font that machine has. A fitting one can be downloaded, ask in the chat.`,
       no_face: () => "No face was found, the camera moves to the middle.",
       no_sound: () => "The sound of this insert was asked for, and its film has none.",
       people: (what) => `${what} people in the picture: the camera keeps all of them.`,
@@ -4733,6 +4752,7 @@ var STRINGS = {
     setupTitle: "Готовлюсь работать с видео",
     setupLibraries: "Библиотеки для видео, около 450 МБ.",
     setupModel: "Модель, которая превращает русскую и английскую речь в текст, 40 МБ, и модель, которая находит лица, 0,2 МБ. Для другого языка нужна модель побольше: агент спросит, когда встретит его.",
+    setupFont: "Шрифт Noto Sans для знаков, которые есть в ролике и которых нет в Inter.",
     setupNote: "Это делается один раз. Студию можно закрыть.",
     install: "Поставить",
     phases: { empty: "ждёт файлы", setup: "в работе", fetch: "в работе", waiting: "ждёт", transcribe: "в работе", work: "в работе", render: "в работе", draft: "черновик", stale: "черновик", final: "финал", error: "остановлен", broken: "повреждён", newer: "перезапусти Hermes" },
@@ -4774,6 +4794,7 @@ var STRINGS = {
       under_buttons: () => "Текст уходит под кнопки приложения.",
       pale: () => "Текст плохо видно: его цвет слишком близок к плашке.",
       no_letter: (what) => `В шрифте нет ${what}: эти знаки выглядят иначе.`,
+      other_writing: (what) => `В шрифте нет ${what}: их рисует случайный шрифт того компьютера. Подходящий можно скачать, спроси в чате.`,
       no_face: () => "Лицо не нашлось, камера наезжает на середину.",
       no_sound: () => "У вставки включён звук, но в её видео звука нет.",
       people: (what) => `В кадре людей: ${what}, камера держит всех.`,

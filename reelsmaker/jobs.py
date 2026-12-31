@@ -23,13 +23,15 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
-from . import environment, faces, fetch, letters, spelling, tinyasr
-from .brand import Look
+from . import environment, faces, fetch, letters, noto, spelling, tinyasr
+from .brand import Look, home_of
 from .ops import edit_now, names_in, with_names
 from .project import FPS, Project, ProjectError, Reel, _patiently, _try_lock, _unlock, _write
 from .schema import montage
+from .texts import more_fonts
 
-KINDS = ("setup", "fetch", "prepare", "draft", "final")
+KINDS = ("setup", "font", "fetch", "prepare", "draft", "final")
+BARE = ("setup", "font")  # these need nothing but Python itself
 BUSY = ("start", "wait", "run")
 TRIES = 3  # starts of one work that keeps dying; after that the person has to know
 SLOW_START = 20  # s a worker may take to appear on a loaded machine
@@ -111,14 +113,16 @@ def result_path(project: Project, kind: str, reel: Reel, look: Look | None = Non
     And by the edit itself with the films it is made of: after a recovery the same number and the
     same name of a source may stand for something else.
     """
-    rev = reel.rev
-    while (same := project.entry(rev)["same_as"]) != rev:
-        rev = same
+    rev = project.origin(reel.rev)
     films = {source["id"]: source["sha256"] for source in reel.data["sources"]}
     used = {item["src"] for item in reel.data["clips"] + reel.data["inserts"]}
     shown: list = [montage(reel.data), {name: films[name] for name in sorted(used)}]
     if "brand" in reel.data:  # another colour of the brand is another reel
         shown.append((look or Look(project, reel.data["brand"])).mark())
+    if noto.installed(home_of(project)):
+        # a font that has come draws the characters otherwise
+        look = look or Look(project, reel.data.get("brand"))
+        shown += sorted(more_fonts(project, reel, look))
     measured = [faces.known(project, reel.sources[name]) is not None for name in sorted(used)]
     shown.append(measured)  # a title stands elsewhere once the faces are known
     what = json.dumps(shown, sort_keys=True).encode()
@@ -317,7 +321,7 @@ def _spawn(project: Project, python: str, state: dict) -> None:
     # -P: not a package of the same name from the folder Hermes happened to be started in.
     command = [python, "-P", "-m", "reelsmaker", "work", str(project.folder), state["launch"]]
     settings = _environment(python)
-    if state["kind"] not in ("setup", "fetch") and not state["options"].get("download"):
+    if state["kind"] not in (*BARE, "fetch") and not state["options"].get("download"):
         settings["HF_HUB_OFFLINE"] = "1"  # nothing under us may go to the network by itself
     apart: dict = {"start_new_session": True}
     if os.name == "nt":
@@ -373,7 +377,8 @@ def work(folder: Path, launch: str) -> None:
                 with contextlib.nullcontext(True) if state["kind"] == "fetch" else turn as free:
                     if free:
                         reporter(state="run", percent=0)
-                        make = {"setup": _setup, "fetch": _fetch, "prepare": _prepare}
+                        make = {"setup": _setup, "font": _font, "fetch": _fetch}
+                        make["prepare"] = _prepare
                         done = make.get(state["kind"], _render)(project, state, reporter)
                         break
                 reporter(state="wait")
@@ -419,6 +424,18 @@ def _setup(project: Project, state: dict, say: _Reporter) -> dict:
     python = environment.install(Path(state["options"]["home"]), say)
     say(step="downloading the speech model", percent=30)
     return {"model": helper(python, "model", project.folder, limit=3 * 3600, say=say)}
+
+
+def _font(project: Project, state: dict, say: _Reporter) -> dict:
+    """One font, after the person's yes to it, and nothing else."""
+    name = state["options"]["font"]
+    whole = noto.FONTS[name].size
+
+    def tick(have: int) -> None:
+        say(percent=min(99, 100 * have // whole), step="downloading the font")
+
+    noto.download(home_of(project), name, tick)
+    return {"font": name}
 
 
 def _fetch(project: Project, state: dict, say: _Reporter) -> dict:

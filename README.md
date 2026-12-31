@@ -59,6 +59,7 @@ The first video needs a few more things, and the plugin asks before it brings th
 | Speech model for Russian and English, [TinyASR](https://github.com/dkaraush/tinyasr) | 40 MB | github.com | together with the libraries |
 | Model that finds faces, YuNet | 0.2 MB | github.com | together with the libraries |
 | Whisper, for any other language or when you ask for it | 0.5 to 1.6 GB | huggingface.co | after another yes, for that very model |
+| [Noto Sans](https://github.com/google/fonts), a font for writing that the bundled one lacks: Chinese, Japanese, Korean, Thai, Lao, Khmer, Burmese | Chinese 12 or 18 MB, Japanese and Korean 10 MB each, the others under 1 MB | github.com | when a reel has such text, after another yes, for that very font |
 
 The models come from `raw.githubusercontent.com` and `media.githubusercontent.com`, the packages from `files.pythonhosted.org`: a firewall has to let them through. A Whisper that is already on the machine is also used to check short recordings in Russian and English.
 
@@ -121,11 +122,11 @@ A reel you want to go on with in Telegram has to be begun there: one begun in th
 
 **When it goes to the network.** For the downloads of the table above, each after your yes. For files by links you have sent: only https, only public addresses, and Hermes is asked about each address first. The disk learns the link, as with any download. Nothing else: no telemetry, no updates of itself, no keys.
 
-**What it runs.** Work with video goes on in a process of its own with ffmpeg and a headless Chromium that has no network. TinyASR is a program too, WebAssembly that sees no files and no network. During the setup `uv` or `pip` runs. TinyASR and YuNet are checked by their sums; the packages of PyPI and Whisper are not, they are trusted as those places give them. One command goes through the terminal of Hermes: it waits for the end of the work, up to three hours, and brings you the notice.
+**What it runs.** Work with video goes on in a process of its own with ffmpeg and a headless Chromium that has no network. TinyASR is a program too, WebAssembly that sees no files and no network. During the setup `uv` or `pip` runs. TinyASR, YuNet and Noto Sans are checked by their sums; the packages of PyPI and Whisper are not, they are trusted as those places give them. One command goes through the terminal of Hermes: it waits for the end of the work, up to three hours, and brings you the notice.
 
 **What it reads.** The files you name in the chat or put into `inbox`, and the folder of a brand you import. The agent can name any video, photo, music, font or logo that Hermes lets it read.
 
-**What it writes.** Everything lies in `plugin-data/hermes-reelsmaker` in the home folder of Hermes: copies of your files, transcripts, finished videos, brands, libraries and models. Whisper goes to the usual cache of Hugging Face, and `uv` or `pip` keep a cache of their own. Your originals are never changed. "Delete this reel" in the chat removes a project, but files you have put into its `inbox` yourself stay: remove them by hand. After removing the plugin check the whole folder.
+**What it writes.** Everything lies in `plugin-data/hermes-reelsmaker` in the home folder of Hermes: copies of your files, transcripts, finished videos, brands, libraries, models and fonts. Whisper goes to the usual cache of Hugging Face, and `uv` or `pip` keep a cache of their own. Your originals are never changed. "Delete this reel" in the chat removes a project, but files you have put into its `inbox` yourself stay: remove them by hand. After removing the plugin check the whole folder.
 
 **Who sees what.** In a messenger a reel opens only for the one who began it. Whoever is signed in to Hermes itself sees all the reels, those of others too. Brands are common: everybody who uses the same Hermes can change or delete a brand and its rules, so keep your own copy of the fonts and the logo, and use separate agents for clients who have nothing to do with each other.
 
@@ -137,7 +138,7 @@ A reel you want to go on with in Telegram has to be begun there: one begun in th
 - **A whole file from a real phone** by a link.
 - **Rendering on a Mac.** The other tests run there on every change.
 - **Live English speech**, and how much the lists of names help on live speech. Russian was tried live, English with a computer voice.
-- **Recorded speech in Chinese, Japanese and Thai**, languages written without spaces between words. Captions and titles break between words and the spoken word is highlighted, but this was tried on written text only. A rare or compound word may still be split. The bundled font has none of these characters: another font on your computer is used, and without a suitable one you will see empty boxes. Details are in the [Chinese README](README.zh-CN.md#中文支持的现状).
+- **Recorded speech in Chinese, Japanese and Thai**, languages written without spaces between words. Captions and titles break between words and the spoken word is highlighted, but this was tried on written text only. A rare or compound word may still be split. The bundled font has none of these characters: the plugin offers to download Noto Sans for them. Until you agree, another font on your computer is used, and without a suitable one you will see empty boxes. Details are in the [Chinese README](README.zh-CN.md#中文支持的现状).
 - **The Studio in the web app.** In the desktop app it was tried with an agent on the same computer and with one on a server.
 
 If you try one of these, [tell how it went](https://github.com/itpartypattaya/hermes-reelsmaker/issues).
@@ -148,6 +149,6 @@ If you try one of these, [tell how it went](https://github.com/itpartypattaya/he
 
 ## License
 
-[MIT](LICENSE). Inside the repository: the Inter font, [OFL 1.1](reelsmaker/stage/fonts/OFL.txt); Russian words of `names/ordinary-ru.txt` out of the Hunspell dictionary of Alexander I. Lebedev, under [its own licence](reelsmaker/licenses/hunspell-ru.txt); English ones of `names/ordinary-en.txt` out of the en_US dictionary made of SCOWL by Kevin Atkinson, under [these notices](reelsmaker/licenses/scowl.txt).
+[MIT](LICENSE). Inside the repository: the Inter font, [OFL 1.1](reelsmaker/stage/fonts/OFL.txt); Russian words of `names/ordinary-ru.txt` out of the Hunspell dictionary of Alexander I. Lebedev, under [its own licence](reelsmaker/licenses/hunspell-ru.txt); English ones of `names/ordinary-en.txt` out of the en_US dictionary made of SCOWL by Kevin Atkinson, under [these notices](reelsmaker/licenses/scowl.txt). Downloaded after your yes: Noto Sans, OFL 1.1, its text lies beside every font in [google/fonts](https://github.com/google/fonts/tree/main/ofl).
 
 Downloaded and not kept here: TinyASR, [Apache 2.0](reelsmaker/licenses/tinyasr.txt), with Silero VAD, MIT; YuNet and Whisper, MIT.

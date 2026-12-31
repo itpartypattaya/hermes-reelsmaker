@@ -13,10 +13,11 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from ..reelsmaker import checks, environment, framing, jobs, media, render
-from ..reelsmaker.brand import Look, layout_of, stamp
+from ..reelsmaker import checks, environment, framing, jobs, media, noto, render
+from ..reelsmaker.brand import Look, family, home_of, layout_of, stamp
 from ..reelsmaker.ops import names_in
 from ..reelsmaker.project import Project, ProjectError, Reel
+from ..reelsmaker.texts import more_fonts
 
 BUSY = jobs.BUSY
 STILLS_LIMIT = 25  # s; eight pictures take two or three, and somebody is waiting
@@ -97,8 +98,16 @@ class Engine:
     def look(self, project: Project, reel: Reel) -> Look:
         return Look(project, reel.data.get("brand"))
 
-    def font(self, project: Project, role: str) -> bytes:
-        return self.look(project, project.load()).fonts[role].read_bytes()
+    def fonts(self, project: Project) -> dict[str, Path]:
+        """The files of the fonts by their names on the page: of this reel, and of the edit before
+        it, which the Studio shows beside."""
+        reel, out = project.load(), {}
+        change = project.last_change(reel.rev)
+        for each in [reel] if change == 1 else [project.revision(change - 1), reel]:
+            look = self.look(project, each)
+            out |= {family(path): path for path in look.fonts.values()}
+            out |= more_fonts(project, each, look)
+        return out
 
     def aim(self, project: Project, reel: Reel, item: dict, first: int, last: int) -> list[float]:
         """Which part of a picture wider than the window is shown, as the renderer crops it."""
@@ -118,8 +127,9 @@ class Engine:
         return jobs.found(project, reel, written=written)
 
     def brand(self, project: Project, reel: Reel) -> str:
-        """Changes when the brand of the reel does."""
-        return stamp(project, reel.data.get("brand"))
+        """Changes when the brand of the reel does, and when a font has come."""
+        fonts = noto.installed(home_of(project))
+        return ".".join([stamp(project, reel.data.get("brand")), *fonts])
 
     def suffixes(self) -> set[str]:
         return media.VIDEOS | media.PHOTOS | media.MUSIC

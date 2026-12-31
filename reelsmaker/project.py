@@ -567,6 +567,20 @@ class Project:
             raise NotFound(f"Project {self.id} has no revision {rev}.")
         return self._reel(self.entry(rev)["reel"])
 
+    def origin(self, rev: int) -> int:
+        """The revision whose edit `rev` shows: files are named by it."""
+        while (same := self.entry(rev)["same_as"]) != rev:
+            rev = same
+        return rev
+
+    def last_change(self, rev: int) -> int:
+        """The revision that brought the edit of `rev`; after it there was only paperwork. 1 when
+        nothing has been changed."""
+        edit = self.origin(rev)
+        while rev > 1 and self.origin(rev - 1) == edit:
+            rev -= 1
+        return rev
+
     def entry(self, rev: int) -> dict:
         """The record of a revision: rev, by, time, request, result, same_as and the whole reel.
 

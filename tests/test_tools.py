@@ -321,3 +321,32 @@ def test_names_are_told_when_the_speech_is_read_and_when_it_is_cut(host, plugin,
     clip = {"op": "add_clip", "src": "s2", "from": "w1", "to": "w4", "after": "end"}
     answer = host.call_tool("reelsmaker_edit", {"rev": rev, "edits": [clip]})
     assert any("“ютуб.” → “YouTube.”" in note["text"] for note in answer["notes"])
+
+
+def test_a_font_comes_only_by_its_name_after_a_yes(host, photo, plugin, monkeypatch):
+    """The setup of the libraries is another question, and another yes."""
+    from reel_plugin.reelsmaker import jobs, noto
+
+    started = []
+
+    def start(project, kind, python="", **options):
+        started.append((kind, options))
+        return {}
+
+    monkeypatch.setattr(jobs, "start", start)
+    opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
+    clip = {"op": "add_clip", "src": "s1", "out": 90, "after": "end"}
+    cover = {"op": "set", "cover": {"text": "水壶"}}
+    host.call_tool("reelsmaker_edit", {"rev": opened["rev"], "edits": [clip, cover]})
+    made = host.call_tool("reelsmaker_make", {"what": "draft"})
+    offer = next(each for each in made["findings"] if each["code"] == "other_writing")
+    assert "what=setup font=noto-sans-sc" in offer["text"]
+    host.call_tool("reelsmaker_make", {"what": "setup"})
+    assert [kind for kind, _ in started] == ["draft", "setup"]
+    assert "font" not in started[1][1]
+    host.call_tool("reelsmaker_make", {"what": "setup", "font": "noto-sans-sc"})
+    assert started[2] == ("font", {"font": "noto-sans-sc"})
+    for wrong in ({"what": "setup", "font": "../x"}, {"what": "draft", "font": "noto-sans-sc"}):
+        assert isinstance(host.call_tool("reelsmaker_make", wrong), ToolError)
+    assert len(started) == 3
+    assert not noto.folder(Path(host.services.data_dir)).exists()

@@ -6,10 +6,11 @@ The machine may have no such letters and draw empty boxes: nothing here depends 
 import pytest
 from films import needs_ffmpeg
 from test_letters import KETTLE, read, speaking
+from test_noto import borrowed, comes
 from test_render import exe  # noqa: F401  the same browser
 from test_render_words import MARK, SEEN, said_at, watched
 
-from reelsmaker import brand, render
+from reelsmaker import brand, render, texts
 
 pytestmark = needs_ffmpeg
 BEGINS = "。，、！？；：》」』）”,.!?"  # no line begins with these
@@ -127,3 +128,31 @@ def test_the_breaks_of_the_writer_stay(draws, exe):  # noqa: F811
     bench.edit({"op": "add_scene", "type": "cta", "at": "end", "props": {"text": "欢迎\n光临小店"}})
     seen = watched(bench, exe, [0], "S.texts().filter(t => t.kind === 'cta')")[0][0]
     assert seen["text"] == "欢迎 光临小店"
+
+
+def test_the_font_that_came_draws_what_ours_lacks_and_nothing_else(root, exe, monkeypatch):  # noqa: F811
+    """The one that came has every letter of Inter too, wide as a W: Inter still goes first."""
+    bench = speaking(root, ["水", "iii"])
+    home = brand.home_of(bench.project)
+
+    def widths() -> dict[str, float]:
+        look = render.Look(bench.project, None)
+        files = {render.family(path): path for path in look.fonts.values()}
+        files |= texts.more_fonts(bench.project, bench.reel, look)
+        stage = render.stage_of(bench.project, bench.reel)
+        page = render.Stage(exe, stage, files, bench.project.folder)
+        try:
+            row = """[...document.querySelectorAll('#stage *')].filter(e => e.childNodes.length
+              && [...e.childNodes].every(n => n.nodeType === 3)).map(e => {
+                const r = document.createRange(); r.selectNodeContents(e)
+                return [e.textContent.trim(), r.getBoundingClientRect().width] })"""
+            return dict(page.open().js(f"S.seek(5, 'front'), {row}"))
+        finally:
+            page.close()
+
+    before = widths()
+    wide = comes(monkeypatch, home, "noto-sans-sc", borrowed({"水": "l", "i": "W"}))
+    after = widths()
+    assert wide.exists() and before.keys() == after.keys() >= {"水", "iii"}
+    assert after["iii"] == before["iii"]
+    assert after["水"] < 0.6 * before["水"], "an l is narrow, and any other font has it wide"
