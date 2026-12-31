@@ -1119,7 +1119,7 @@ def test_many_slow_films_are_answered_before_the_screen_gives_up(screen, stock, 
     screen.engine.stills = stills
     want = ",".join(f"s{i}:0" for i in range(1, 9))
     answer = screen.get(f"/reel/{stock.project.id}/stills", want=want)
-    assert clock.now - clock.begun <= 130
+    assert clock.now - clock.begun <= 30, "the busy machine is not asked film by film as well"
     assert len(answer["late"]) == 8
 
 
@@ -1175,6 +1175,17 @@ def test_a_reel_that_lost_a_version_is_not_called_deleted(screen, talk):
     (talk.project.folder / "history" / f"{talk.reel.rev:06d}.json").unlink()
     refused = screen.get(f"/reel/{talk.project.id}")["refused"]
     assert refused["code"] == "broken"
+
+
+def test_a_reel_with_a_half_written_note_is_called_damaged_when_it_is_opened(
+    screen, talk, tmp_path
+):
+    """Not an error of Hermes: starting it anew would not help."""
+    screen.engine.status = own_engine(screen, tmp_path).status
+    file = talk.project.folder / "jobs" / "state.json"
+    file.parent.mkdir(exist_ok=True)
+    file.write_bytes(b'{"kind": "dra')
+    assert screen.get(f"/reel/{talk.project.id}")["refused"]["code"] == "broken"
 
 
 def test_a_reel_removed_while_the_list_is_made_does_not_hide_the_others(screen, talk, monkeypatch):

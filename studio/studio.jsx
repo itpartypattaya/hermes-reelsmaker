@@ -23,7 +23,7 @@ const coarse = typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)'
 export function Studio({ ctx, net, news }) {
   const t = usePluginI18n(ID), { locale } = useI18n(), lang = locale.startsWith('ru') ? 'ru' : 'en'
   const agentBusy = Boolean(useValue(host.state?.busy ?? never))
-  const [id, setId] = useState(asked.reel || null), [list, setList] = useState(null), [reel, setReel] = useState(null), [work, setWork] = useState(null)
+  const [id, setId] = useState(asked.reel || null), [list, setList] = useState(null), [reel, setReel] = useState(null), [work, setWork] = useState(null), [failed, setFailed] = useState({}) // what is not asked for by itself any more
   const [offline, setOffline] = useState(false), [trouble, setTrouble] = useState(''), [message, setMessage] = useState(null)
   const [mode, setMode] = useState(() => ctx.storage.get('mode', 'auto')), [tab, setTab] = useState('edit'), [menu, setMenu] = useState(false)
   const [selected, select] = useState(null), [word, setWord] = useState(''), [zoom, setZoom] = useState(1)
@@ -31,6 +31,7 @@ export function Studio({ ctx, net, news }) {
   const [saving, setSaving] = useState(false), [saved, setSaved] = useState(null), [uploads, setUploads] = useState([]), [touch, setTouch] = useState(Boolean(coarse?.matches))
   const clock = useMemo(() => new Clock(), []), box = useRef(null), opener = useRef(null), body = useRef(null), stamp = useRef(''), look = useRef(() => {}), marked = useRef(''), controls = useRef(new Map()), leaving = useRef([]), fontFails = useRef(0)
   const phase = reel?.phase ?? 'empty', say = (text, tone, act) => setMessage({ text, tone, act })
+  const fail = (what, is) => setFailed(old => (Boolean(old[what]) === is ? old : { ...old, [what]: is }))
   const oops = error => (error instanceof Refused ? refused(error) : say(t(serverBroke(error) ? 'serverNote' : 'offline'), 'bad'))
 
   useEffect(() => { const change = () => setTouch(coarse.matches); coarse?.addEventListener('change', change); return () => coarse?.removeEventListener('change', change) }, [])
@@ -100,7 +101,7 @@ export function Studio({ ctx, net, news }) {
     ask()
     return () => { live = false; clearTimeout(timer) }
   }, [id, every, net, take])
-  useEffect(() => { stamp.current = ''; setTrouble(''); setReel(null); select(null); setWord(''); setMessage(null); setVideo(null); clock.play(false); clock.seek(0); if (id) ctx.storage.set('reel', id) }, [id])
+  useEffect(() => { stamp.current = ''; setTrouble(''); setFailed({}); setReel(null); select(null); setWord(''); setMessage(null); setVideo(null); clock.play(false); clock.seek(0); if (id) ctx.storage.set('reel', id) }, [id])
   useEffect(() => news(facts => {
     if (!facts?.project || facts.project === id) return look.current()
     net.reels().then(found => { setList(found); const other = found.find(each => each.id === facts.project); if (other && id) say(t('otherReel', other.title || t('reel', other.id)), '', { label: t('show'), run: () => setId(other.id) }) }, () => {})
@@ -113,6 +114,7 @@ export function Studio({ ctx, net, news }) {
     const stop = new AbortController()
     let again = 0
     setLoading(0)
+    fail('video', false)
     net.video(reel.id, 'base', wanted, setLoading, stop.signal).then(blob => {
       if (stop.signal.aborted) return
       setVideo({ address, url: URL.createObjectURL(blob), blob, pieces: wanted.pieces, length: wanted.length, footage: wanted.footage })
@@ -121,7 +123,7 @@ export function Studio({ ctx, net, news }) {
       if (stop.signal.aborted) return
       setLoading(null)
       if (error instanceof Refused) look.current()
-      if (serverBroke(error)) return say(t('videoFailed'), 'bad', { label: t('again'), run: () => setAttempt(count => count + 1) })
+      if (serverBroke(error)) return fail('video', true)
       again = setTimeout(() => setAttempt(count => count + 1), SLOW)
     })
     return () => { clearTimeout(again); stop.abort(new Error('another video')) }
@@ -134,13 +136,13 @@ export function Studio({ ctx, net, news }) {
   useEffect(() => {
     if (!fonts) return
     let live = true
+    fail('fonts', false)
     Promise.all(fonts.split(',').map(name => net.font(id, name, loadFont)))
       .then(() => { fontFails.current = 0; if (live) setFontReady(fonts) }, error => {
         if (!live) return
-        const again = () => setFontTry(count => count + 1)
-        if (!serverBroke(error) || ++fontFails.current < 5) return ctx.setTimeout(again, SLOW)
+        if (!serverBroke(error) || ++fontFails.current < 5) return ctx.setTimeout(() => setFontTry(count => count + 1), SLOW)
         fontFails.current = 0
-        say(t('fontsFailed'), 'bad', { label: t('again'), run: again })
+        fail('fonts', true)
       })
     return () => { live = false }
   }, [id, fonts, fontTry])
@@ -287,6 +289,7 @@ export function Studio({ ctx, net, news }) {
     {(reel || offline) && <div className="st-status" style={{ '--c': tone }} data-live={alive || undefined}><span className="dot" /><span role="status">{state}</span><span className="mono">{versions}</span></div>}
     {reel && <nav className="tabs" role="tablist" onKeyDown={arrows}>{tabs.map(([name, label, count]) => <button key={name} role="tab" data-tab={name} aria-selected={tab === name} tabIndex={tab === name ? 0 : -1} onClick={() => open(name)}>{label}{count && <span className="n">{count}</span>}</button>)}</nav>}
     {message && <div className="say" role="alert" data-tone={message.tone}><span>{message.text}</span>{message.act && <button className="link" onClick={() => { message.act.run(); setMessage(null) }}>{message.act.label}</button>}<button className="play" onClick={() => setMessage(null)} aria-label={t('close')}><Icon name="x" /></button></div>}
+    {[['video', setAttempt], ['fonts', setFontTry]].map(([what, retry]) => reel && failed[what] && <div className="say" role="alert" data-tone="bad" data-failed={what} key={what}><span>{t(`${what}Failed`)}</span><button className="link" onClick={() => retry(count => count + 1)}>{t('again')}</button></div>)}
     <div className="st-body" ref={body} data-tab={tab}>{content}</div>
     {reel?.clips.length > 0 && !working && phase !== 'setup' && !manual && (tab === 'edit' || tab === 'text') && <div className="trans"><Transport studio={studio} /><Strip studio={studio} /></div>}
     {foot && <footer className="st-foot">{foot}</footer>}

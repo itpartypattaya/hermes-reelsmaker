@@ -11,7 +11,8 @@ export class Refused extends Error {
 
 export const wait = ms => new Promise(done => setTimeout(done, ms))
 // The answer will be the same however often it is asked: 408 and 429 pass, the other 4xx do not.
-const statusOf = error => (error instanceof Refused ? 0 : Number(/\b[45]\d\d\b/.exec(String(error?.message))?.[0] ?? 0))
+// Hermes says it as "500: what happened", sometimes behind words of its own.
+const statusOf = error => (error instanceof Refused ? 0 : Number(/(?:^|: )([45]\d\d): /.exec(String(error?.message))?.[1] ?? 0))
 const forGood = error => statusOf(error) >= 400 && statusOf(error) < 500 && ![408, 429].includes(statusOf(error))
 export const notThere = error => [404, 409].includes(statusOf(error))
 // The agent's side has heard the question and broke over it. 502-504 and 52x are said by those on
@@ -162,7 +163,7 @@ export function connect(ctx) {
             have = (await post(`/reel/${reel}/upload/${upload}`, { at: have, data: base64Of(piece) }, 120000)).have
           } else {
             say({ state: 'check', have })
-            const answer = await post(`/reel/${reel}/upload/${upload}/end`, {}, 600000)
+            const answer = await post(`/reel/${reel}/upload/${upload}/end`, {}, 1860000) // longer than TAKE_LIMIT in dashboard/engine.py
             if (answer.source) return answer
             have = answer.have
           }

@@ -22,7 +22,7 @@ from ..reelsmaker.texts import more_fonts
 
 BUSY = jobs.BUSY
 STILLS_LIMIT = 25  # s; eight pictures take two or three, and somebody is waiting
-TAKE_LIMIT = 1800  # s; the copy of a large file on a slow disk, as for a file behind a link
+TAKE_LIMIT = 1800  # s; a large file on a slow disk, as behind a link; studio/net.js waits longer
 VIDEO = re.compile(r"(\d+)-[0-9a-f]+\.mp4")
 
 

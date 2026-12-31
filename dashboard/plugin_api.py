@@ -56,7 +56,6 @@ OF_AN_UPLOAD = re.compile(r"(u-[0-9a-f]{16})(\.\w+)?")  # its bytes, its record,
 PATIENCE = 15  # s to wait for another request about the same file
 SPARE = 2 << 30  # bytes left free beside an upload: its copy in the project and a render
 DOUBT = 600  # s after which a film that broke the decoder is tried once more
-DRAWING = 75  # s after which no more films are tried one by one: the screen waits 150 s
 ABANDONED = 7 * 24 * 3600  # s without a new piece, and an upload is taken for forgotten
 STOPPED = 3600  # s without a new byte: a copy into a project is given half of it at most
 STILLS = 600  # small pictures kept with a project, about 20 KB each
@@ -280,7 +279,10 @@ class Panel:
                 project = opened(reel)
                 try:
                     now = show(project)
-                except NotFound as error:  # a version of it is lost, the reel itself is there
+                except (
+                    NotFound,
+                    ValueError,
+                ) as error:  # a version is lost, or a note is half written
                     raise Refused("broken", str(error)) from error
                 names = ("rev", "phase", "video", "final", "findings", "cover", "written")
                 # How far a work has come is no news about the reel: it goes by itself.
@@ -356,23 +358,22 @@ class Panel:
 
             return answer(act)
 
-        def draw(project: Any, missing: list[tuple[Path, int, Path]], until: float) -> None:
-            """All together; when that breaks, file by file, so a damaged one hides only itself."""
+        def draw(project: Any, missing: list[tuple[Path, int, Path]]) -> None:
+            """All together; when that breaks, file by file, so a damaged one hides only itself.
+            When the machine is too slow, no file is to blame, and more processes make it slower."""
             try:
                 engine().stills(project, missing)
                 self.damaged |= {out: time.time() for _, _, out in missing if not out.exists()}
             except ProjectError as error:
-                if error.code == "no_libraries":
+                if error.code in ("no_libraries", "slow"):
                     raise
                 missing = [each for each in missing if not each[2].exists()]
                 files = {each[0] for each in missing}
                 if len(files) == 1:  # its place stays empty on the screen, and nobody waits again
-                    if error.code != "slow":
-                        self.damaged |= {file: time.time() for file in files}
+                    self.damaged |= {file: time.time() for file in files}
                     return
                 for file in files:
-                    if time.time() < until:
-                        draw(project, [each for each in missing if each[0] == file], until)
+                    draw(project, [each for each in missing if each[0] == file])
 
         @router.get("/reel/{reel}/stills")
         def stills(reel: str, want: str = Query(max_length=400)) -> dict:
@@ -409,7 +410,11 @@ class Panel:
                 if lacking():
                     with self.drawing:
                         if missing := lacking():  # another window may have asked for the same
-                            draw(project, missing, time.time() + DRAWING)
+                            try:
+                                draw(project, missing)
+                            except ProjectError as error:
+                                if error.code != "slow":
+                                    raise
                         old = sorted(folder.glob("*.jpg"), key=lambda path: path.stat().st_mtime)
                         for path in set(old[:-STILLS]) - {each[2] for each in asked.values()}:
                             path.unlink(missing_ok=True)

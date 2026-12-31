@@ -798,13 +798,17 @@ def server_error(bench: Bench) -> None:
 
     page.goto(f"{bench.address}/?view=panel&reel={reel}&open=0")
     page.evaluate("void (mock.fail=path=>path.includes('/video/'),mock.item('palette').data.run())")
-    page.wait_for_selector(".say .link", timeout=30000)
+    page.wait_for_selector("[data-failed=video] .link", timeout=30000)
     count = "mock.asked.filter(each=>each.includes('/video/')).length"
     tried = page.evaluate(count)
     page.wait_for_timeout(6500)
     ok("a video that cannot be read is not asked for ever", page.evaluate(count) == tried)
     page.evaluate("mock.fail=null")
-    page.click(".say .link")
+    page.click("[data-mode=manual]")
+    page.click(".lane[data-l=clips] .blk[data-id=c6]")
+    page.click("[data-act=cut]")  # an edit takes the other messages away
+    page.wait_for_selector(".reel-studio[data-phase=stale]")
+    page.click("[data-failed=video] .link")
     page.wait_for_selector(".pl[data-live] video")
     ok("and comes when the person asks again", True)
     page.context.close()

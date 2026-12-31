@@ -3348,7 +3348,7 @@ class Refused extends Error {
   }
 }
 var wait = (ms) => new Promise((done) => setTimeout(done, ms));
-var statusOf = (error) => error instanceof Refused ? 0 : Number(/\b[45]\d\d\b/.exec(String(error?.message))?.[0] ?? 0);
+var statusOf = (error) => error instanceof Refused ? 0 : Number(/(?:^|: )([45]\d\d): /.exec(String(error?.message))?.[1] ?? 0);
 var forGood = (error) => statusOf(error) >= 400 && statusOf(error) < 500 && ![408, 429].includes(statusOf(error));
 var notThere = (error) => [404, 409].includes(statusOf(error));
 var serverBroke = (error) => statusOf(error) >= 500 && ![502, 503, 504].includes(statusOf(error)) && !(statusOf(error) >= 520 && statusOf(error) < 530);
@@ -3511,7 +3511,7 @@ function connect(ctx) {
             have = (await post(`/reel/${reel}/upload/${upload}`, { at: have, data: base64Of(piece) }, 120000)).have;
           } else {
             say({ state: "check", have });
-            const answer = await post(`/reel/${reel}/upload/${upload}/end`, {}, 600000);
+            const answer = await post(`/reel/${reel}/upload/${upload}/end`, {}, 1860000);
             if (answer.source)
               return answer;
             have = answer.have;
@@ -3568,7 +3568,7 @@ var coarse = typeof matchMedia === "function" ? matchMedia("(pointer: coarse)") 
 function Studio({ ctx, net, news }) {
   const t = usePluginI18n(ID), { locale } = useI18n(), lang = locale.startsWith("ru") ? "ru" : "en";
   const agentBusy = Boolean(useValue(host.state?.busy ?? never));
-  const [id, setId] = useState5(asked.reel || null), [list, setList] = useState5(null), [reel, setReel] = useState5(null), [work, setWork] = useState5(null);
+  const [id, setId] = useState5(asked.reel || null), [list, setList] = useState5(null), [reel, setReel] = useState5(null), [work, setWork] = useState5(null), [failed, setFailed] = useState5({});
   const [offline, setOffline] = useState5(false), [trouble, setTrouble] = useState5(""), [message, setMessage] = useState5(null);
   const [mode, setMode] = useState5(() => ctx.storage.get("mode", "auto")), [tab, setTab] = useState5("edit"), [menu, setMenu] = useState5(false);
   const [selected, select] = useState5(null), [word, setWord] = useState5(""), [zoom, setZoom] = useState5(1);
@@ -3576,6 +3576,7 @@ function Studio({ ctx, net, news }) {
   const [saving, setSaving] = useState5(false), [saved, setSaved] = useState5(null), [uploads, setUploads] = useState5([]), [touch, setTouch] = useState5(Boolean(coarse?.matches));
   const clock2 = useMemo5(() => new Clock, []), box = useRef4(null), opener = useRef4(null), body = useRef4(null), stamp = useRef4(""), look = useRef4(() => {}), marked = useRef4(""), controls = useRef4(new Map), leaving = useRef4([]), fontFails = useRef4(0);
   const phase = reel?.phase ?? "empty", say = (text, tone, act) => setMessage({ text, tone, act });
+  const fail = (what, is) => setFailed((old) => Boolean(old[what]) === is ? old : { ...old, [what]: is });
   const oops = (error) => error instanceof Refused ? refused(error) : say(t(serverBroke(error) ? "serverNote" : "offline"), "bad");
   useEffect4(() => {
     const change = () => setTouch(coarse.matches);
@@ -3684,6 +3685,7 @@ function Studio({ ctx, net, news }) {
   useEffect4(() => {
     stamp.current = "";
     setTrouble("");
+    setFailed({});
     setReel(null);
     select(null);
     setWord("");
@@ -3711,6 +3713,7 @@ function Studio({ ctx, net, news }) {
     const stop = new AbortController;
     let again = 0;
     setLoading(0);
+    fail("video", false);
     net.video(reel.id, "base", wanted, setLoading, stop.signal).then((blob) => {
       if (stop.signal.aborted)
         return;
@@ -3723,7 +3726,7 @@ function Studio({ ctx, net, news }) {
       if (error instanceof Refused)
         look.current();
       if (serverBroke(error))
-        return say(t("videoFailed"), "bad", { label: t("again"), run: () => setAttempt((count) => count + 1) });
+        return fail("video", true);
       again = setTimeout(() => setAttempt((count) => count + 1), SLOW);
     });
     return () => {
@@ -3740,6 +3743,7 @@ function Studio({ ctx, net, news }) {
     if (!fonts)
       return;
     let live = true;
+    fail("fonts", false);
     Promise.all(fonts.split(",").map((name) => net.font(id, name, loadFont))).then(() => {
       fontFails.current = 0;
       if (live)
@@ -3747,11 +3751,10 @@ function Studio({ ctx, net, news }) {
     }, (error) => {
       if (!live)
         return;
-      const again = () => setFontTry((count) => count + 1);
       if (!serverBroke(error) || ++fontFails.current < 5)
-        return ctx.setTimeout(again, SLOW);
+        return ctx.setTimeout(() => setFontTry((count) => count + 1), SLOW);
       fontFails.current = 0;
-      say(t("fontsFailed"), "bad", { label: t("again"), run: again });
+      fail("fonts", true);
     });
     return () => {
       live = false;
@@ -4193,6 +4196,22 @@ function Studio({ ctx, net, news }) {
             })
           ]
         }),
+        [["video", setAttempt], ["fonts", setFontTry]].map(([what, retry]) => reel && failed[what] && /* @__PURE__ */ jsxs6("div", {
+          className: "say",
+          role: "alert",
+          "data-tone": "bad",
+          "data-failed": what,
+          children: [
+            /* @__PURE__ */ jsx6("span", {
+              children: t(`${what}Failed`)
+            }),
+            /* @__PURE__ */ jsx6("button", {
+              className: "link",
+              onClick: () => retry((count) => count + 1),
+              children: t("again")
+            })
+          ]
+        }, what)),
         /* @__PURE__ */ jsx6("div", {
           className: "st-body",
           ref: body,
