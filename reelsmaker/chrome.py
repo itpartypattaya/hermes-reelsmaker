@@ -51,6 +51,9 @@ FLAGS = [
     "--host-resolver-rules=MAP * ~NOTFOUND",
     "--remote-debugging-pipe",
 ]
+# For root, in Docker and in Ubuntu since 23.10 Linux refuses Chromium what it builds its sandbox
+# of, and the browser ends at once. The browser of Hermes starts there with the same two flags.
+NO_SANDBOX = ("--no-sandbox", "--disable-dev-shm-usage")
 PROFILE = "reelsmaker-chrome-"
 # Chromium expects its pipe on descriptors 3 and 4. A shell could put it there, but that of Debian
 # and Ubuntu knows only descriptors of one digit. Copies first, high up: either may be 3 or 4 now.
@@ -73,6 +76,10 @@ PLACES = {
 
 class ChromeError(RuntimeError):
     pass
+
+
+class Closed(ChromeError):
+    """The browser has ended by itself."""
 
 
 def find_chromium(hermes: str = "hermes") -> Path:
@@ -121,6 +128,23 @@ def end_tree(process: subprocess.Popen) -> None:
     psutil.wait_procs(tree, timeout=5)
     with contextlib.suppress(subprocess.TimeoutExpired):
         process.wait(5)
+
+
+_no_sandbox = False  # this machine has refused it once
+
+
+def start(exe: Path, folder: Path, extra: tuple = ()) -> Chrome:
+    """With the sandbox wherever it works: only a browser that has ended at its start gets another
+    try without it."""
+    global _no_sandbox
+    try:
+        return Chrome(exe, folder, (*extra, *NO_SANDBOX) if _no_sandbox else extra)
+    except Closed:
+        if _no_sandbox or not sys.platform.startswith("linux"):
+            raise
+    chrome = Chrome(exe, folder, (*extra, *NO_SANDBOX))
+    _no_sandbox = True
+    return chrome
 
 
 class Chrome:
@@ -220,7 +244,7 @@ class Chrome:
                 raise ChromeError(f"{method}: no answer in {limit:.0f} s") from None
             if raw is None:
                 code = self.process.poll()
-                raise ChromeError(f"{method}: the browser closed (exit code {code})")
+                raise Closed(f"{method}: the browser closed (exit code {code})")
             answer = json.loads(raw)
             if answer.get("id") != self._count:
                 continue

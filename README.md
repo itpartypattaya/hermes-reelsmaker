@@ -122,7 +122,7 @@ A reel you want to go on with in Telegram has to be begun there: one begun in th
 
 **When it goes to the network.** For the downloads of the table above, each after your yes. For files by links you have sent: only https, only public addresses, and Hermes is asked about each address first. The disk learns the link, as with any download. Nothing else: no telemetry, no updates of itself, no keys.
 
-**What it runs.** Work with video goes on in a process of its own with ffmpeg and a headless Chromium that has no network. TinyASR is a program too, WebAssembly that sees no files and no network. During the setup `uv` or `pip` runs. TinyASR, YuNet and Noto Sans are checked by their sums; the packages of PyPI and Whisper are not, they are trusted as those places give them. One command goes through the terminal of Hermes: it waits for the end of the work, up to three hours, and brings you the notice.
+**What it runs.** Work with video goes on in a process of its own with ffmpeg and a headless Chromium that has no network. Where Linux refuses Chromium its sandbox (root, Docker, newer Ubuntu), it runs without one, as the browser of Hermes does there. TinyASR is a program too, WebAssembly that sees no files and no network. During the setup `uv` or `pip` runs. TinyASR, YuNet and Noto Sans are checked by their sums; the packages of PyPI and Whisper are not, they are trusted as those places give them. One command goes through the terminal of Hermes: it waits for the end of the work, up to three hours, and brings you the notice.
 
 **What it reads.** The files you name in the chat or put into `inbox`, and the folder of a brand you import. The agent can name any video, photo, music, font or logo that Hermes lets it read.
 
