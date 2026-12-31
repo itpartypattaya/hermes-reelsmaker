@@ -262,14 +262,15 @@ def test_a_long_search_for_faces_is_not_ended(finder, tmp_path, monkeypatch):
 
 @needs_ffmpeg
 def test_a_film_that_cannot_be_read_to_its_end_does_not_stop_the_reel(finder, empty, tmp_path):
-    """It opens and has its last pictures, but most of what lies between is damaged."""
+    """A download that was cut off: the place for all of it was taken at once, so the file has its
+    whole length and its list of pictures, and nothing but zeros after the beginning."""
     from reelsmaker import jobs, media
 
     whole = film(tmp_path / "whole.mp4", 3)
     content = bytearray(whole.read_bytes())
     begin, end = content.index(b"mdat") + 4, content.index(b"moov")
-    a, b = begin + (end - begin) // 10, end - (end - begin) // 20
-    content[a:b] = bytes(b - a)
+    came = begin + (end - begin) // 10
+    content[came:end] = bytes(end - came)
     (tmp_path / "damaged.mp4").write_bytes(content)
     media.take(empty.project, tmp_path / "damaged.mp4")
     media.take(empty.project, whole)
