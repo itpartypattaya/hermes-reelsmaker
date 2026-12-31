@@ -150,6 +150,7 @@ def test_states_of_a_reel_from_the_first_cut_to_the_final(screen, talk):
     assert phase() == "draft"
     talk.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w2"})
     assert phase() == "stale", "the edit is newer than the video"
+    assert "font" not in look(screen, talk)["video"]
     talk.undo()
     assert phase() == "draft", "after an undo the old video shows the edit again"
     video(talk, "final", talk.project.entry(talk.reel.rev)["same_as"])
@@ -1076,6 +1077,7 @@ def test_after_a_font_the_old_video_stays_and_an_update_is_offered(screen, talk,
     comes(monkeypatch, brand.home_of(talk.project), "noto-sans-sc", covering("水壶"), noto)
     reel = look(screen, talk)
     assert reel["video"] and reel["phase"] == "stale"
+    assert reel["video"]["font"], "nothing was edited: the screen must not speak of new edits"
     (name,) = reel["stage"]["fonts"]["more"]
     note.write_text(json.dumps({"drawn": [], "fonts": [name]}), encoding="utf-8")
     assert look(screen, talk)["phase"] == "draft"

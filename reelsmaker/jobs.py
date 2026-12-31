@@ -902,7 +902,7 @@ def _bring(
     if name in speech.WHISPER:
         size, place = f"{speech.WHISPER[name] / 1000:.1f} GB", "huggingface.co"
     else:
-        size, place = f"{tinyasr.MEGABYTES} MB", "github.com"
+        size, place = f"{tinyasr.MEGABYTES} MB", "raw.githubusercontent.com"
     # One yes is for one model: that to 40 MB is no yes to the gigabytes after it.
     if not options.get("download") or name not in (tinyasr.NAME, options.get("model")):
         why, call = "", "" if name == tinyasr.NAME else f"model={name} and "

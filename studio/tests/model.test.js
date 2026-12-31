@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { describe, dropClip, marks, moveOver, pictureAt, plan, shiftClip, shiftMusic, short, shots, standing, stepOver, textOf, trimClip, withCard, written } from '../model.js'
+import { describe, dropClip, marks, moveOver, pictureAt, plan, shiftClip, shiftMusic, short, shots, staleBy, standing, stepOver, textOf, trimClip, withCard, written } from '../model.js'
 import { STRINGS } from '../strings.js'
 
 // c1: words w1..w4 of s1; c2: a silent shot; c3: words w9..w11 of s1. 10 frames a word.
@@ -234,4 +234,11 @@ test('hidden captions are one place to give back, with all their words', () => {
   ]
   assert.deepEqual(written(words).map(each => each.hidden ?? each.id), ['w1', ['w2', 'w3', 'w4'], 'w5', ['w6']])
   assert.deepEqual(written(words.slice(1, 3)).map(each => each.hidden), [['w2', 'w3', 'w4']])
+})
+
+test('a draft that waits only for its font is not said to wait for edits', () => {
+  assert.equal(staleBy({ phase: 'stale', video: { current: false, font: true } }), 'font')
+  assert.equal(staleBy({ phase: 'stale', video: { current: false } }), 'edits')
+  assert.equal(staleBy({ phase: 'draft', video: { current: true } }), null)
+  assert.equal(staleBy(null), null, 'no reel is open yet')
 })

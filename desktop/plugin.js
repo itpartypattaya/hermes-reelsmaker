@@ -217,6 +217,7 @@ function marks(length, most) {
     out.push(at);
   return [...out, length];
 }
+var staleBy = (reel) => reel?.phase !== "stale" ? null : reel.video?.font ? "font" : "edits";
 function describe(t, changes) {
   const lines = changes.map((change) => {
     const fields = change.fields ?? {};
@@ -3094,7 +3095,7 @@ function Manual({ studio, note, selected, select, zoom, setZoom, edit, mark, goT
         className: "hint",
         "data-hint": "",
         role: "status",
-        children: hint || (studio.saving ? t("saving") : phase === "stale" && reel.last ? `${describe(t, reel.last.changes)}.` : "")
+        children: hint || (studio.saving ? t("saving") : staleBy(reel) === "edits" && reel.last ? `${describe(t, reel.last.changes)}.` : "")
       })
     ]
   });
@@ -4093,7 +4094,7 @@ function Studio({ ctx, net, news }) {
       setZoom,
       edit,
       mark,
-      dirty: saved === reel.rev || phase === "stale",
+      dirty: saved === reel.rev || staleBy(reel) === "edits",
       goText: (clip) => {
         const word = clip.words.find((each) => each.text.trim()), key = `${clip.clip}/${word.id}`;
         setTab("text");
@@ -4388,7 +4389,7 @@ function status(t, { reel, work, phase, offline, trouble, agentBusy, list }) {
     return [grey, t("noFiles")];
   if (phase === "waiting")
     return [grey, t(reel.clips.length ? "assembled" : "waiting")];
-  return [{ draft: green, final: green, stale: amber, error: red }[phase] ?? grey, t(phase)];
+  return [{ draft: green, final: green, stale: amber, error: red }[phase] ?? grey, t(staleBy(reel) === "font" ? "newFont" : phase)];
 }
 function noteOf({ t, lang, reel, work, phase, offline, make, install, saving, retry, ask }) {
   if (offline)
@@ -4503,7 +4504,7 @@ function noteOf({ t, lang, reel, work, phase, offline, make, install, saving, re
       role: "status",
       children: [
         /* @__PURE__ */ jsx6("span", {
-          children: t("staleNote")
+          children: t(staleBy(reel) === "font" ? "newFontNote" : "staleNote")
         }),
         /* @__PURE__ */ jsx6("div", {
           className: "row",
@@ -4633,6 +4634,7 @@ var STRINGS = {
     thinking: "The agent is working",
     draft: "Draft is ready",
     stale: "Edits newer than the video",
+    newFont: "The draft is without the new font",
     renderFinal: "Making the final",
     renderDraft: "Updating the draft",
     final: "Final is ready",
@@ -4650,6 +4652,7 @@ var STRINGS = {
     finalNote: "If you change something, the final has to be made again.",
     finalSize: (length, size) => `1080×1920 · ${length} · ${size}`,
     staleNote: "Captions, titles and the order of clips are already new. Inserts, camera and sound change after an update.",
+    newFontNote: "The font is here. The draft was made before it: update it, and every letter will be there.",
     update: "Update the draft",
     offlineNote: "Showing the last thing that came. If something was being made, it goes on at the agent. Connecting again…",
     reconnect: "Connect now",
@@ -4817,7 +4820,7 @@ var STRINGS = {
       conflict: (rev) => `The reel has changed meanwhile, here is version ${rev}. Your edit was not made: repeat it if it still makes sense.`,
       working: () => "Work on the reel is going on, the edit was not made.",
       busy: () => "The reel is being saved by someone else, try once more.",
-      no_libraries: () => "Video needs its libraries, about 450 MB from pypi.org, and two models from github.com: one turns Russian and English speech into words, 40 MB, the other finds faces, 0.2 MB. All once.",
+      no_libraries: () => "Video needs its libraries, about 450 MB from pypi.org, and two models: one turns Russian and English speech into words, 40 MB from raw.githubusercontent.com, the other finds faces, 0.2 MB from media.githubusercontent.com. All once.",
       no_space: () => "There is not enough free space where the agent works.",
       slow: () => "The file has come whole, but the agent’s machine had no time to take it in. Choose it again later: it will not be sent anew.",
       server: () => "An error happened on the agent’s side. What was sent is kept: choose the file again, and it goes on from there.",
@@ -4915,6 +4918,7 @@ var STRINGS = {
     thinking: "Агент работает",
     draft: "Черновик готов",
     stale: "Правки новее видео",
+    newFont: "Черновик ещё без нового шрифта",
     renderFinal: "Собираю финал",
     renderDraft: "Обновляю черновик",
     final: "Финал готов",
@@ -4932,6 +4936,7 @@ var STRINGS = {
     finalNote: "Если что-то поменяешь, финал нужно будет собрать заново.",
     finalSize: (length, size) => `1080×1920 · ${length} · ${size}`,
     staleNote: "Субтитры, титры и порядок кусков уже новые. Вставки, камера и звук обновятся после пересборки.",
+    newFontNote: "Шрифт загружен, а черновик собран до него. Обнови черновик, и все буквы встанут на место.",
     update: "Обновить черновик",
     offlineNote: "Показываю последнее, что успел загрузить. Если шла сборка, она продолжается у агента. Подключаюсь снова…",
     reconnect: "Подключиться сейчас",
@@ -5099,7 +5104,7 @@ var STRINGS = {
       conflict: (rev) => `Ролик успел измениться, показываю версию ${rev}. Твоя правка не сделана: повтори её, если она ещё нужна.`,
       working: () => "Идёт работа над роликом, правка не сделана.",
       busy: () => "Ролик сейчас сохраняет кто-то ещё, попробуй ещё раз.",
-      no_libraries: () => "Сначала нужны библиотеки для видео, около 450 МБ с pypi.org, и две модели с github.com: одна превращает русскую и английскую речь в текст, 40 МБ, другая находит лица, 0,2 МБ. Всё это один раз.",
+      no_libraries: () => "Сначала нужны библиотеки для видео, около 450 МБ с pypi.org, и две модели: одна превращает русскую и английскую речь в текст, 40 МБ с raw.githubusercontent.com, другая находит лица, 0,2 МБ с media.githubusercontent.com. Всё это один раз.",
       no_space: () => "Там, где работает агент, не хватает места на диске.",
       slow: () => "Файл дошёл целиком, но компьютер агента не успел его принять. Выбери его ещё раз позже: заново он не отправится.",
       server: () => "Ошибка на стороне агента. Отправленное сохранено: выбери файл ещё раз, и загрузка пойдёт дальше.",

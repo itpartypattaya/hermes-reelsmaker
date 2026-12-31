@@ -62,8 +62,9 @@ def python_for_media(home: Path, named: str = "") -> str:
         return sys.executable
     raise NoLibraries(
         f"The media libraries are not installed yet: about {MEGABYTES} MB from pypi.org, the "
-        f"speech model for Russian and English, {tinyasr.MEGABYTES} MB from github.com, and a "
-        "model that finds faces, 0.2 MB from there too. All once, into a folder of their own. Any "
+        f"speech model for Russian and English, {tinyasr.MEGABYTES} MB from "
+        "raw.githubusercontent.com, and a model that finds faces, 0.2 MB from "
+        "media.githubusercontent.com. All once, into a folder of their own. Any "
         "other language will need a larger model, which is asked about when it is met. Ask the "
         "person; after a yes call reelsmaker_make with what=setup."
     )

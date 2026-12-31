@@ -224,6 +224,9 @@ export function marks(length, most) {
   return [...out, length]
 }
 
+// Why the draft is an old one: 'edits' came after it, or only the 'font' it lacked.
+export const staleBy = reel => reel?.phase !== 'stale' ? null : reel.video?.font ? 'font' : 'edits'
+
 // What an edit has changed, in a few words. `t` gives the phrases.
 export function describe(t, changes) {
   const lines = changes.map(change => {
