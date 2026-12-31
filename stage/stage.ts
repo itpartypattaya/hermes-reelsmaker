@@ -2,7 +2,7 @@
 // in as text only. seek(frame) is a pure function of the frame: no CSS transitions, no timers.
 import { measureText, setMeasureHost } from "./measure";
 import { glue, fitSize, noBreak } from "./phrase";
-import { hasSigns, inWords, wordsIn } from "./letters";
+import { hasSigns, inWords, need, wordsIn } from "./letters";
 import { buildChunks, bestSplit, toLines, height, GEO, MAX_LINES, MAX_W, LEFT, PAUSE, SUB_BOTTOM, TRACK, inKeep, Word } from "./captions";
 
 const FPS = 30;
@@ -77,6 +77,12 @@ const divide = (text: string, count: number, width: (line: string) => number): s
   return best;
 };
 
+const SMALL = 0.62; // the small line above a title, in sizes of the large one
+/** Room above and below the letters of a title, and of its small line, that its writing needs beyond the plate. */
+const roomOf = (s: Scene) => ({ large: need(s.text, 0.95, 0.25), small: need(s.small ?? "", 1.1, 0.4) });
+const more = ([up, down]: [number, number]) => up + down;
+const pad = (up: number, side: string, down: number, [a, b]: [number, number]) => `${(up + a).toFixed(2)}em ${side} ${(down + b).toFixed(2)}em`;
+
 type Placed = { lines: string[]; size: number; small: number; top: number };
 /** The size, the lines and the place of a title: the first zone where it stands at a readable size, the largest size there. */
 export const setTitle = (s: Scene, font: string): Placed => {
@@ -85,14 +91,15 @@ export const setTitle = (s: Scene, font: string): Placed => {
   const own = s.text.trim().split("\n").map((line) => line.trim()).filter(Boolean);
   const ways = own.length > 1 ? [own.map(glue)] : Array.from({ length: rule.lines }, (_, i) => divide(own[0], i + 1, width));
   const zones = s.zones?.length ? s.zones : [[330, 1500] as [number, number]];
+  const room = roomOf(s), pitch = PITCH + more(room.large);
   let last: Placed | null = null;
   for (const [top, bottom] of zones) {
     let found: Placed | null = null;
     for (const lines of ways) {
-      const over = s.small ? 0.62 : 0; // the small line above, in sizes of the large one
-      const size = Math.floor(Math.min(rule.most, ...lines.map((line) => rule.wide / width(line)), (bottom - top) / (lines.length * PITCH + over)));
+      const over = s.small ? SMALL + 0.42 * more(room.small) : 0;
+      const size = Math.floor(Math.min(rule.most, ...lines.map((line) => rule.wide / width(line)), (bottom - top) / (lines.length * pitch + over)));
       if (found && size <= found.size) continue;
-      const high = size * (lines.length * PITCH + over), spare = bottom - top - high;
+      const high = size * (lines.length * pitch + over), spare = bottom - top - high;
       found = { lines, size, small: 0, top: Math.round(top + Math.max(0, Math.min(80, spare / 2))) };
     }
     if (found && found.size >= rule.least) { last = found; break; }
@@ -149,7 +156,7 @@ export const createStage = (host: HTMLElement, P: Props) => {
   // Titles: the kit's "slam" on plates, tone calm (rise 30 px). The card at the end is a field of its own.
   type Shown = { s: Scene; layer: HTMLElement; boxes: { box: HTMLElement; k: number }[]; color: string; under: string; size: number };
   const scenes: Shown[] = (P.scenes ?? []).map((s) => {
-    const at = setTitle(s, heading), rule = SET[s.type], on = layer(), card = s.type === "cta";
+    const at = setTitle(s, heading), rule = SET[s.type], on = layer(), card = s.type === "cta", room = roomOf(s);
     const boxes: Shown["boxes"] = [];
     const quiet = s.type === "title"; // not to be taken for a caption: the other pair of colours
     const [color, under] = card || quiet ? [brand.textOnPrimary, brand.primary] : [brand.textOnAccent, brand.accent];
@@ -178,17 +185,17 @@ export const createStage = (host: HTMLElement, P: Props) => {
       on.style.backgroundColor = brand.primary;
       Object.assign(col.style, { left: "0", width: "1080px", top: "250px", height: "1250px", alignItems: "center", justifyContent: "center", textAlign: "center" });
       if (s.logo) { const box = el(col, { marginBottom: "72px" }); picture(box, s.logo, { width: "560px", height: "220px" }); boxes.push({ box, k: 0 }); }
-      at.lines.forEach((t, k) => line(t, k, { ...large, color }));
+      at.lines.forEach((t, k) => line(t, k, { ...large, lineHeight: String(1.08 + more(room.large)), color }));
       if (s.small) {
         const small = s.small.split("\n").map(glue).join("\n");
-        line(small, at.lines.length, { fontFamily: body, fontWeight: "500", fontSize: px(setSmall(small, body, at.size, rule.wide)), lineHeight: "1.3",
+        line(small, at.lines.length, { fontFamily: body, fontWeight: "500", fontSize: px(setSmall(small, body, at.size, rule.wide)), lineHeight: String(1.3 + more(room.small)),
           marginTop: "36px", maxWidth: px(rule.wide), whiteSpace: "pre-wrap", textWrap: "balance", color } as Css);
       }
     } else {
       col.style.top = px(at.top);
-      if (s.small) line(glue(s.small), 0, { fontWeight: "600", fontSize: px(at.small), lineHeight: "1.2", padding: "0.14em 0.35em 0.16em", backgroundColor: brand.primary, color: brand.textOnPrimary });
+      if (s.small) line(glue(s.small), 0, { fontWeight: "600", fontSize: px(at.small), lineHeight: "1.2", padding: pad(0.14, "0.35em", 0.16, room.small), backgroundColor: brand.primary, color: brand.textOnPrimary });
       at.lines.forEach((t, k) => {
-        line(t, k, { ...large, padding: "0.05em 0.2em 0.08em", backgroundColor: under, color });
+        line(t, k, { ...large, padding: pad(0.05, "0.2em", 0.08, room.large), backgroundColor: under, color });
         accent(boxes[boxes.length - 1].box, t);
       });
       if (s.logo) { const box = el(col, { marginTop: "40px" }); picture(box, s.logo, { width: "360px", height: "120px", objectPosition: "left" }); boxes.push({ box, k: 0 }); }
@@ -201,7 +208,9 @@ export const createStage = (host: HTMLElement, P: Props) => {
   const text = (l: Word[]) => l.map((w, k) => (k && !w.glue ? " " : "") + w.text).join("");
   const blocks: Block[] = [];
   const subs = layer();
-  const g = GEO.plate;
+  // one plate for the whole reel: its height does not jump from phrase to phrase
+  const [above, below] = need(P.captions?.words.map((w) => w.text).join(" ") ?? "", 1, 0.34);
+  const g = { ...GEO.plate, padT: GEO.plate.padT + Math.ceil(above * GEO.plate.size), padB: GEO.plate.padB + Math.ceil(below * GEO.plate.size) };
   const top = P.captions?.top ?? 1290;
   if (P.captions) {
     const fit = (wl: Word[]): Word[][] => {

@@ -785,6 +785,18 @@ var inWords = (words, pause) => {
   }
   return out;
 };
+var REACH = [
+  [/[ẤẦẨẪẮẰẲẴẾỀỂỄỐỒỔỖ]/u, 1.11, 0.24],
+  [/\p{Script=Thai}/u, 1.06, 0.44],
+  [/\p{Script=Lao}/u, 1.18, 0.5],
+  [/\p{Script=Khmer}/u, 1.02, 0.55],
+  [/\p{Script=Myanmar}/u, 1.02, 0.55]
+];
+var need = (text, up, down) => {
+  const found = REACH.filter(([signs]) => signs.test(text.normalize("NFC")));
+  const over = (at, room) => Math.ceil(Math.max(0, ...found.map((each) => each[at] - room)) * 100) / 100;
+  return [over(1, up), over(2, down)];
+};
 
 // stage/captions.ts
 var PAUSE = 0.25;
@@ -857,7 +869,7 @@ var GEO = {
   typewriter: { size: 56, weight: 500, lh: 1.22, padT: 0, padB: 0, padH: 0, gap: 0 }
 };
 var text = (wlist) => wlist.map((w, k) => (k && !w.glue ? " " : "") + w.text).join("");
-var height = (g, size, n) => g === GEO.plate ? n * (size * g.lh + g.padT + g.padB) + (n - 1) * g.gap : n * size * g.lh + g.padT + g.padB;
+var height = (g, size, n) => g.gap ? n * (size * g.lh + g.padT + g.padB) + (n - 1) * g.gap : n * size * g.lh + g.padT + g.padB;
 var toLines = (wlist, g, font, ready, maxW = MAX_W) => {
   if (!ready)
     return [wlist];
@@ -953,21 +965,26 @@ var divide = (text, count, width) => {
   go(0, count, [], 0);
   return best;
 };
+var SMALL = 0.62;
+var roomOf = (s) => ({ large: need(s.text, 0.95, 0.25), small: need(s.small ?? "", 1.1, 0.4) });
+var more = ([up, down]) => up + down;
+var pad = (up, side, down, [a, b]) => `${(up + a).toFixed(2)}em ${side} ${(down + b).toFixed(2)}em`;
 var setTitle = (s, font) => {
   const rule = SET[s.type], width = (line) => measureText({ text: line, fontFamily: font, fontSize: 100, fontWeight: rule.weight, letterSpacing: "-1px" }).width / 100 + 0.4;
   const own = s.text.trim().split(`
 `).map((line) => line.trim()).filter(Boolean);
   const ways = own.length > 1 ? [own.map(glue)] : Array.from({ length: rule.lines }, (_, i) => divide(own[0], i + 1, width));
   const zones = s.zones?.length ? s.zones : [[330, 1500]];
+  const room = roomOf(s), pitch = PITCH + more(room.large);
   let last = null;
   for (const [top, bottom] of zones) {
     let found = null;
     for (const lines of ways) {
-      const over = s.small ? 0.62 : 0;
-      const size = Math.floor(Math.min(rule.most, ...lines.map((line) => rule.wide / width(line)), (bottom - top) / (lines.length * PITCH + over)));
+      const over = s.small ? SMALL + 0.42 * more(room.small) : 0;
+      const size = Math.floor(Math.min(rule.most, ...lines.map((line) => rule.wide / width(line)), (bottom - top) / (lines.length * pitch + over)));
       if (found && size <= found.size)
         continue;
-      const high = size * (lines.length * PITCH + over), spare = bottom - top - high;
+      const high = size * (lines.length * pitch + over), spare = bottom - top - high;
       found = { lines, size, small: 0, top: Math.round(top + Math.max(0, Math.min(80, spare / 2))) };
     }
     if (found && found.size >= rule.least) {
@@ -1036,7 +1053,7 @@ var createStage = (host, P) => {
       picture(field, P.frame.logo, { position: "absolute", left: "60px", width: "960px", top: px(y - 84), height: "64px" });
   }
   const scenes = (P.scenes ?? []).map((s) => {
-    const at = setTitle(s, heading), rule = SET[s.type], on = layer(), card = s.type === "cta";
+    const at = setTitle(s, heading), rule = SET[s.type], on = layer(), card = s.type === "cta", room = roomOf(s);
     const boxes = [];
     const quiet = s.type === "title";
     const [color, under] = card || quiet ? [brand.textOnPrimary, brand.primary] : [brand.textOnAccent, brand.accent];
@@ -1081,7 +1098,7 @@ var createStage = (host, P) => {
         picture(box, s.logo, { width: "560px", height: "220px" });
         boxes.push({ box, k: 0 });
       }
-      at.lines.forEach((t, k) => line(t, k, { ...large, color }));
+      at.lines.forEach((t, k) => line(t, k, { ...large, lineHeight: String(1.08 + more(room.large)), color }));
       if (s.small) {
         const small = s.small.split(`
 `).map(glue).join(`
@@ -1090,7 +1107,7 @@ var createStage = (host, P) => {
           fontFamily: body,
           fontWeight: "500",
           fontSize: px(setSmall(small, body, at.size, rule.wide)),
-          lineHeight: "1.3",
+          lineHeight: String(1.3 + more(room.small)),
           marginTop: "36px",
           maxWidth: px(rule.wide),
           whiteSpace: "pre-wrap",
@@ -1101,9 +1118,9 @@ var createStage = (host, P) => {
     } else {
       col.style.top = px(at.top);
       if (s.small)
-        line(glue(s.small), 0, { fontWeight: "600", fontSize: px(at.small), lineHeight: "1.2", padding: "0.14em 0.35em 0.16em", backgroundColor: brand.primary, color: brand.textOnPrimary });
+        line(glue(s.small), 0, { fontWeight: "600", fontSize: px(at.small), lineHeight: "1.2", padding: pad(0.14, "0.35em", 0.16, room.small), backgroundColor: brand.primary, color: brand.textOnPrimary });
       at.lines.forEach((t, k) => {
-        line(t, k, { ...large, padding: "0.05em 0.2em 0.08em", backgroundColor: under, color });
+        line(t, k, { ...large, padding: pad(0.05, "0.2em", 0.08, room.large), backgroundColor: under, color });
         accent(boxes[boxes.length - 1].box, t);
       });
       if (s.logo) {
@@ -1117,7 +1134,8 @@ var createStage = (host, P) => {
   const text = (l) => l.map((w, k) => (k && !w.glue ? " " : "") + w.text).join("");
   const blocks = [];
   const subs = layer();
-  const g = GEO.plate;
+  const [above, below] = need(P.captions?.words.map((w) => w.text).join(" ") ?? "", 1, 0.34);
+  const g = { ...GEO.plate, padT: GEO.plate.padT + Math.ceil(above * GEO.plate.size), padB: GEO.plate.padB + Math.ceil(below * GEO.plate.size) };
   const top = P.captions?.top ?? 1290;
   if (P.captions) {
     const fit = (wl) => {

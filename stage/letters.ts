@@ -61,3 +61,19 @@ export const inWords = (words: Word[], pause: number): Word[] => {
   }
   return out;
 };
+
+// Signs that stand above and below the letters reach out of a plate made for Latin and Cyrillic, and the plate of the next
+// line covers them. How far, in sizes of the letters: Noto Sans and Inter in Chromium, weights 700 and 800.
+const REACH: [RegExp, number, number][] = [
+  [/[ẤẦẨẪẮẰẲẴẾỀỂỄỐỒỔỖ]/u, 1.11, 0.24],
+  [/\p{Script=Thai}/u, 1.06, 0.44],
+  [/\p{Script=Lao}/u, 1.18, 0.5],
+  [/\p{Script=Khmer}/u, 1.02, 0.55],
+  [/\p{Script=Myanmar}/u, 1.02, 0.55],
+];
+/** What a line needs over the room it has above and below its baseline; nothing for all other writing. */
+export const need = (text: string, up: number, down: number): [number, number] => {
+  const found = REACH.filter(([signs]) => signs.test(text.normalize("NFC")));
+  const over = (at: 1 | 2, room: number) => Math.ceil(Math.max(0, ...found.map((each) => each[at] - room)) * 100) / 100;
+  return [over(1, up), over(2, down)];
+};
