@@ -171,20 +171,25 @@ def test_what_a_download_has_refused_is_told_after_a_break_too(empty, monkeypatc
     """The first link has failed, and the computer goes to sleep during the second one."""
     names = ("a.mov", "b.mov")
     links = [{"link": f"https://x.example/{n}", "name": n, "size": 9, "at": 0} for n in names]
-    state = {"options": {"links": links}}
+    state = {"options": {"links": links}, "kind": "fetch", "state": "run"}
+    (empty.project.folder / "jobs").mkdir()
+    say = jobs._Reporter(empty.project, state)
+    say(step="downloading")
 
     def download(found, folder, tick):
         if found["name"] == "a.mov":
             raise ProjectError("There is no room for a.mov.")
+        say.written = 0  # it has gone on for more than a second: the state is written
+        tick(1)
         raise KeyboardInterrupt if asleep else ProjectError("b.mov is damaged.")
 
     monkeypatch.setattr(fetch, "kept", lambda found, folder: 0)
     monkeypatch.setattr(fetch, "download", download)
     asleep = True
     with pytest.raises(KeyboardInterrupt):
-        jobs._fetch(empty.project, state, lambda **news: None)
+        jobs._fetch(empty.project, state, say)
     asleep = False
-    written = json.loads(json.dumps(state))  # what the next worker reads in the state file
+    written = jobs._read(empty.project.folder / "jobs" / "state.json")
     done = jobs._fetch(empty.project, written, lambda **news: None)
     assert done["refused"] == ["There is no room for a.mov.", "b.mov is damaged."]
 

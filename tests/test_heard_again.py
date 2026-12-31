@@ -159,6 +159,35 @@ def test_another_model_hears_a_file_in_its_own_language(heard, tmp_path):
     assert (known["model"], known["lang"], known["words"]) == ("small", "en", 4)
 
 
+def test_the_language_of_one_file_is_not_that_of_the_reel(heard, tmp_path):
+    """The next file would be heard in it, and the names would be written by it."""
+    media.take(heard, film(tmp_path / "b.mp4", 2))
+    prepare(heard)
+    prepare(heard, lang="en", source="s2")
+    assert heard.load().data["lang"] == "ru", "the first file is Russian"
+    prepare(heard, model="small", source="s2")
+    assert heard.load().data["lang"] == "ru"
+    prepare(heard, lang="en")
+    assert heard.load().data["lang"] == "en", "now nothing is Russian"
+
+
+def test_another_model_taken_up_after_a_break_still_knows_the_language(
+    heard, tmp_path, monkeypatch
+):
+    media.take(heard, film(tmp_path / "b.mp4", 2))
+    prepare(heard, lang="en")
+
+    def killed(project, by, edits):
+        raise KeyboardInterrupt
+
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs, "edit_now", killed)
+        with pytest.raises(KeyboardInterrupt):
+            prepare(heard, model="small", source="s2")
+    prepare(heard, model="small", source="s2")
+    assert jobs.analysis(heard, "s2")["lang"] == "en"
+
+
 def test_an_undo_does_not_bring_a_cut_made_of_other_words(heard):
     """The numbers of words are addresses: w1..w3 of another hearing is another phrase."""
     jobs.edit_now(heard, "agent", [CLIP])

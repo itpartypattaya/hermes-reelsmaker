@@ -161,7 +161,7 @@ def start(
         try:
             to_hear(project, options)
         except CannotHear:
-            _forget(project, call)
+            _forget(project, call, exactly=True)
             raise
     with hold(_file(project, "start.lock"), wait=10) as mine:
         now = status(project)
@@ -309,11 +309,13 @@ def _same(one: dict, other: dict) -> bool:
     return all(one.get(name) == other.get(name) for name in ("what", "font", "source"))
 
 
-def _forget(project: Project, call: dict) -> None:
-    """It has been answered. A draft that goes first does not take the place of a final."""
+def _forget(project: Project, call: dict, exactly: bool = False) -> None:
+    """It has been answered. A draft that goes first does not take the place of a final, and a
+    refusal is an answer to that very call, `exactly`, and to no other about the same file."""
+    given = {name: value for name, value in call.items() if value}
     with hold(_file(project, "waiting.lock"), wait=10):
         before = asked(project)
-        now = [old for old in before if not _same(old, call)]
+        now = [old for old in before if not (old == given if exactly else _same(old, call))]
         if call["what"] == "final":
             now = [old for old in now if old["what"] != "draft"]
         if now != before:
@@ -675,8 +677,10 @@ def _prepare(project: Project, state: dict, say: _Reporter) -> dict:
             continue
         talk = speech.stretches(sound) if len(sound) else []
         if talk:
-            own = analysis(project, source["id"]) if "transcript" in source else None
-            lang = options.get("lang") or (own or project.load().data).get("lang")
+            # The note as it lies there: after a break it may be of a hearing that was not finished.
+            own = _read(_analysis_path(project, source["id"])) if "transcript" in source else None
+            own = own if own and own.get("sha256") == source["sha256"] else project.load().data
+            lang = options.get("lang") or own.get("lang")
             model, lang = _model(options, lang, sound, home, say)
             checker = _checker(options, seconds, home) if model == tinyasr.NAME else None
             words, lang = speech.hear(sound, talk, model, lang, home, _hint(project), checker, part)
@@ -720,7 +724,11 @@ def _prepare(project: Project, state: dict, say: _Reporter) -> dict:
                 refused.append(f"{who}: {error}")
                 continue
             now = project.load()
-            if "lang" not in now.data or ("transcript" in source and not _cut_from(now)):
+            wrong = "transcript" in source and not _cut_from(now)
+            if wrong:  # was it heard in the language of the reel by mistake, or are there two?
+                heard_in = [analysis(project, name) or {} for name in now.sources]
+                wrong = now.data.get("lang") not in [each.get("lang") for each in heard_in]
+            if "lang" not in now.data or wrong:
                 edit_now(project, "agent", [{"op": "set", "lang": lang}])
             heard.append(source["id"])
     done = {"heard": heard, "files": len(waiting), "faces": True}
