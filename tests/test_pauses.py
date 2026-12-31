@@ -189,7 +189,7 @@ def test_a_cut_of_new_takes_the_words_and_not_what_stands_between(spoken):
     spoken.edit(
         {"op": "add_clip", "src": "s1", "from": "w1", "to": "w9", "after": "end"},
         {"op": "tighten", "clip": "new"},
-        {"op": "move", "clip": "new", "after": "end"},
+        {"op": "move", "clip": "c2", "after": "end"},  # its first piece alone
         {"op": "cut", "clip": "new", "from": "w2", "to": "w5"},
     )
     said = [clip.split(":")[1] for clip in spoken.clips()][1:]
@@ -206,6 +206,55 @@ def test_new_is_still_known_after_its_pieces_were_joined(spoken):
     )
     said = [clip.split(":")[1] for clip in spoken.clips()][1:]
     assert said == ["w1-w4", "w8-w9"]
+
+
+@pytest.mark.parametrize(
+    "edit",
+    [
+        {"op": "look", "sound": "off", "fit": "contain"},
+        {"op": "look", "camera": {"zoom": [1, 1.4]}},
+        {"op": "move", "after": "start"},
+    ],
+    ids=["sound", "zoom", "move"],
+)
+def test_new_without_words_is_all_that_was_added(spoken, edit):
+    """The one who writes the batch sees one clip. That a pause has divided it must not matter:
+    half of it would be left with its sound, or in its old place, and nobody would say so."""
+    add = {"op": "add_clip", "src": "s1", "from": "w1", "to": "w9", "after": "end"}
+    tighten, edit = {"op": "tighten", "clip": "new"}, {**edit, "clip": "new"}
+    before = spoken.reel.rev
+
+    def clips():  # ids are never given twice, so they differ
+        return [{**clip, "id": None} for clip in spoken.reel.data["clips"]]
+
+    spoken.edit(add, edit, tighten)
+    wanted = clips()
+    spoken.edit({"op": "undo", "to": before})
+    answer = spoken.edit(add, tighten, edit)
+    assert clips() == wanted
+    assert len(answer["changes"]) == 3, "one change for one edit: the history counts them"
+
+
+def test_a_move_of_new_takes_along_what_was_cut_from_it(spoken):
+    answer = spoken.edit(
+        {"op": "add_clip", "src": "s1", "from": "w1", "to": "w9", "after": "end"},
+        {"op": "cut", "clip": "new", "from": "w5", "to": "w5"},
+        {"op": "move", "clip": "new", "after": "start"},
+    )
+    said = [clip.split(":")[1] for clip in spoken.clips()]
+    assert said == ["w1-w4", "w6-w9", "w1-w9"]
+    spoken.edit({"op": "restore", "piece": answer["changes"][1]["piece"]})
+    assert [clip.split(":")[1] for clip in spoken.clips()] == ["w1-w9", "w1-w9"]
+
+
+def test_an_edge_of_new_is_not_guessed_when_it_is_in_pieces(spoken):
+    """Which of the pieces is to be longer? The batch is refused with the way out."""
+    with pytest.raises(EditRefused, match="before the edit that divided it"):
+        spoken.edit(
+            {"op": "add_clip", "src": "s1", "from": "w1", "to": "w9", "after": "end"},
+            {"op": "tighten", "clip": "new"},
+            {"op": "trim", "clip": "new", "trim": [0, 5]},
+        )
 
 
 def test_a_cut_of_new_does_not_reach_outside_of_it(spoken):
