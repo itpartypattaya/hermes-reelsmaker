@@ -111,6 +111,7 @@ def job_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
             "fit": item.get("fit", "cover"),
             "curve": video.curve if video else "",
             "matrix": video.matrix if video else "",
+            "moves": video.moves if video else 0,
         }
         placed = framing.shot(project, reel, item, first, last, layout)
         return out | {k: placed[k] for k in ("window", "aim", "camera") if k in placed}
@@ -409,12 +410,18 @@ def command(
         # The clock of the source is kept: frame k of the grid is the picture nearest to k/30 s,
         # whatever the frame rate. A recording of the screen may have none for seconds: the last one
         # before k is wanted then, so nothing before it is dropped, and there is no limit of time.
-        seek = media.before(Path(item["file"]), max(0.0, first / FPS - 0.5))
+        begin, last, stand = first, "", ""
+        if first + count > item["moves"]:  # it goes on with the last picture after the others end
+            begin = min(first, item["moves"] - 1)
+            last = media.LASTS  # or fps drops it when it shares its frame with the one before it
+            stand = f"tpad=stop={first - begin + count}:stop_mode=clone,"
+        seek = media.before(Path(item["file"]), max(0.0, begin / FPS - 0.5))
         inputs.extend(["-noaccurate_seek", "-ss", f"{seek:.6f}"] if seek else [])
         inputs.extend(["-copyts", "-start_at_zero", "-i", item["file"]])
         assume = f"setparams=colorspace={item['matrix']}," if item["matrix"] else ""
         return (
-            f"[{i}:V:0]fps={FPS}:start_time={first / FPS:.9f}:round=near,trim=end_frame={count},"
+            f"[{i}:V:0]{last}fps={FPS}:start_time={begin / FPS:.9f}:round=near,{stand}"
+            f"trim=start_frame={first - begin}:end_frame={first - begin + count},"
             f"setpts=N/({FPS}*TB),{assume}{to_sdr(item['curve'])}{look}{camera}"
         )
 

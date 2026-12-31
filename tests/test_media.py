@@ -4,7 +4,7 @@ import hashlib
 import io
 
 import pytest
-from films import ffmpeg, film, needs_ffmpeg
+from films import ffmpeg, film, needs_ffmpeg, number, standing
 
 pytest.importorskip("av", reason="files are read with PyAV")
 Image = pytest.importorskip("PIL.Image", reason="photos are read with Pillow")
@@ -124,6 +124,61 @@ def test_half_of_a_screen_recording_is_refused(empty, tmp_path):
     with pytest.raises(media.BadFile, match="half.mkv"):
         media.take(empty.project, half)
     assert media.take(empty.project, whole)["frames"] == pytest.approx(180, abs=2)
+
+
+RECORDINGS = [f"still.{kind}" for kind in ("mp4", "mkv", "webm", "avi")]
+RECORDINGS += ["browser.webm", "browser.mkv"]
+
+
+@pytest.mark.parametrize("name", RECORDINGS)
+def test_what_is_said_over_a_standing_screen_belongs_to_the_film(empty, tmp_path, name):
+    """Three seconds of pictures and eight of sound: the last picture stands there to the end."""
+    path = standing(tmp_path / name)
+    assert media.take(empty.project, path)["frames"] == pytest.approx(240, abs=2)
+    for frame in (100, 200, 235):
+        shown = media.still(path, frame).convert("L")
+        assert number(shown.tobytes()) == 89
+    with pytest.raises(media.BadFile, match="shorter"):
+        media.still(path, 300)
+
+
+def test_a_picture_from_the_standing_end_does_not_read_the_whole_film(tmp_path, monkeypatch):
+    """The Studio asks for one after another, and a recording may be an hour long."""
+    path = standing(tmp_path / "long.mkv")
+    monkeypatch.setattr(media, "probe", lambda path: pytest.fail("that reads all of it"))
+    assert number(media.still(path, 200).convert("L").tobytes()) == 89
+
+
+@pytest.mark.parametrize("missing", [0.7, 0.2])
+def test_a_recording_with_a_standing_end_that_broke_off_is_refused(empty, tmp_path, missing):
+    """It says how long it is, and the sound ends long before: with the pictures or after them."""
+    import av
+
+    whole = standing(tmp_path / "whole.mkv")
+    with av.open(str(whole)) as file:
+        places = [(p.time_base * p.pts, p.pos) for p in file.demux() if p.pts is not None]
+    part = tmp_path / "part.mkv"
+    part.write_bytes(
+        whole.read_bytes()[: next(at for time, at in places if time >= 8 * (1 - missing))]
+    )
+    with pytest.raises(media.BadFile, match="part.mkv"):
+        media.take(empty.project, part)
+
+
+def test_half_of_an_avi_is_not_a_standing_screen(tmp_path):
+    """Its header still names all of the sound, and the pictures are counted by what has come."""
+    whole = tmp_path / "whole.avi"
+    ffmpeg("-i", film(tmp_path / "a.mp4", 6), "-c:v", "copy", "-c:a", "pcm_s16le", whole)
+    half = tmp_path / "half.avi"
+    half.write_bytes(whole.read_bytes()[: whole.stat().st_size * 6 // 10])
+    known = media.probe(half)
+    assert known.frames == known.moves < 120
+
+
+def test_a_sound_that_is_a_little_longer_adds_no_frame(empty, tmp_path):
+    """As in nearly every file of a phone."""
+    path = standing(tmp_path / "phone.mp4", 3, 3.8)
+    assert media.take(empty.project, path)["frames"] == 90
 
 
 def test_a_list_of_files_in_the_clothes_of_a_video_is_refused(films, tmp_path):
