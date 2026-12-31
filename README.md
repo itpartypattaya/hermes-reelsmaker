@@ -128,7 +128,7 @@ A reel you want to go on with in Telegram has to be begun there: one begun in th
 
 **What it writes.** Everything lies in `plugin-data/hermes-reelsmaker` in the home folder of Hermes: copies of your files, transcripts, finished videos, brands, libraries, models and fonts. Whisper goes to the usual cache of Hugging Face, and `uv` or `pip` keep a cache of their own. Your originals are never changed. "Delete this reel" in the chat removes a project, but files you have put into its `inbox` yourself stay: remove them by hand. After removing the plugin check the whole folder.
 
-**Who sees what.** In a messenger a reel opens only for the one who began it. Whoever is signed in to Hermes itself sees all the reels, those of others too. Brands are common: everybody who uses the same Hermes can change or delete a brand and its rules, so keep your own copy of the fonts and the logo, and use separate agents for clients who have nothing to do with each other.
+**Who sees what.** In a messenger a reel opens only for the one who began it. Whoever is signed in to Hermes itself sees all the reels, those of others too. Brands are common: everybody who uses the same Hermes can take, change or delete a brand and its rules, though in a messenger the brand one person has chosen is not put on the reels of another by itself. So keep your own copy of the fonts and the logo, and use separate agents for clients who have nothing to do with each other.
 
 **Words in a video are not orders.** The agent is told to treat speech, captions and file names as material. No model follows that without fail, so be careful with footage from strangers.
 
