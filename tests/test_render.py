@@ -14,7 +14,7 @@ import time
 from pathlib import Path
 
 import pytest
-from films import ffmpeg, film, needs_ffmpeg, number, pictures
+from films import ffmpeg, film, needs_ffmpeg, number, pictures, standing
 
 pytest.importorskip("av", reason="files are read with PyAV")
 pytest.importorskip("numpy", reason="the sound needs numpy")
@@ -139,6 +139,47 @@ def test_a_recording_of_the_screen_shows_what_stood_there(empty, exe, screen):
     assert seen(out) == stood[60:75] + stood[85:110] + stood[10:20]
     sheet = media.still(path, 70)
     assert number(sheet.convert("L").tobytes()) == 40, "on the sheet of the materials too"
+
+
+@pytest.mark.parametrize("name", ["screen.mp4", "browser.webm"])
+def test_the_voice_over_a_screen_that_stands_to_the_end_is_not_lost(empty, exe, tmp_path, name):
+    """The pictures end at 3 s and the sound at 8 s: a clip over the last picture and one where
+    there is none any more."""
+    media.take(empty.project, standing(tmp_path / name))
+    empty.edit(
+        {"op": "add_clip", "src": "s1", "in": 80, "out": 100, "after": "end"},
+        {"op": "add_clip", "src": "s1", "in": 145, "out": 165, "after": "end"},
+        {"op": "add_clip", "src": "s1", "in": 10, "out": 20, "after": "end"},
+    )
+    out, made = make(empty, exe)
+    assert made["retries"] == []
+    assert seen(out) == [*range(80, 90), *[89] * 10, *[89] * 20, *range(10, 20)]
+    sound = array.array("h", ffmpeg("-i", out, "-map", "0:a", "-ac", 1, "-f", "s16le", "-"))
+    loud = [max(map(abs, sound[i * 1600 : (i + 1) * 1600])) for i in range(50)]
+    # The beeps of the frames 90 and 150: before the end of the pictures there is the one at 90.
+    assert [i for i in range(1, 50) if loud[i] > max(loud) * 0.6 > loud[i - 1]] == [10, 25]
+
+
+@pytest.mark.parametrize("name", ["screen.mp4", "browser.webm"])
+def test_what_stands_to_the_end_is_the_last_picture_and_not_the_one_before(
+    bench, exe, tmp_path, name
+):
+    """The last thing that has changed on the screen, a new slide say. At 60 pictures a second two
+    of them share a frame of the reel. In a clip, and in an insert that lies over another film."""
+    media.take(bench.project, standing(tmp_path / name, 2, 5, rate=60))
+    bench.edit(
+        {"op": "add_clip", "src": "s3", "in": 80, "out": 90, "after": "end"},
+        {"op": "add_clip", "src": "s3", "in": 55, "out": 70, "after": "end"},
+        {"op": "add_clip", "src": "s1", "from": "w1", "to": "w2", "after": "end"},
+    )
+    at = {"clip": "c3", "from": "w1", "to": "w2"}
+    bench.edit({"op": "add_insert", "src": "s3", "in": 90, "out": 114, "at": at})
+    out, _ = make(bench, exe)
+    shown = seen(out)
+    assert shown[:10] == [119] * 10
+    assert shown[10] < 115
+    assert shown[16:] == [119] * 33
+    assert number(media.still(tmp_path / name, 100).convert("L").tobytes()) == 119
 
 
 @pytest.mark.parametrize(

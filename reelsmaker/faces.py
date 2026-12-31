@@ -146,7 +146,7 @@ def measure(path: Path, photo: bool, model: Path, say: Callable[[float], None] =
         frames = 1
     else:
         known = media.probe(path)
-        width, height, frames = known.width, known.height, known.frames
+        width, height, frames = known.width, known.height, known.moves
     scale = SIDE / max(width, height)
     small = (max(2, round(width * scale)), max(2, round(height * scale)))
     chain = f"scale={small[0]}:{small[1]},pad={SIDE}:{SIDE}:0:0,format=bgr24"
@@ -154,6 +154,8 @@ def measure(path: Path, photo: bool, model: Path, say: Callable[[float], None] =
         # Counted from the start of the film: when its picture begins later than its sound, the
         # looks before that are at the first picture and not at a later one.
         chain = f"fps={FPS}/{STEP}:start_time=0:round=up,{chain}"
+        if known.frames > frames:  # the last picture stands there while the sound goes on
+            chain = media.LASTS + chain
     command = ["ffmpeg", "-v", "error", "-nostdin", "-protocol_whitelist", "file,pipe"]
     command += ["-i", str(path), "-map", "0:V:0", "-vf", chain]
     command += ["-frames:v", "1"] if photo else []
@@ -191,6 +193,8 @@ def measure(path: Path, photo: bool, model: Path, say: Callable[[float], None] =
         ]
         for look in looks
     ]
+    if not photo and known.frames > frames:
+        parts += parts[-1:] * (math.ceil(known.frames / STEP) - len(parts))
     return {"width": width, "height": height, "step": STEP, "looks": parts}
 
 
