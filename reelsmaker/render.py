@@ -29,7 +29,7 @@ from typing import Any
 
 import psutil
 
-from . import environment, faces, framing, media, sound
+from . import environment, faces, framing, letters, media, sound
 from .brand import Look, family, layout_of, mark_of
 from .chrome import PROFILE, Chrome, ChromeError, find_chromium
 from .framing import HEIGHT, WIDTH
@@ -325,7 +325,7 @@ def caption_words(reel: Reel) -> list[dict]:
         def at(frame: int, first: int = first, last: int = last, shift: int = shift) -> float:
             return (min(max(frame, first), last) + shift) / FPS
 
-        i = lo
+        i, before = lo, ""
         while i < hi:
             fix = fixes.get(words[i].id)
             count = len(fix["words"]) if fix else 1
@@ -333,8 +333,14 @@ def caption_words(reel: Reel) -> list[dict]:
             i += count
             if heard[-1][2] <= heard[0][1]:  # a shift by hand has taken it all out of the clip
                 continue
-            for text, start, end in _timed(heard, fix["text"].split()) if fix else heard:
+            written = letters.pieces(fix["text"]) if fix else []
+            shown = _timed(heard, [text for text, _ in written]) if fix else heard
+            for k, (text, start, end) in enumerate(shown):
                 row = {"text": text, "start": round(start, 4), "end": round(end, 4), "seg": number}
+                # Inside a correction a space stands where the person has put it.
+                if written[k][1] if k else letters.together(before, text):
+                    row["glue"] = True
+                before = text
                 if not SAID.search(text):
                     row["mute"] = True
                 out.append(row)

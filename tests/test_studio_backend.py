@@ -969,3 +969,20 @@ def test_the_words_of_a_second_model_are_for_their_own_file_only(screen, talk):
         answer = screen.post(path, {"base_rev": talk.reel.rev, "edits": edits})
         assert answer["refused"]["code"] == "refused"
     assert "refused" not in screen.post(path, {"base_rev": talk.reel.rev, "edits": [own]})
+
+
+def test_the_screen_is_told_where_no_space_stands(screen, empty):
+    said = [(text, i / 5, i / 5 + 0.2) for i, text in enumerate("三 个 常 见 错 误 iPhone".split())]
+    file = {"file": "sources/s1.mp4", "sha256": "a" * 64, "kind": "video", "frames": 60}
+    empty.edit(
+        {"op": "add_source", **file, "transcript": empty.project.write_transcript(said)},
+        {"op": "add_clip", "src": "s1", "from": "w1", "to": "w7", "after": "end"},
+    )
+    empty.edit({"op": "caption", "clip": "c1", "words": ["w3", "w4"], "text": "典型"})
+    reel = look(screen, empty)
+    words = reel["clips"][0]["words"]
+    assert [(word["text"], word.get("glue", False)) for word in words] == [
+        ("三", False), ("个", True), ("典型", True), ("错", True), ("误", True), ("iPhone", False),
+    ]  # fmt: skip
+    assert words[2]["heard"] == "常见"
+    assert reel["title"] == "三个常见错误 iPhone"

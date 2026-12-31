@@ -25,7 +25,7 @@ from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, NamedTuple
 
-from . import schema
+from . import letters, schema
 from .schema import REEL_FIELDS, SCHEMA, Invalid, montage, parts_of
 
 FPS = 30
@@ -108,13 +108,13 @@ class Transcript:
         self.index = {word.id: i for i, word in enumerate(words)}
 
     def text(self, lo: int, hi: int) -> str:
-        return " ".join(word.text for word in self.words[lo:hi])
+        return letters.joined(word.text for word in self.words[lo:hi])
 
 
 def reading_time(props: dict) -> int:
     """Frames that the text of a scene has to stand still to be read."""
-    words = f"{props.get('small', '')} {props.get('text', '')}".split()
-    return max(READ_LEAST, PER_WORD * len(words))
+    text = f"{props.get('small', '')} {props.get('text', '')}"
+    return max(READ_LEAST, PER_WORD * letters.count(text))
 
 
 def read_transcript(path: Path) -> Transcript:

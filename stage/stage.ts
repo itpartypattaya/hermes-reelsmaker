@@ -1,14 +1,15 @@
 // One drawing code for the Studio preview and the final render. No network, no innerHTML writes: a person's words go
 // in as text only. seek(frame) is a pure function of the frame: no CSS transitions, no timers.
 import { measureText, setMeasureHost } from "./measure";
-import { glue, fitSize } from "./phrase";
+import { glue, fitSize, noBreak } from "./phrase";
+import { hasSigns, inWords, wordsIn } from "./letters";
 import { buildChunks, bestSplit, toLines, height, GEO, MAX_LINES, MAX_W, LEFT, PAUSE, SUB_BOTTOM, TRACK, inKeep, Word } from "./captions";
 
 const FPS = 30;
 type Css = Partial<CSSStyleDeclaration>;
 // from, to: frames of the reel. zones: where the text may stand, top and bottom in px, the best place first.
 type Scene = { id: string; type: "hook" | "title" | "cta" | "cover"; from: number; to: number; text: string; small?: string;
-  accent?: number;                                                            // which word of the text stands out, from 0
+  accent?: number | [number, string];                                         // which word of the text stands out, from 0, or a part of it
   zones?: [number, number][]; logo?: string };
 type Props = {
   brand: { primary: string; accent: string; light: string; textOnPrimary: string; textOnAccent: string; mark: string; textOnMark: string };
@@ -33,6 +34,9 @@ const in3 = (p: number) => p ** 3;
 const px = (v: number) => `${v}px`;
 // A word on a field of its own. The field goes into the spaces beside it and takes no room: the line stays as it was.
 const own = (side: string): Css => ({ display: "inline-block", padding: `0 ${side}`, margin: `0 -${side}` });
+// Where no space stands beside it, the field ends with the word: over the neighbour it would hide a part of a letter.
+const beside = (left: boolean, right: boolean): Css =>
+  ({ ...(left ? { paddingLeft: "1px", marginLeft: "-1px" } : {}), ...(right ? { paddingRight: "1px", marginRight: "-1px" } : {}) });
 
 // How a title is set: the largest and the smallest size, lines at most, the width it may take.
 const SET = {
@@ -47,18 +51,25 @@ const IN = 14, OUT = 9, NEXT = 4; // frames: a line comes in, all go out, the ne
 /** Lines of a title. The writer's own breaks are kept; without them the words are divided so that the longest line is as
  *  short as it can be, never after a short word or inside a number with its word. */
 const divide = (text: string, count: number, width: (line: string) => number): string[] => {
-  const words = glue(text.trim()).split(" ");
-  if (count >= words.length) return words;
+  const words: { text: string; glue?: boolean }[] = [];
+  for (const word of glue(text.trim()).split(" ")) {
+    if (!hasSigns(word)) { words.push({ text: word }); continue; }
+    wordsIn(word).forEach((part, k, all) => {
+      if (k && noBreak(all[k - 1], part)) words[words.length - 1].text += part; else words.push({ text: part, glue: k > 0 });
+    });
+  }
+  const joined = (list: typeof words) => list.map((w, k) => (k && !w.glue ? " " : "") + w.text).join("");
+  if (count >= words.length) return words.map((w) => w.text);
   let best: string[] = [], least = Infinity;
   const go = (from: number, left: number, lines: string[], most: number) => {
     if (most >= least) return;
     if (left === 1) {
-      const line = words.slice(from).join(" "), all = Math.max(most, width(line));
+      const line = joined(words.slice(from)), all = Math.max(most, width(line));
       if (all < least) [least, best] = [all, [...lines, line]];
       return;
     }
     for (let to = from + 1; to <= words.length - left + 1; to++) {
-      const line = words.slice(from, to).join(" ");
+      const line = joined(words.slice(from, to));
       go(to, left - 1, [...lines, line], Math.max(most, width(line)));
     }
   };
@@ -137,14 +148,23 @@ export const createStage = (host: HTMLElement, P: Props) => {
     const [color, under] = card || quiet ? [brand.textOnPrimary, brand.primary] : [brand.textOnAccent, brand.accent];
     const col = el(on, { position: "absolute", left: "60px", display: "flex", flexDirection: "column", alignItems: "flex-start" });
     const line = (text: string, k: number, css: Css) => boxes.push({ k, box: el(col, { fontFamily: heading, whiteSpace: "pre", ...css }, text) });
-    let word = s.accent ?? -1; // counted down line by line
-    const accent = (box: HTMLElement, text: string) => {
-      const parts = text.split(/(\s+)/), at = 2 * word; // words and the spaces between them in turn
-      word -= (parts.length + 1) / 2;
-      if (at < 0 || at >= parts.length) return;
-      box.textContent = parts.slice(0, at).join("");
-      el(box, { ...own("0.1em"), backgroundColor: brand.mark, color: brand.textOnMark }, parts[at]);
-      box.append(parts.slice(at + 1).join(""));
+    // The accent as a stretch of the text, spaces not counted: a line without spaces may break in the middle of it.
+    let [from, to] = [0, 0];
+    if (s.accent !== undefined) {
+      const words = glue(s.text.trim()).split(/\s+/), [which, part] = Array.isArray(s.accent) ? s.accent : [s.accent, ""];
+      const word = words[which] ?? "", at = part ? word.indexOf(part) : -1;
+      from = words.slice(0, which).join("").length + Math.max(0, at);
+      to = from + (at < 0 ? word : part).length;
+    }
+    const accent = (box: HTMLElement, text: string) => { // line by line: what is behind is taken off
+      let a = -1, b = -1, n = 0;
+      for (let i = 0; i < text.length; i++) if (/\S/.test(text[i])) { if (n >= from && n < to) { if (a < 0) a = i; b = i + 1; } n++; }
+      [from, to] = [from - n, to - n];
+      if (a < 0) return;
+      box.textContent = text.slice(0, a);
+      el(box, { ...own("0.1em"), ...beside(/\S/.test(text[a - 1] ?? " "), /\S/.test(text[b] ?? " ")),
+        backgroundColor: brand.mark, color: brand.textOnMark }, text.slice(a, b));
+      box.append(text.slice(b));
     };
     const large: Css = { fontWeight: String(rule.weight), fontSize: px(at.size), lineHeight: "1.08", letterSpacing: "-0.01em" };
     if (card) {
@@ -180,9 +200,9 @@ export const createStage = (host: HTMLElement, P: Props) => {
       return [...fit(wl.slice(0, k)), ...fit(wl.slice(k))];
     };
     // The mark waits for the next word when it comes soon; in a pause it goes out with the end of the word.
-    const said = P.captions.words.filter((w) => !w.mute);
+    const words = inWords(P.captions.words, PAUSE), said = words.filter((w) => !w.mute);
     said.forEach((w, k) => { const next = said[k + 1]; w.until = next && next.start - w.end < PAUSE ? next.start : w.end; });
-    buildChunks(P.captions.words, 4, 26).forEach((c0) => fit(c0.words).forEach((wl, i, all) => {
+    buildChunks(words, 4, 26).forEach((c0) => fit(c0.words).forEach((wl, i, all) => {
       const lines = toLines(wl, g, body, true);
       const size = Math.min(g.size, ...lines.map((l) => fitSize({ text: text(l), size: g.size, font: body, weight: g.weight, maxWidth: MAX_W, padEm: g.padH / g.size, ready: true })));
       blocks.push({ words: wl, lines, size, start: i ? wl[0].start : c0.start, end: i + 1 < all.length ? all[i + 1][0].start : c0.end,
@@ -206,7 +226,7 @@ export const createStage = (host: HTMLElement, P: Props) => {
     filled[i]?.forEach((w) => spoken.delete(w));
     filled[i] = words;
     plate.textContent = "";
-    words.forEach((w, k) => { if (k && !w.glue) plate.append(" "); spoken.set(w, el(plate, own("8px"), w.text)); });
+    words.forEach((w, k) => { if (k && !w.glue) plate.append(" "); spoken.set(w, el(plate, { ...own("8px"), ...beside(!!k && !!w.glue, !!words[k + 1]?.glue) }, w.text)); });
   };
   const paint = (b: Block, t: number) => {
     const last = b.words.filter((w) => !w.mute && (w === b.words[0] || t >= w.start - 0.03)).pop();
@@ -284,7 +304,7 @@ export const createStage = (host: HTMLElement, P: Props) => {
       if (to <= from) return;
       seek(to - 1, "front");
       const hidden = subs.style.display === "none";
-      if (!hidden) out.push({ id: "captions", kind: "captions", from, to, box: around(plates.filter((p) => p.style.display !== "none")), text: b.lines.map(text).join(" "),
+      if (!hidden) out.push({ id: "captions", kind: "captions", from, to, box: around(plates.filter((p) => p.style.display !== "none")), text: text(b.lines.flat()),
         color: brand.textOnAccent, under: brand.accent, size: b.size });
     });
     return out;

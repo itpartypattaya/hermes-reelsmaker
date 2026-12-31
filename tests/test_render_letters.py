@@ -1,0 +1,129 @@
+"""Chinese, Japanese and Thai as the page draws them: whole words, lines that fit, one word marked.
+
+The machine may have no such letters and draw empty boxes: nothing here depends on their shape.
+"""
+
+import pytest
+from films import needs_ffmpeg
+from test_letters import KETTLE, read, speaking
+from test_render import exe  # noqa: F401  the same browser
+from test_render_words import MARK, SEEN, said_at, watched
+
+from reelsmaker import brand, render
+
+pytestmark = needs_ffmpeg
+BEGINS = "。，、！？；：》」』）”,.!?"  # no line begins with these
+
+
+@pytest.fixture
+def draws(root, exe, monkeypatch):  # noqa: F811
+    """Texts as Whisper gives them -> the reel, with the made-up brand and no film."""
+
+    def job(project, reel):
+        fonts = render.Look(project, "kettle").fonts.values()
+        return {
+            "stage": render.stage_of(project, reel),
+            "fonts": {render.family(path): str(path) for path in fonts},
+        }
+
+    def make(pieces, **how):
+        bench = speaking(root, pieces, **how)
+        home = brand.home_of(bench.project)
+        brand.save(home, "kettle", {"colors": {"primary": "#1F6F5C", "accent": "#F4C95D"}})
+        bench.edit({"op": "set", "brand": "kettle"})
+        return bench
+
+    monkeypatch.setattr(render, "job_of", job)
+    return make
+
+
+def blocks(bench, exe) -> list[dict]:  # noqa: F811
+    return watched(bench, exe, [0], "S.blocks")[0]
+
+
+def test_a_phrase_has_no_spaces_and_breaks_between_words(draws, exe):  # noqa: F811
+    bench = draws(KETTLE)
+    shown = blocks(bench, exe)
+    assert ["".join(block["lines"]) for block in shown] == [
+        "买水壶时的三个常见错误。",
+        "第一个错误是只看颜色，",
+    ]
+
+
+def test_a_long_phrase_keeps_its_size_and_no_line_begins_with_a_mark(draws, exe):  # noqa: F811
+    text = "很多人买水壶的时候只看颜色，却忘了看把手、壶盖和价格，结果用了几天就后悔了。"
+    bench = draws(["很"] * 40)
+    ids = [f"w{n}" for n in range(1, 41)]
+    bench.edit({"op": "caption", "clip": "c1", "words": ids, "text": text})
+    shown = blocks(bench, exe)
+    lines = [line for block in shown for line in block["lines"]]
+    assert "".join(lines) == text
+    assert len(shown) >= 3, "a phrase is as long as an eye takes in at once"
+    assert {block["size"] for block in shown} == {60}
+    assert all(len(block["lines"]) <= 2 for block in shown)
+    assert not [line for line in lines if line[0] in BEGINS]
+    boxes = [each["box"] for each in watched(bench, exe, [0], "S.texts()")[0]]
+    assert all(box[2] - box[0] <= 880 for box in boxes)
+    for word in ("水壶", "时候", "颜色", "忘了", "把手", "壶盖", "价格", "结果", "几天", "后悔"):
+        assert any(word in line for line in lines), f"{word} is torn: {lines}"
+    # by the clock too: each phrase begins where the one before it ends
+    starts = [block["start"] for block in shown]
+    assert starts == sorted(starts) and starts[1] > 1
+
+
+@pytest.mark.parametrize(
+    ("lang", "pieces", "words"),
+    [
+        ("zh", KETTLE[:11], ["买", "水壶", "时", "的", "常见", "错误。"]),
+        ("ja", "今 日 は コー ヒー を 飲 み ま す。".split(), ["今日", "は", "コーヒー", "を"]),
+        ("th", "สวั สดี ครั บ เรา".split(), ["สวัสดี", "ครับ", "เรา"]),
+    ],
+)
+def test_the_mark_goes_from_word_to_word(draws, exe, lang, pieces, words):  # noqa: F811
+    bench = draws(pieces, lang=lang)
+    marked = [said_at(each) for each in watched(bench, exe, range(6 * len(pieces)))]
+    order = list(dict.fromkeys(marked))
+    assert [word for word in order if word in words] == words
+    assert "".join(order) == read([{"text": text, "glue": True} for text in pieces])
+
+
+def test_the_mark_does_not_cover_the_signs_beside_it(draws, exe):  # noqa: F811
+    """Between Russian words the field of the mark goes into the spaces; here there are none."""
+    bench = draws(KETTLE)
+    row = sorted(watched(bench, exe, [8])[0], key=lambda each: (each["box"][1], each["box"][0]))
+    apart = [(a, b) for a, b in zip(row, row[1:], strict=False) if a["box"][1] == b["box"][1]]
+    assert len(apart) > 3
+    assert all(a["box"][2] - b["box"][0] <= 2.5 for a, b in apart)
+
+
+def test_a_title_divides_itself_and_its_accent_goes_along(draws, exe):  # noqa: F811
+    bench = draws(KETTLE)
+    text = "买水壶之前一定要先知道的三个常见错误和解决办法"
+    props = {"text": text, "accent": "常见错误"}
+    bench.edit({"op": "add_scene", "type": "hook", "props": props,
+                "at": {"clip": "c1", "from": "w1", "to": "w11"}})  # fmt: skip
+    seen = watched(bench, exe, [40], "S.texts().filter(t => t.kind === 'hook')")[0][0]
+    assert seen["size"] >= 60, "in one line it would be small"
+    lines = seen["text"].split(" ")
+    assert len(lines) > 1 and "".join(lines) == text
+    marked = [each["text"] for each in watched(bench, exe, [40], SEEN)[0] if each["on"] == MARK]
+    assert "".join(marked) == "常见错误"
+
+
+@pytest.mark.parametrize(
+    ("text", "accent", "marked"),
+    [("三个常见错误", "错误！", "错误"), ("用iPhone手机拍视频", "iphone手机", "iPhone手机")],
+)
+def test_only_the_accent_is_marked_however_it_is_named(draws, exe, text, accent, marked):  # noqa: F811
+    bench = draws(KETTLE)
+    bench.edit({"op": "add_scene", "type": "hook", "props": {"text": text, "accent": accent},
+                "at": {"clip": "c1", "from": "w1", "to": "w11"}})  # fmt: skip
+    seen = [each["text"] for each in watched(bench, exe, [40], SEEN)[0] if each["on"] == MARK]
+    assert "".join(seen) == marked
+
+
+def test_the_breaks_of_the_writer_stay(draws, exe):  # noqa: F811
+    bench = draws(KETTLE)
+    bench.edit({"op": "add_scene", "type": "cta", "at": "end", "props": {"text": "欢迎\n光临小店"}})
+    seen = watched(bench, exe, [0], "S.texts().filter(t => t.kind === 'cta')")[0][0]
+    assert seen["text"] == "欢迎 光临小店"

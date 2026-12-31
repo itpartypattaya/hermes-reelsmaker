@@ -237,6 +237,8 @@
   ]);
   var NUM_STEM = /^(?:[\u0430-\u044f]+\u043d\u0430\u0434\u0446\u0430\u0442[\u044c\u0438\u044e]|\u0442\u044b\u0441\u044f\u0447[\u0430-\u044f]*|\u043c\u0438\u043b\u043b\u0438(?:\u043e\u043d|\u0430\u0440\u0434)[\u0430-\u044f]*)$/;
   var NUM_RE = /^[+\-\u2212~\u2248]?[$\u20ac\u00a3\u20bd\u00a5\u20b8]?\d+(?:[.,:/'\u2009]\d+)*(?:%|\u2030|[$\u20ac\u00a3\u20bd\u00a5\u20b8]|\+|[x\u00d7]|[kmb]|st|nd|rd|th|-?[\u0430-\u044f\u0451]{1,3})?$/i;
+  var HAN_FIRST = /^[\u7b2c\u4e00\u4e24\u4e8c\u4e09\u56db\u4e94\u516d\u4e03\u516b\u4e5d\u5341\u767e\u5343\u4e07\u51e0]+$/;
+  var HAN_AFTER = /^(?:[\u7684\u5730\u5f97\u4e86\u7740\u8fc7\u5417\u5462\u5427\u554a\u561b\u4eec]|[\u3041-\u3096\u30fc]+)(?![\p{L}\p{N}])/u;
   var isNumber = (word) => {
     const t = word.replace(/^[\u00ab"(\u201c\u201e]+/, "");
     const w = t.toLowerCase().replace(/\u0451/g, "е");
@@ -244,10 +246,10 @@
   };
   var noBreak = (prev, next) => {
     const prevLast = prev.split(NB).pop() ?? prev;
-    if (/[,.;:!?\u2026)\u00bb\u201d]$/.test(prevLast.trim()))
+    if (/[,.;:!?\u2026)\u00bb\u201d\u3001\u3002\uff0c\uff01\uff1f\uff1a\uff1b\uff09\u300d\u300f\u300b]$/.test(prevLast.trim()))
       return false;
     const bare = prevLast.toLowerCase().replace(/^[\u00ab"'(\[\u201c\u201e\u2018]+|[\u00bb"')\]\u201d\u2019]+$/g, "").replace(/\u0451/g, "е");
-    return SHORT.has(bare) || isNumber(prevLast) || prevLast === "%" || /^[%\u2014\u2013-]/.test(next) || AFTER.has(next.toLowerCase().replace(/[.,!?\u2026]/g, ""));
+    return SHORT.has(bare) || isNumber(prevLast) || prevLast === "%" || /^[%\u2014\u2013-]/.test(next) || AFTER.has(next.toLowerCase().replace(/[.,!?\u2026]/g, "")) || HAN_FIRST.test(prevLast) || HAN_AFTER.test(next);
   };
   var glueLine = (line) => {
     const t = line.replace(/[ \t]+/g, " ").trim().replace(/ [-\u2013\u2014] /g, " — ").replace(/\.\.\./g, "…");
@@ -277,10 +279,77 @@
     return full <= o.maxWidth ? o.size : Math.floor(o.size * o.maxWidth / full);
   };
 
+  // stage/letters.ts
+  var SIGN = /[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}\p{Script=Thai}\p{Script=Lao}\p{Script=Khmer}\p{Script=Myanmar}]/u;
+  var BROAD = /[\p{scx=Han}\p{scx=Hiragana}\p{scx=Katakana}\uff01-\uff60]/u;
+  var OPENS = /^[\p{Ps}\p{Pi}#@]/u;
+  var hasSigns = (text) => SIGN.test(text);
+  var dictionary = new Intl.Segmenter("zh", { granularity: "word" });
+  var wordsIn = (text) => {
+    const out = [];
+    let open = "";
+    for (const { segment, isWordLike } of dictionary.segment(text)) {
+      if (isWordLike || SIGN.test(segment)) {
+        out.push(open + segment);
+        open = "";
+      } else if (open || !out.length || OPENS.test(segment) || /^\p{Sc}/u.test(segment) && !/\d$/.test(out[out.length - 1]))
+        open += segment;
+      else
+        out[out.length - 1] += segment;
+    }
+    if (open)
+      out.length ? out[out.length - 1] += open : out.push(open);
+    return out;
+  };
+  var room = (text) => hasSigns(text) ? [...text].reduce((n, c) => n + (/\p{M}/u.test(c) ? 0 : BROAD.test(c) ? 2 : 1), 0) : text.length;
+  var inWords = (words, pause) => {
+    if (!words.some((w) => hasSigns(w.text)))
+      return words;
+    const out = [];
+    for (let i = 0;i < words.length; ) {
+      const run = [words[i++]];
+      for (let last = run[0];i < words.length; last = words[i++]) {
+        const w = words[i];
+        if (!w.glue || w.seg !== last.seg || w.speaker !== last.speaker || w.keep !== last.keep || w.start - last.end >= pause)
+          break;
+        run.push(w);
+      }
+      if (!run.some((w) => hasSigns(w.text))) {
+        out.push(...run);
+        continue;
+      }
+      const times = [], owner = [];
+      for (const w of run) {
+        const said = [...w.text].map((c) => !w.mute && /[\p{L}\p{N}%]/u.test(c)), n = said.filter(Boolean).length || 1;
+        let k = 0;
+        [...w.text].forEach((c, i) => {
+          const step = (w.end - w.start) / n, time = said[i] ? [w.start + k * step, w.start + ++k * step] : null;
+          for (let unit = 0;unit < c.length; unit++) {
+            times.push(time);
+            owner.push(w);
+          }
+        });
+      }
+      let at = 0;
+      for (const text of wordsIn(run.map((w) => w.text).join(""))) {
+        const { mute: _, ...own } = owner[at], heard = times.slice(at, at + text.length).filter((t) => t !== null);
+        const before = out[out.length - 1];
+        out.push({
+          ...own,
+          text,
+          ...at ? { glue: true } : {},
+          ...heard.length ? { start: heard[0][0], end: heard[heard.length - 1][1] } : { start: at ? before.end : own.start, end: at ? before.end : own.end, mute: true }
+        });
+        at += text.length;
+      }
+    }
+    return out;
+  };
+
   // stage/captions.ts
   var PAUSE = 0.25;
   var SENTENCE_END = /[.!?\u2026\u3002\uff01\uff1f\uff61]["\u00bb\u201d\u300d\u300f\uff09)]*$/;
-  var wordsLen = (wlist) => wlist.reduce((n, w) => n + w.text.length + 1, 0);
+  var wordsLen = (wlist) => wlist.reduce((n, w) => n + room(w.text) + (w.glue ? 0 : 1), 0);
   var inKeep = (a, b) => !!a?.keep && a.keep === b?.keep;
   var bestSplit = (wlist) => {
     let best = 1;
@@ -306,7 +375,7 @@
   };
   var buildChunks = (words, maxWords = 3, maxChars = 20) => {
     const len = wordsLen;
-    const fits = (wlist) => wlist.length <= maxWords && len(wlist) - 1 <= maxChars * 1.1;
+    const fits = (wlist) => wlist.filter((w, k) => !k || !w.glue).length <= maxWords && len(wlist) - 1 <= maxChars * 1.1;
     const phrases = [];
     let cur = [];
     words.forEach((w, k) => {
@@ -398,6 +467,7 @@
   var in3 = (p) => p ** 3;
   var px = (v) => `${v}px`;
   var own = (side) => ({ display: "inline-block", padding: `0 ${side}`, margin: `0 -${side}` });
+  var beside = (left, right) => ({ ...left ? { paddingLeft: "1px", marginLeft: "-1px" } : {}, ...right ? { paddingRight: "1px", marginRight: "-1px" } : {} });
   var SET = {
     hook: { most: 112, least: 60, lines: 3, wide: 880, weight: 700 },
     title: { most: 58, least: 44, lines: 2, wide: 880, weight: 700 },
@@ -409,21 +479,34 @@
   var OUT = 9;
   var NEXT = 4;
   var divide = (text, count, width) => {
-    const words = glue(text.trim()).split(" ");
+    const words = [];
+    for (const word of glue(text.trim()).split(" ")) {
+      if (!hasSigns(word)) {
+        words.push({ text: word });
+        continue;
+      }
+      wordsIn(word).forEach((part, k, all) => {
+        if (k && noBreak(all[k - 1], part))
+          words[words.length - 1].text += part;
+        else
+          words.push({ text: part, glue: k > 0 });
+      });
+    }
+    const joined = (list) => list.map((w, k) => (k && !w.glue ? " " : "") + w.text).join("");
     if (count >= words.length)
-      return words;
+      return words.map((w) => w.text);
     let best = [], least = Infinity;
     const go = (from, left, lines, most) => {
       if (most >= least)
         return;
       if (left === 1) {
-        const line = words.slice(from).join(" "), all = Math.max(most, width(line));
+        const line = joined(words.slice(from)), all = Math.max(most, width(line));
         if (all < least)
           [least, best] = [all, [...lines, line]];
         return;
       }
       for (let to = from + 1;to <= words.length - left + 1; to++) {
-        const line = words.slice(from, to).join(" ");
+        const line = joined(words.slice(from, to));
         go(to, left - 1, [...lines, line], Math.max(most, width(line)));
       }
     };
@@ -513,15 +596,35 @@
       const [color, under] = card || quiet ? [brand.textOnPrimary, brand.primary] : [brand.textOnAccent, brand.accent];
       const col = el(on, { position: "absolute", left: "60px", display: "flex", flexDirection: "column", alignItems: "flex-start" });
       const line = (text, k, css) => boxes.push({ k, box: el(col, { fontFamily: heading, whiteSpace: "pre", ...css }, text) });
-      let word = s.accent ?? -1;
+      let [from, to] = [0, 0];
+      if (s.accent !== undefined) {
+        const words = glue(s.text.trim()).split(/\s+/), [which, part] = Array.isArray(s.accent) ? s.accent : [s.accent, ""];
+        const word = words[which] ?? "", at = part ? word.indexOf(part) : -1;
+        from = words.slice(0, which).join("").length + Math.max(0, at);
+        to = from + (at < 0 ? word : part).length;
+      }
       const accent = (box, text) => {
-        const parts = text.split(/(\s+)/), at = 2 * word;
-        word -= (parts.length + 1) / 2;
-        if (at < 0 || at >= parts.length)
+        let a = -1, b = -1, n = 0;
+        for (let i = 0;i < text.length; i++)
+          if (/\S/.test(text[i])) {
+            if (n >= from && n < to) {
+              if (a < 0)
+                a = i;
+              b = i + 1;
+            }
+            n++;
+          }
+        [from, to] = [from - n, to - n];
+        if (a < 0)
           return;
-        box.textContent = parts.slice(0, at).join("");
-        el(box, { ...own("0.1em"), backgroundColor: brand.mark, color: brand.textOnMark }, parts[at]);
-        box.append(parts.slice(at + 1).join(""));
+        box.textContent = text.slice(0, a);
+        el(box, {
+          ...own("0.1em"),
+          ...beside(/\S/.test(text[a - 1] ?? " "), /\S/.test(text[b] ?? " ")),
+          backgroundColor: brand.mark,
+          color: brand.textOnMark
+        }, text.slice(a, b));
+        box.append(text.slice(b));
       };
       const large = { fontWeight: String(rule.weight), fontSize: px(at.size), lineHeight: "1.08", letterSpacing: "-0.01em" };
       if (card) {
@@ -567,12 +670,12 @@
           return buildChunks(wl.map(({ keep: _k, ...w }) => w), 4, 26).flatMap((c) => fit(c.words));
         return [...fit(wl.slice(0, k)), ...fit(wl.slice(k))];
       };
-      const said = P.captions.words.filter((w) => !w.mute);
+      const words = inWords(P.captions.words, PAUSE), said = words.filter((w) => !w.mute);
       said.forEach((w, k) => {
         const next = said[k + 1];
         w.until = next && next.start - w.end < PAUSE ? next.start : w.end;
       });
-      buildChunks(P.captions.words, 4, 26).forEach((c0) => fit(c0.words).forEach((wl, i, all) => {
+      buildChunks(words, 4, 26).forEach((c0) => fit(c0.words).forEach((wl, i, all) => {
         const lines = toLines(wl, g, body, true);
         const size = Math.min(g.size, ...lines.map((l) => fitSize({ text: text(l), size: g.size, font: body, weight: g.weight, maxWidth: MAX_W, padEm: g.padH / g.size, ready: true })));
         blocks.push({
@@ -612,7 +715,7 @@
       words.forEach((w, k) => {
         if (k && !w.glue)
           plate.append(" ");
-        spoken.set(w, el(plate, own("8px"), w.text));
+        spoken.set(w, el(plate, { ...own("8px"), ...beside(!!k && !!w.glue, !!words[k + 1]?.glue) }, w.text));
       });
     };
     const paint = (b, t) => {
@@ -706,7 +809,7 @@
             from,
             to,
             box: around(plates.filter((p) => p.style.display !== "none")),
-            text: b.lines.map(text).join(" "),
+            text: text(b.lines.flat()),
             color: brand.textOnAccent,
             under: brand.accent,
             size: b.size

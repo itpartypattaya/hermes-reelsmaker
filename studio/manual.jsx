@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { describe, Icon, nameOf, said } from './bits.jsx'
-import { allWords, clock as clockText, dropClip, find, hasCard, marks, moveOver, plan, restoring, shiftClip, shiftMusic, shots, stepOver, tenths, trimClip } from './model.js'
+import { allWords, clock as clockText, dropClip, find, hasCard, marks, moveOver, plan, restoring, shiftClip, shiftMusic, shots, stepOver, tenths, textOf, trimClip } from './model.js'
 import { Player, seekKeys, useClock, useSeekBar, useStill } from './player.jsx'
 import { Read } from './tabs.jsx'
 
@@ -80,7 +80,7 @@ export function Manual({ studio, note, selected, select, zoom, setZoom, edit, ma
   useEffect(() => { if (focus.current) { lanes.current?.querySelector(`.blk[data-id="${focus.current}"]`)?.focus({ preventScroll: true }); focus.current = null } }, [reel.rev])
 
   const pick = id => { select(id); const found = find(reel, id); if (found) { clock.play(false); clock.seek(found.start) } }
-  const saidIn = id => { const clip = reel.clips.find(each => each.clip === id); return clip.words.slice(0, 3).map(word => word.text).join(' ') || nameOf(t, find(reel, id)) }
+  const saidIn = id => { const clip = reel.clips.find(each => each.clip === id); return textOf(clip.words.slice(0, 3)) || nameOf(t, find(reel, id)) }
   const nudge = (id, step) => { const what = find(reel, id); return !what || what.fixed ? null : what.type === 'clip' ? shiftClip(reel, id, step) : what.type === 'music' ? shiftMusic(reel, step * 15).edit : stepOver(reel, what, step) }
 
   const down = (event, what, id) => {
@@ -157,7 +157,7 @@ export function Manual({ studio, note, selected, select, zoom, setZoom, edit, ma
       {spots.map(([at, list]) => <button className="snip" key={at} data-id={list[0].id} data-sel={list.some(cut => cut.id === selected) ? '' : undefined} style={{ left: `${(at / length) * 100}%` }} onClick={() => pick(list[0].id)} aria-label={`${t('cutPiece', tenths(list.reduce((sum, cut) => sum + cut.n, 0), lang))}, ${clockText(at)}`} />)}<i className="drop" /></>,
     scenes: reel.scenes.map(scene => { const what = find(reel, scene.id); return <Block key={scene.id} {...block(what, nameOf(t, what))} /> }),
     inserts: reel.inserts.map(insert => { const what = find(reel, insert.id); return <Block key={insert.id} {...block(what, nameOf(t, what))} /> }),
-    text: reel.clips.filter(clip => clip.words.length).map(clip => <button className="blk" key={clip.clip} data-doubt={clip.words.some(word => word.doubt) || undefined} style={{ left: `${(clip.at / length) * 100}%`, width: `${(clip.n / length) * 100}%` }} onClick={() => goText(clip)} aria-label={`${t('tabText')}, ${clockText(clip.at)}`}><span>{clip.words.map(word => word.text).join(' ')}</span></button>),
+    text: reel.clips.filter(clip => clip.words.length).map(clip => <button className="blk" key={clip.clip} data-doubt={clip.words.some(word => word.doubt) || undefined} style={{ left: `${(clip.at / length) * 100}%`, width: `${(clip.n / length) * 100}%` }} onClick={() => goText(clip)} aria-label={`${t('tabText')}, ${clockText(clip.at)}`}><span>{textOf(clip.words)}</span></button>),
     voice: wave && <svg className="voice" viewBox="0 0 220 100" preserveAspectRatio="none" aria-hidden="true"><path d={wave} stroke="currentColor" strokeWidth=".55" fill="none" /></svg>,
     music: reel.music && <Block {...block(find(reel, 'music'), t('music'))} />
   }
@@ -206,7 +206,7 @@ function Inspector({ studio, item, edit, nudge, mark }) {
   if (item.type === 'music') return <div className="insp"><h3>{name}</h3><span className="mono">{[item.number && t('fileNumber', item.number), t('comesIn', clockText(item.start))].filter(Boolean).join(' · ')}</span><Level t={t} level={item.level} editable={editable} edit={edit} />
     <div className="row">{step(-1, 'startEarlier', 'left')}{step(1, 'startLater', 'right')}<button className="btn sm" data-act="mute" disabled={!editable} onClick={() => edit({ op: 'set', music: null })}>{t('noMusic')}</button></div>{write}</div>
   if (item.fixed) return <div className="insp"><h3>{name}</h3><span className="mono">{t('seconds', long)} {item.fixed === 'end' ? t('afterReel') : ''}</span>{item.text && <p>«{item.text.replace(/\n/g, ' ')}»</p>}{write}</div>
-  const words = allWords(reel).filter(word => word.start >= item.start - 1 && word.start < item.end).map(word => word.text).join(' ')
+  const words = textOf(allWords(reel).filter(word => word.start >= item.start - 1 && word.start < item.end))
   return <div className="insp"><h3>{name}</h3><span className="mono">{span}</span>{item.text && <p>«{item.text.replace(/\n/g, ' ')}»</p>}<p>{words ? t('holds', words) : t('holdsFrames')}</p><div className="row">{step(-1, 'earlier', 'left')}{step(1, 'later', 'right')}</div>{write}</div>
 }
 

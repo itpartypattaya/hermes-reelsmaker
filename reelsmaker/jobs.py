@@ -23,7 +23,7 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
-from . import environment, faces, fetch, spelling, tinyasr
+from . import environment, faces, fetch, letters, spelling, tinyasr
 from .brand import Look
 from .ops import edit_now, names_in, with_names
 from .project import FPS, Project, ProjectError, Reel, _patiently, _try_lock, _unlock, _write
@@ -751,7 +751,8 @@ def heard_otherwise(project: Project, reel: Reel, source_id: str) -> list[dict]:
     for first, count, text in rows:
         at = said.index[first]
         run = said.words[at : at + count]
-        heard, other = " ".join(word.text for word in run), with_names(project, reel.data, text)
+        heard = letters.joined(word.text for word in run)
+        other = with_names(project, reel.data, text)
         if other != heard and settled.isdisjoint(word.id for word in run):
             out.append({"words": [word.id for word in run], "heard": heard, "other": other})
     return out

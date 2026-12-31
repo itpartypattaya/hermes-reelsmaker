@@ -21,14 +21,16 @@ tell. The small one was nearer in 21 of 91: its words are only a reason to doubt
 
 from __future__ import annotations
 
+import re
 import subprocess
+import unicodedata
 from collections import Counter
 from collections.abc import Callable
 from pathlib import Path
 from statistics import median
 from typing import Any, NamedTuple
 
-from . import repeats, tinyasr
+from . import letters, repeats, tinyasr
 from .project import FPS, ProjectError
 
 RATE = 16000
@@ -48,6 +50,10 @@ BEFORE = (1.5, 3.0, 6.0)  # s of speech before an empty place, to hear it with
 APART = 2.0  # s between the times two hearings give to one word; those of Whisper are rough
 OFFERS = "large-v3-turbo"  # whose words are shown beside those of TinyASR
 LOST = 3  # so many words more in one place of the second hearing were lost by the first one
+# Languages that Whisper cuts by its tokens and not by words. Where its next piece begins without a
+# space, a word of another writing goes on ("i" and "Phone", "3." and "5"), or a vowel of Thai.
+BY_TOKENS = ("zh", "yue", "ja", "th", "lo", "my")
+GOES_ON = re.compile(rf"[^\W{letters.SIGNS}][.,]?\n(?:%|(?![{letters.SIGNS}])\w)")
 MARKS = ' .,!?…:;«»„“”"()—–'  # around words; a minus is not one of them
 
 
@@ -205,7 +211,7 @@ def _whisper(name: str) -> Listen:
         for segment in segments:
             for word in segment.words or []:
                 if text := word.word.strip():
-                    if words and word.word[0] == "-" and text != "-":  # "где" and "-то"
+                    if words and _goes_on(words[-1].text, word.word, info.language):
                         last = words[-1]
                         sure = min(last.sure, word.probability)
                         words[-1] = Heard(last.text + text, last.start, word.end, sure)
@@ -216,6 +222,17 @@ def _whisper(name: str) -> Listen:
         return words, info.language
 
     return listen
+
+
+def _goes_on(before: str, piece: str, language: str) -> bool:
+    """Whether this piece of Whisper is no word of its own."""
+    if piece[0] == "-" and piece.strip() != "-":  # "где" and "-то"
+        return True
+    if language not in BY_TOKENS or piece[0].isspace():
+        return False
+    return unicodedata.category(piece[0])[0] == "M" or bool(
+        GOES_ON.search(f"{before[-2:]}\n{piece[0]}")
+    )
 
 
 def _tiny(home: Path, weighed: int, hint: str = "", tempo: float = 1.0) -> Listen:

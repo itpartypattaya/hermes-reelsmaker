@@ -14,7 +14,7 @@ from .project import FPS, Transcript
 from .repeats import compare
 
 GAP = 8  # frames of silence that end a phrase
-SENTENCE_END = re.compile(r"[.!?…]+[\"»”)]*$")
+SENTENCE_END = re.compile(r"[.!?…。！？]+[\"»”)」』）]*$")
 NEAR = 3  # a take is repeated at once, not a minute later
 
 

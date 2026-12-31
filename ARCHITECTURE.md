@@ -29,6 +29,7 @@
 | `reelsmaker/fetch.py`, `inbox.py` | large files: by a link of a cloud disk, from the folder of a reel |
 | `reelsmaker/speech.py`, `tinyasr.py` | words by TinyASR or Whisper, edges of words by the sound |
 | `reelsmaker/spelling.py`, `ear.py`, `names/` | names as their owners write them |
+| `reelsmaker/letters.py` | scripts without spaces between words, like Chinese, Japanese and Thai: where a space goes, how long a text is |
 | `reelsmaker/repeats.py`, `cutting.py` | repeated takes, phrases, the offered cut |
 | `reelsmaker/faces.py`, `framing.py` | where the faces are, what part of the film is shown and how the camera moves |
 | `reelsmaker/brand.py`, `fonts.py` | brands and their rules, the letters a font has |

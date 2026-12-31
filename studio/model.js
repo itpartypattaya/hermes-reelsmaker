@@ -11,6 +11,9 @@ export const tenths = (frames, lang) => (Math.round(frames / 3) / 10).toLocaleSt
 export const clamp = (value, low, high) => Math.min(high, Math.max(low, value))
 export const hasCard = reel => reel.length > reel.footage
 
+// A text as it is written: "glue" says where no space stands.
+export const textOf = words => words.map((word, i) => (i && !word.glue ? ' ' : '') + word.text).join('')
+
 // A shift by hand may have taken a word out of its clip: it has no length then and holds nothing.
 export const allWords = reel => reel.clips.flatMap(clip => clip.words.filter(word => word.end > word.start).map(word => ({ ...word, clip: clip.clip })))
 
@@ -53,7 +56,7 @@ export function shots(reel) {
     if (last && reel.cuts.some(cut => cut.at === end)) last.cut = true
   }
   const words = allWords(reel)
-  for (const shot of out) shot.said = words.filter(word => word.start >= shot.start - 2 && word.start < shot.end - 2).map(word => word.text).join(' ')
+  for (const shot of out) shot.said = textOf(words.filter(word => word.start >= shot.start - 2 && word.start < shot.end - 2))
   const card = reel.scenes.find(scene => scene.fixed === 'end')
   if (card) out.push({ id: card.id, start: card.start, end: card.end, card: true, said: card.text.replace(/\n/g, ' ') })
   return out

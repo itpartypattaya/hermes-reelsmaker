@@ -16,10 +16,10 @@ export function Read({ studio, side, word, setWord, cuts = true, onCut, mark, ed
       {clip.at === 0 && gone(0)}
       {over.map(scene => <div className="onscr" key={scene.id}>{nameOf(t, find(reel, scene.id))}: <b>{scene.text.replace(/\n/g, ' ')}</b></div>)}
       {!clip.words.length && <span className="dim silent">{t('clip', reel.clips.indexOf(clip) + 1)}, {t('noWords')}</span>}
-      <span>{clip.words.map(each => {
+      <span>{clip.words.map((each, i) => {
         const key = `${clip.clip}/${each.id}`
-        return <Fragment key={key}><span className="w" role="button" tabIndex={side ? -1 : 0} data-word={key} data-on={now === key || undefined} data-doubt={each.doubt} data-sel={word === key || undefined}
-          onClick={() => { clock.seek(each.start); setWord?.(word === key ? '' : key) }} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); clock.seek(each.start); setWord?.(word === key ? '' : key) } }}>{each.text}</span> </Fragment>
+        return <Fragment key={key}>{i > 0 && !each.glue && ' '}<span className="w" role="button" tabIndex={side ? -1 : 0} data-word={key} data-on={now === key || undefined} data-doubt={each.doubt} data-sel={word === key || undefined}
+          onClick={() => { clock.seek(each.start); setWord?.(word === key ? '' : key) }} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); clock.seek(each.start); setWord?.(word === key ? '' : key) } }}>{each.text}</span></Fragment>
       })}</span>
       {gone(clip.at + clip.n)}</div>
       {picked && !side && <div className="pop"><b>«{picked.text}»</b>{picked.heard && <span className="dim">{t('heardAs', picked.heard)}</span>}{picked.other ? <span className="dim">{t('otherwise', picked.other)}</span> : picked.doubt && <span className="dim">{t('unsure')}</span>}<div className="row">

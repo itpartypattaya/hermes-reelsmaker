@@ -22,7 +22,7 @@ import math
 from collections.abc import Callable, Iterable
 from typing import Any
 
-from . import brand, schema, spelling
+from . import brand, letters, schema, spelling
 from .project import FPS, Conflict, Project, ProjectError, Reel, Word
 from .schema import LOOK, REEL_FIELDS, Invalid, montage, parts_of
 from .spelling import Found
@@ -723,7 +723,7 @@ def _explain_trim(draft: _Draft, clip: dict, before: tuple, after: tuple) -> Non
         text = f"The shift cuts into the words “{' '.join(clipped)}”"
         draft.notes.append(_note("word_clipped", [clip["id"]], text))
     if let_in:
-        text = f"The shift lets in words that are not in this clip: “{' '.join(let_in)}”"
+        text = f"The shift lets in words that are not in this clip: “{letters.joined(let_in)}”"
         draft.notes.append(_note("word_let_in", [clip["id"]], text))
 
 
@@ -775,7 +775,7 @@ def _write_names(draft: _Draft, clips: list[dict], before: Iterable[dict] = ()) 
             fixes.append({"clip": clip["id"], "words": words, "text": name.text, "auto": True})
             if fixes[-1] in before:
                 continue
-            said = " ".join(word.text for word in run)
+            said = letters.joined(word.text for word in run)
             told.setdefault(f"“{said}” → “{name.text}”", []).append(f"{clip['id']} {words[0]}")
     if told:
         text = "; ".join(f"{change} ({', '.join(places)})" for change, places in told.items())
@@ -793,7 +793,7 @@ def _caption(draft: _Draft, args: dict) -> dict:
             if fix.get("auto") and args["text"] is None:
                 # Kept as heard by the will of the person: the lists leave it alone from now on.
                 run = draft.reel.words_of(clip)
-                said = " ".join(run.words[run.index[word]].text for word in fix["words"])
+                said = letters.joined(run.words[run.index[word]].text for word in fix["words"])
                 fixes.append({"clip": clip["id"], "words": fix["words"], "text": said})
                 back = [word for word in back if word not in fix["words"]]
         else:

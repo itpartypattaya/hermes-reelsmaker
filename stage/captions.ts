@@ -1,6 +1,7 @@
-// Ported verbatim from it-reelsmaker (MIT, same author): Subtitles.tsx
+// Ported from it-reelsmaker (MIT, same author): Subtitles.tsx; writing without spaces (letters.ts) is added here.
 import { measureText } from "./measure";
 import { noBreak, fitSize } from "./phrase";
+import { room } from "./letters";
 export type Word = { text: string; start: number; end: number; seg: number; src?: number; glue?: boolean; phrase?: string;
   speaker?: string; keep?: string; mute?: boolean; until?: number }; // mute: marks nobody says; until: see stage.ts
 export type Chunk = { words: Word[]; start: number; end: number };
@@ -14,7 +15,7 @@ const SENTENCE_END = /[.!?\u2026\u3002\uff01\uff1f\uff61]["\u00bb\u201d\u300d\u3
 // keeps together (a short function word or a number with its word), rather not leaving a one-word chunk, at the longest
 // pause or after a comma nearest the middle — and each half again if needed. T3: a greedy 52-character cut gave
 // "...vacancies in different | fields:" and tails of one or two words.
-const wordsLen = (wlist: Word[]) => wlist.reduce((n, w) => n + w.text.length + 1, 0);
+const wordsLen = (wlist: Word[]) => wlist.reduce((n, w) => n + room(w.text) + (w.glue ? 0 : 1), 0);
 // two neighboring words of one "keep" group: a block never ends between them
 export const inKeep = (a?: Word, b?: Word) => !!a?.keep && a.keep === b?.keep;
 
@@ -44,7 +45,8 @@ export const bestSplit = (wlist: Word[]): number => {
 export const buildChunks = (words: Word[], maxWords = 3, maxChars = 20): Chunk[] => {
   const len = wordsLen;
   // maxChars is a guide ("up to ~52 characters"): a whole phrase up to 10 % longer stays one chunk, the lines are measured anyway
-  const fits = (wlist: Word[]) => wlist.length <= maxWords && len(wlist) - 1 <= maxChars * 1.1;
+  // words without spaces between them are counted by their room alone
+  const fits = (wlist: Word[]) => wlist.filter((w, k) => !k || !w.glue).length <= maxWords && len(wlist) - 1 <= maxChars * 1.1;
   const phrases: Word[][] = [];
   let cur: Word[] = [];
   words.forEach((w, k) => {
