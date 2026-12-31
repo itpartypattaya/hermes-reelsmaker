@@ -67,6 +67,18 @@ def test_one_bad_file_does_not_stop_the_others(host, photo, tmp_path):
     assert "broken.mp4" in opened["refused_files"][0]
 
 
+def test_a_file_that_could_not_be_read_for_faces_is_not_one_that_waits(host, photo):
+    """ "Not looked for yet" would send the agent to look for them again and again."""
+    opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
+    assert opened["sources"][0]["faces"] == "not looked for yet"
+    (folder,) = (Path(host.services.data_dir) / "projects").glob("r-*")
+    reel = json.loads((folder / "reel.json").read_text(encoding="utf-8"))
+    note = {"sha256": reel["sources"][0]["sha256"], "failed": "it cannot be read to its end"}
+    (folder / "analysis").mkdir(exist_ok=True)
+    (folder / "analysis" / "s1-faces.json").write_text(json.dumps(note), encoding="utf-8")
+    assert "cannot be read" in host.call_tool("reelsmaker_open", {})["sources"][0]["faces"]
+
+
 def test_an_outdated_edit_is_refused_in_words(host, photo):
     opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
     edits = [{"op": "add_clip", "src": "s1", "out": 90, "after": "end"}]

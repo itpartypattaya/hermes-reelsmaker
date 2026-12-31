@@ -971,7 +971,7 @@ var setSmall = (text, font, size, wide) => {
   const width = (part) => measureText({ text: part, fontFamily: font, fontSize: 100, fontWeight: 500 }).width / 100;
   const fits = (parts) => (wide - 8) / Math.max(...parts.map(width));
   return Math.floor(Math.min(Math.max(40, Math.min(size * 0.42, fits(text.split(`
-`)))), fits(text.split(/[ \n]/))));
+`)))), fits(text.split(/[ \n]/).flatMap((word) => hasSigns(word) ? wordsIn(word) : [word]))));
 };
 var sign = (data) => {
   let h = data.length;

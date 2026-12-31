@@ -301,6 +301,7 @@ def test_a_draft_made_without_the_model_is_not_the_one_of_a_failed_search(talk):
     path.parent.mkdir(exist_ok=True)
     _write(path, {"sha256": source["sha256"], "failed": "s1.mp4 cannot be read to its end"})
     assert jobs.result_path(talk.project, "draft", talk.reel) != before
+    assert faces.failed(talk.project, source) and not faces.known(talk.project, source)
 
 
 def test_the_model_is_not_fetched_by_itself(talk, monkeypatch, tmp_path):

@@ -113,7 +113,7 @@ export const setTitle = (s: Scene, font: string): Placed => {
 const setSmall = (text: string, font: string, size: number, wide: number): number => {
   const width = (part: string) => measureText({ text: part, fontFamily: font, fontSize: 100, fontWeight: 500 }).width / 100;
   const fits = (parts: string[]) => (wide - 8) / Math.max(...parts.map(width));
-  return Math.floor(Math.min(Math.max(40, Math.min(size * 0.42, fits(text.split("\n")))), fits(text.split(/[ \n]/))));
+  return Math.floor(Math.min(Math.max(40, Math.min(size * 0.42, fits(text.split("\n")))), fits(text.split(/[ \n]/).flatMap((word) => (hasSigns(word) ? wordsIn(word) : [word])))));
 };
 const sign = (data: string) => { let h = data.length; for (let i = 0; i < data.length; i++) h = (h * 31 + data.charCodeAt(i)) | 0; return String(h); };
 

@@ -7,10 +7,12 @@ nothing after this has to know about EXIF, HEIC or colour profiles.
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import io
 import os
 import shutil
+from collections.abc import Iterator
 from pathlib import Path
 from typing import Any, NamedTuple
 
@@ -76,7 +78,7 @@ def probe(path: Path) -> Video:
             picture = next(file.decode(stream))
             if picture.rotation % 180:
                 width, height = height, width
-            _check_end(file, [stream, *file.streams.audio[:1]], end)
+            _check_end(file, [stream, *file.streams.audio[:1]], end, path)
             return Video(
                 int(seconds * FPS + 1e-6),
                 width,
@@ -90,7 +92,7 @@ def probe(path: Path) -> Video:
         raise BadFile(f"{path.name} cannot be read to its end: {reason}.") from error
 
 
-def _check_end(file: Any, streams: list, end: float) -> None:
+def _check_end(file: Any, streams: list, end: float, path: Path) -> None:
     """A copy that broke off opens well and ends early.
 
     MP4 and MOV keep a list of all their packets: the last one of the picture and of the sound have
@@ -107,8 +109,10 @@ def _check_end(file: Any, streams: list, end: float) -> None:
     whole = file.format.name.startswith("mov") and streams[0].index in last
     if not whole:
         if end > 2:
-            file.seek(int((end - 1) * av.time_base))
-            next(shown for shown in file.decode(streams[0]) if shown.time >= end - 1.2)
+            origin = (file.start_time or 0) / av.time_base
+            with _reading(path, end - 1 - origin) as again:
+                pictures = again.decode(_picture_of(again, path))
+                next(shown for shown in pictures if shown.time >= end - 1.2)
         return
     for stream in streams:
         if stream.index not in last:
@@ -133,7 +137,8 @@ def before(path: Path, moment: float) -> float:
 
     A recorder of the screen writes nothing while it stands still. The picture after such a stretch
     is found in an MP4 by the time of its decoding, and with B-frames that lies before the stretch:
-    a jump into it lands behind it.
+    a jump into it lands behind it. In the TS of a camera a jump lands anywhere, and nothing can be
+    seen until the next whole picture. 0 is the very beginning: read from there without a jump.
     """
     import av
 
@@ -143,13 +148,29 @@ def before(path: Path, moment: float) -> float:
         at, step = moment, 0.001
         while at > 0:
             file.seek(int((origin + at) * av.time_base))
-            first = next((p for p in file.demux(stream) if p.pts is not None), None)
-            if first is None or first.pts * first.time_base - origin <= moment:
+            whole = (p for p in file.demux(stream) if p.pts is not None and p.is_keyframe)
+            first = next(whole, None)
+            if first and first.pts * first.time_base - origin <= moment:
                 return at
+            if first is None:  # it lies before this place
+                at, step = at - step, 2 * step
+                continue
             decoded = first.pts if first.dts is None else first.dts
             # Before a picture that begins long after the sound there is none to be found.
             at, step = min(at, float(decoded * first.time_base) - origin) - step, 2 * step
         return 0.0
+
+
+@contextlib.contextmanager
+def _reading(path: Path, moment: float) -> Iterator[Any]:
+    """The file, to be decoded from the picture that is seen at this moment or from before it."""
+    import av
+
+    at = before(path, moment)
+    with av.open(str(path), options=LOCAL) as file:
+        if at > 0:
+            file.seek(int((file.start_time or 0) + at * av.time_base))
+        yield file
 
 
 def take(project: Project, path: Path, by: str = "agent") -> dict:
@@ -286,11 +307,9 @@ def still(path: Path, frame: int = 0):
 
     if path.suffix == ".png":
         return Image.open(path).convert("RGB")
-    with av.open(str(path), options=LOCAL) as file:
+    with _reading(path, frame / FPS) as file:
         stream = _picture_of(file, path)
-        origin = (file.start_time or 0) / av.time_base
-        moment = origin + frame / FPS
-        file.seek(int((origin + before(path, frame / FPS)) * av.time_base))
+        moment = (file.start_time or 0) / av.time_base + frame / FPS
         shown = None
         for picture in file.decode(stream):
             if shown is None or picture.time <= moment + 0.5 / FPS:

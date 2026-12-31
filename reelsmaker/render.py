@@ -422,7 +422,7 @@ def command(
         # whatever the frame rate. A recording of the screen may have none for seconds: the last one
         # before k is wanted then, so nothing before it is dropped, and there is no limit of time.
         seek = media.before(Path(item["file"]), max(0.0, first / FPS - 0.5))
-        inputs.extend(["-noaccurate_seek", "-ss", f"{seek:.6f}"])
+        inputs.extend(["-noaccurate_seek", "-ss", f"{seek:.6f}"] if seek else [])
         inputs.extend(["-copyts", "-start_at_zero", "-i", item["file"]])
         assume = f"setparams=colorspace={item['matrix']}," if item["matrix"] else ""
         return (
@@ -599,7 +599,8 @@ class Stage:
 
 def engine_version(exe: Path) -> str:
     """What the finished pieces were made with: a change of any of it makes them stale."""
-    parts = [Path(__file__), Path(__file__).with_name("chrome.py"), STAGE / "stage.js"]
+    parts = [Path(__file__).with_name(f"{name}.py") for name in ("render", "chrome", "media")]
+    parts.append(STAGE / "stage.js")
     code = hashlib.sha256(b"".join(part.read_bytes() for part in parts)).hexdigest()
     browser = next((up.name for up in exe.parents if up.name.startswith("chromium-")), str(exe))
     version = subprocess.run(

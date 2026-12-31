@@ -193,6 +193,7 @@ def test_a_hook_is_large_and_whole_whatever_its_length(green, exe, text, lines):
         ("Запись по телефону и в мессенджерах каждый день\nБез выходных", 40),
         ("Каждый день с 10 до 22", 43),  # it fits: as large as beside this title it always was
         ("https://kettle-and-friends.example/very-long-address/of-the-page/with-tea", 20),
+        ("每天早上十点到晚上十点都可以通过电话或者即时通讯软件预约我们的茶会活动欢迎光临", 40),
     ],
 )
 def test_the_small_line_of_the_card_stays_in_the_picture(green, exe, small, least):  # noqa: F811

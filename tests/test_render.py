@@ -141,6 +141,31 @@ def test_a_recording_of_the_screen_shows_what_stood_there(empty, exe, screen):
     assert number(sheet.convert("L").tobytes()) == 40, "on the sheet of the materials too"
 
 
+@pytest.mark.parametrize(
+    ("name", "how", "late"),
+    [  # a camera writes TS; a jump into it lands between two whole pictures
+        ("second.ts", "-c:v libx264 -preset veryfast -g 30 -sc_threshold 0 -bf 2 -c:a aac", 0),
+        ("two-seconds.ts", "-c:v libx264 -preset veryfast -g 60 -sc_threshold 0 -bf 2 -c:a aac", 0),
+        # AVI has no time for a picture that waits for another: with B-frames all of them stand one
+        # later in the file itself, read from its beginning without any jump too.
+        ("old.avi", "-c:v mpeg4 -q:v 3 -bf 2 -c:a pcm_s16le", 1),
+    ],
+)
+def test_a_film_that_cannot_be_opened_at_any_picture(
+    empty, exe, talking, tmp_path, name, how, late
+):
+    ffmpeg("-i", talking, *how.split(), tmp_path / name)
+    media.take(empty.project, tmp_path / name)
+    places = [(0, 5), (50, 56), (85, 95), (112, 118)]
+    empty.edit(
+        *({"op": "add_clip", "src": "s1", "in": a, "out": b, "after": "end"} for a, b in places)
+    )
+    out, _ = make(empty, exe)
+    assert seen(out) == [max(0, frame - late) for a, b in places for frame in range(a, b)]
+    stills = [media.still(tmp_path / name, frame) for frame in (0, 45)]
+    assert [number(still.convert("L").tobytes()) for still in stills] == [0, 45 - late]
+
+
 def test_a_still_screen_is_a_picture_for_the_sheet_however_long_it_stands(talking, tmp_path):
     """Ten times slower: nothing moves for twenty seconds, and then for the last nineteen."""
     import av
