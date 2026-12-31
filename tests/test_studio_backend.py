@@ -6,6 +6,9 @@ import base64
 import hashlib
 import importlib.util
 import json
+import os
+import shutil
+import subprocess
 import sys
 import threading
 import time
@@ -1024,3 +1027,220 @@ def test_a_font_that_has_come_reaches_the_screen_without_an_edit(screen, talk, m
         talk.edit({"op": "add_brief", "text": text})
     assert look(screen, talk)["last"]["before"]["stage"]["fonts"]["more"] == [name]
     assert fetched(screen, talk, name) == content
+
+
+# --- calm: long work, slow machines, things left behind ---------------------------------------
+
+
+def test_the_progress_of_a_work_comes_without_the_reel(screen, talk):
+    """While a render goes on, the picture on the screen is the same: a whole reel each second
+    would make the player and every drawing begin anew."""
+    video(talk, "base", talk.reel.rev)
+    path = f"/reel/{talk.project.id}"
+    going = {"kind": "final", "state": "run", "rev": talk.reel.rev, "step": "picture"}
+    screen.engine.write(talk.project, **going, percent=10, ready=[])
+    stamp = screen.get(path)["stamp"]
+    screen.engine.write(talk.project, **going, percent=40, ready=["c1"])
+    answer = screen.get(path, have=stamp)
+    assert "reel" not in answer
+    assert (answer["work"]["percent"], answer["work"]["ready"]) == (40, ["c1"])
+    video(talk, "final", talk.reel.rev)
+    screen.engine.write(talk.project, **{**going, "state": "done"}, percent=100)
+    assert screen.get(path, have=stamp)["reel"]["phase"] == "final"
+
+
+def test_what_the_render_has_found_reaches_the_open_screen(screen, talk):
+    """The remarks come with the file, not with an edit."""
+    path = f"/reel/{talk.project.id}"
+    stamp = screen.get(path)["stamp"]
+    base = result_path(talk.project, "base", talk.reel)
+    base.parent.mkdir(exist_ok=True)
+    drawn = [{"code": "on_face", "level": "warn", "text": "A text lies on a face.", "at": 3}]
+    base.with_suffix(".json").write_text(json.dumps({"drawn": drawn}), encoding="utf-8")
+    found = screen.get(path, have=stamp)["reel"]["findings"]
+    assert "on_face" in [each["code"] for each in found]
+
+
+def own_engine(screen: Screen, data: Path):
+    """The engine of the plugin itself, with the Python of the tests as that of the media."""
+    services = types.SimpleNamespace(settings={"python": sys.executable}, data_dir=data)
+    return screen.backend.view.Engine(services)
+
+
+def hurry(monkeypatch):
+    """Processes run for real, and their time is up at once: a machine busy with a render."""
+    run = subprocess.run
+
+    def short(command, **more):
+        return run(command, **{**more, "timeout": 0.05} if "timeout" in more else more)
+
+    monkeypatch.setattr(subprocess, "run", short)
+
+
+@pytest.mark.parametrize("trouble", ["too slow", "did not start"])
+def test_pictures_that_did_not_come_in_time_come_later(
+    screen, stock, tmp_path, monkeypatch, trouble
+):
+    """Nothing is wrong with the film: the machine was busy, or the Python was not there."""
+    engine = own_engine(screen, tmp_path)
+    path = f"/reel/{stock.project.id}/stills"
+    with monkeypatch.context() as patch:
+        if trouble == "too slow":
+            hurry(patch)
+        else:
+            engine.services.settings["python"] = str(tmp_path / "no" / "python")
+        screen.engine.stills = engine.stills
+        first = screen.get(path, want="s1:1,s1:2")
+    assert first["pictures"] == {}
+    screen.engine.stills = lambda project, wanted: [out.write_bytes(b"x") for *_, out in wanted]
+    answer = screen.get(path, want="s1:1,s1:2")
+    assert answer["pictures"].keys() == {"s1:1", "s1:2"}
+    assert first["late"] == ["s1:1", "s1:2"], "the screen knows that it is worth asking again"
+    assert "late" not in answer
+
+
+def test_a_film_that_broke_the_decoder_once_is_tried_again_after_a_while(screen, stock):
+    """The process may have been killed for want of memory; the film is not damaged for ever."""
+    broke = screen.backend.ProjectError("The media process broke")
+    path, calls = f"/reel/{stock.project.id}/stills", []
+
+    def stills(project, wanted):
+        calls.append(len(wanted))
+        if len(calls) == 1:
+            raise broke
+        for *_, out in wanted:
+            out.write_bytes(b"x")
+
+    screen.engine.stills = stills
+    for _ in range(2):
+        assert screen.get(path, want="s1:1") == {"pictures": {}}
+    assert len(calls) == 1, "nobody waits for it meanwhile"
+    screen.backend.DOUBT = 0
+    assert screen.get(path, want="s1:1")["pictures"].keys() == {"s1:1"}
+
+
+def test_a_reel_begun_in_the_studio_has_the_brand_of_new_reels(screen, root):
+    from reelsmaker.project import Project
+
+    home = root.parent
+    assert "brand" not in Project.open(root, screen.post("/reels")["id"]).load().data
+    brand.save(home, "tea", {"name": "Tea", "colors": {"accent": "#111111"}})
+    (home / "brands" / "default").write_text("tea", encoding="utf-8")
+    assert Project.open(root, screen.post("/reels")["id"]).load().data["brand"] == "tea"
+
+
+@pytest.mark.parametrize("half", ["analysis/s1.json", "jobs/state.json"])
+def test_a_reel_with_a_half_written_note_does_not_hide_the_others(
+    screen, talk, root, half, tmp_path
+):
+    good = screen.post("/reels")["id"]
+    file = talk.project.folder / half
+    file.parent.mkdir(exist_ok=True)
+    file.write_bytes(b'{"sha256": "aaa')  # the machine was switched off in the middle of it
+    screen.engine.status = own_engine(screen, tmp_path).status  # it reads as in Hermes
+    rows = {row["id"]: row["phase"] for row in screen.get("/reels")["reels"]}
+    assert rows == {good: "empty", talk.project.id: "broken"}
+
+
+def test_a_reel_removed_while_the_list_is_made_does_not_hide_the_others(screen, talk, monkeypatch):
+    gone = screen.post("/reels")["id"]
+    real = screen.backend.view.describe
+
+    def describe(project, engine, seen):
+        if project.folder.name == gone:
+            shutil.rmtree(project.folder)
+        return real(project, engine, seen)
+
+    monkeypatch.setattr(screen.backend.view, "describe", describe)
+    rows = [row["id"] for row in screen.get("/reels")["reels"]]
+    assert rows == [talk.project.id]
+
+
+def test_the_change_of_the_music_is_what_has_changed(screen, song):
+    """The agent sends the whole track again to make it quieter: no music was added."""
+    song.edit({"op": "set", "music": {"src": "s4", "level": -30}})
+    reel = look(screen, song)
+    assert reel["last"]["changes"] == [{"op": "set", "fields": {"music": {"level": -30}}}]
+    assert reel["history"][0]["changes"] == reel["last"]["changes"]
+    added = reel["history"][1]["changes"][0]["fields"]["music"]
+    assert added == {"src": "s4", "level": -20}, "here it was added"
+
+
+# --- uploads ---
+
+
+def aged(place: Path, days: float) -> None:
+    then = time.time() - days * 24 * 3600
+    for path in place.iterdir():
+        os.utime(path, (then, then))
+
+
+def test_uploads_nobody_came_back_to_are_taken_away(screen, stock):
+    """Also those of other reels: nobody opens an abandoned one to send a file there."""
+    content = b"0123456789" * 30_000
+    send(screen, stock, content, upto=200_000)
+    left = stock.project.folder / "inbox"
+    mine = left / "море.mp4"  # put there by the person, by hand
+    mine.write_bytes(b"film")
+    aged(left, 8)
+    other = screen.post("/reels")["id"]
+    body = {"name": "a.mp4", "size": 10, "mark": "0" * 64}
+    assert screen.post(f"/reel/{other}/upload", body)["have"] == 0
+    assert list(left.iterdir()) == [mine]
+    assert send(screen, stock, content)["started"] == 0, "it can be sent from its beginning"
+
+
+def test_uploads_that_go_on_or_are_done_stay(screen, stock):
+    content, other = b"0123456789" * 30_000, b"9876543210" * 30_000
+    done = send(screen, stock, content)
+    inbox = stock.project.folder / "inbox"
+    aged(inbox, 30)
+    record = set(inbox.iterdir())
+    send(screen, stock, other, upto=200_000)
+    fresh = set(inbox.iterdir()) - record
+    screen.post(f"/reel/{screen.post('/reels')['id']}/upload", BODY)
+    assert set(inbox.iterdir()) == record | fresh
+    assert send(screen, stock, other)["started"] == 200_000
+    again = send(screen, stock, content)
+    assert (again["started"], again["source"]) == (len(content), done["source"])
+
+
+BODY = {"name": "a.mp4", "size": 10, "mark": "0" * 64}
+
+
+def test_an_old_upload_goes_on_when_its_file_is_offered_again(screen, stock):
+    content = b"0123456789" * 30_000
+    send(screen, stock, content, upto=200_000)
+    aged(stock.project.folder / "inbox", 8)
+    assert send(screen, stock, content)["started"] == 200_000
+
+
+def test_an_old_upload_being_taken_in_right_now_is_not_taken_away(screen, stock):
+    """All of it lay there for a week waiting for the libraries, and now they have come."""
+    content = b"0123456789" * 30_000
+    send(screen, stock, content, upto=len(content))
+    inbox = stock.project.folder / "inbox"
+    aged(inbox, 8)
+    number, take = next(inbox.glob("*.json")).stem, screen.engine.take
+    other = screen.post("/reels")["id"]
+
+    def slow(project, path):
+        screen.post(f"/reel/{other}/upload", BODY)
+        return take(project, path)
+
+    screen.engine.take = slow
+    assert screen.post(f"/reel/{stock.project.id}/upload/{number}/end")["new"] is True
+
+
+def test_a_large_file_that_takes_long_is_not_thrown_away(screen, stock, tmp_path, monkeypatch):
+    """The copy of ten gigabytes on a slow disk: the person has been sending it for hours."""
+    content = b"0123456789" * 30_000
+    take, engine = screen.engine.take, own_engine(screen, tmp_path)
+    screen.engine.take = engine.take
+    with monkeypatch.context() as patch:
+        hurry(patch)
+        refused = send(screen, stock, content)["refused"]["code"]
+    screen.engine.take = take
+    again = send(screen, stock, content)
+    assert (again["started"], again["new"]) == (len(content), True), "not a byte is sent again"
+    assert refused == "slow"

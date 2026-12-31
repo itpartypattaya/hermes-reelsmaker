@@ -16,10 +16,12 @@ import contextlib
 import hashlib
 import importlib
 import json
+import logging
 import re
 import shutil
 import sys
 import threading
+import time
 import types
 from collections.abc import Callable, Iterator
 from pathlib import Path
@@ -52,6 +54,8 @@ CHUNK = 1 << 20
 UPLOAD = re.compile(r"u-[0-9a-f]{16}")
 PATIENCE = 15  # s to wait for another request about the same file
 SPARE = 2 << 30  # bytes left free beside an upload: its copy in the project and a render
+DOUBT = 600  # s after which a film that broke the decoder is tried once more
+ABANDONED = 7 * 24 * 3600  # s without a new piece, and an upload is taken for forgotten
 STILLS = 600  # small pictures kept with a project, about 20 KB each
 # What a hand can do in the Studio, and with which fields. The rest belongs to the chat.
 BY_HAND = {
@@ -135,13 +139,22 @@ def _mark(path: Path) -> str:
     return pieces.hexdigest()
 
 
+def _facts(upload: Path) -> dict:
+    """The record of an upload, {} when there is none that can be read."""
+    try:
+        return json.loads(upload.with_suffix(".json").read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+
+
 class Panel:
     def __init__(self, engine: Any = None):
         self.engine = engine
         self.seen: dict = {}
         self.drawing = threading.Lock()  # one process at a time looks into the sources
         self.acting = threading.Lock()  # an edit and a render do not begin at the same moment
-        self.damaged: set[Path] = set()  # films that broke the decoder, pictures that failed
+        # Films that broke the decoder and pictures that failed, with the time it happened.
+        self.damaged: dict[Path, float] = {}
         self.locks = threading.Lock()
         self.files: dict[str, threading.Lock] = {}
 
@@ -161,6 +174,32 @@ class Panel:
             yield
         finally:
             lock.release()
+
+    def sweep(self, root: Path) -> None:
+        """Take away the uploads nobody came back to, of all the reels: they may be gigabytes.
+
+        What has become a source stays with its small record, and so does what is being taken in."""
+        found: dict[Path, list[Path]] = {}
+        for path in root.glob("r-*/inbox/u-*"):
+            if UPLOAD.fullmatch(path.name.partition(".")[0]):
+                found.setdefault(path.with_name(path.name.partition(".")[0]), []).append(path)
+        for upload, files in found.items():
+            with self.locks:
+                lock = self.files.setdefault(
+                    f"{upload.parent.parent}/{upload.name}", threading.Lock()
+                )
+            if not lock.acquire(blocking=False):
+                continue
+            try:
+                last = max(path.stat().st_mtime for path in files)
+                if time.time() - last < ABANDONED or "source" in _facts(upload):
+                    continue
+                for path in files:
+                    path.unlink()
+            except OSError:  # somebody else holds it or has taken it away
+                continue
+            finally:
+                lock.release()
 
     def build_router(self, services: Any) -> APIRouter:
         router = APIRouter()
@@ -201,32 +240,46 @@ class Panel:
         @router.get("/reels")
         def reels() -> dict:
             """All the reels, the one touched last first."""
-            files = [path / "reel.json" for path in root().glob("r-*")]
-            found = [(path.stat().st_mtime, path.parent) for path in files if path.exists()]
-            rows = []
+            found, rows = [], []
+            for path in root().glob("r-*/reel.json"):
+                with contextlib.suppress(FileNotFoundError):  # removed at this moment
+                    found.append((path.stat().st_mtime, path.parent))
             for changed, folder in sorted(found, reverse=True)[:30]:
                 row = {"id": folder.name, "changed": changed}
                 try:
                     now = show(Project(folder))
                     row |= {"title": now["title"], "phase": now["phase"], "rev": now["rev"]}
-                except ProjectError as error:
-                    newer = error.code == "unknown_schema"
+                except Exception as error:  # one that cannot be shown does not hide the others
+                    if not (folder / "reel.json").exists():  # removed at this moment
+                        continue
+                    if not isinstance(error, ProjectError):
+                        logging.getLogger(__name__).exception("%s cannot be shown", folder.name)
+                    newer = getattr(error, "code", "") == "unknown_schema"
                     row |= {"title": "", "phase": "newer" if newer else "broken"}
                 rows.append(row)
             return {"reels": rows}
 
         @router.post("/reels")
         def create() -> dict:
-            return answer(lambda: {"id": Project.create(root(), by="person").id})
+            def act() -> dict:
+                brand = engine().brand_of_new(root().parent)
+                return {"id": Project.create(root(), by="person", **brand).id}
+
+            return answer(act)
 
         @router.get("/reel/{reel}")
         def look(reel: str, have: str = "") -> dict:
             def act() -> dict:
                 now = show(opened(reel))
-                names = ("rev", "work", "video", "final", "written")
-                facts = json.dumps([now[name] for name in names])
-                stamp = hashlib.sha256(facts.encode()).hexdigest()[:16]
-                return {"same": True} if have == stamp else {"stamp": stamp, "reel": now}
+                names = ("rev", "phase", "video", "final", "findings", "cover", "written")
+                # How far a work has come is no news about the reel: it goes by itself.
+                work = now["work"] or {}
+                facts = [now[name] for name in names]
+                facts += [work.get(name) for name in ("kind", "state", "error", "code")]
+                stamp = hashlib.sha256(json.dumps(facts).encode()).hexdigest()[:16]
+                if have != stamp:
+                    return {"stamp": stamp, "reel": now}
+                return {"same": True, **({"work": work} if work else {})}
 
             return answer(act)
 
@@ -296,14 +349,15 @@ class Panel:
             """All together; when that breaks, file by file, so a damaged one hides only itself."""
             try:
                 engine().stills(project, missing)
-                self.damaged |= {out for _, _, out in missing if not out.exists()}
+                self.damaged |= {out: time.time() for _, _, out in missing if not out.exists()}
             except ProjectError as error:
                 if error.code == "no_libraries":
                     raise
                 missing = [each for each in missing if not each[2].exists()]
                 files = {each[0] for each in missing}
                 if len(files) == 1:  # its place stays empty on the screen, and nobody waits again
-                    self.damaged |= files
+                    if error.code != "slow":
+                        self.damaged |= {file: time.time() for file in files}
                     return
                 for file in files:
                     draw(project, [each for each in missing if each[0] == file])
@@ -332,10 +386,12 @@ class Panel:
                     asked[name] = (project.folder / known["file"], place, path)
 
                 def lacking() -> list[tuple[Path, int, Path]]:
+                    since = time.time() - DOUBT
                     return [
                         each
                         for each in {each[2]: each for each in asked.values()}.values()
-                        if not each[2].exists() and self.damaged.isdisjoint(each)
+                        if not each[2].exists()
+                        and max(self.damaged.get(path, 0) for path in (each[0], each[2])) <= since
                     ]
 
                 if lacking():
@@ -350,7 +406,11 @@ class Panel:
                     with contextlib.suppress(FileNotFoundError):
                         pictures[name] = path.read_bytes()
                 coded = {name: base64.b64encode(data).decode() for name, data in pictures.items()}
-                return {"pictures": coded}
+                late = {each[2] for each in lacking()}  # not damaged: the machine had no time
+                late = [
+                    name for name, each in asked.items() if name not in coded and each[2] in late
+                ]
+                return {"pictures": coded, **({"late": late} if late else {})}
 
             return answer(act)
 
@@ -430,6 +490,7 @@ class Panel:
                 name = hashlib.sha256(f"{body.size}|{body.mark}|{suffix}".encode()).hexdigest()
                 path = inbox / f"u-{name[:16]}"
                 with self.sending(project, path.name):
+                    self.sweep(root())  # all but this one, it is held here
                     names = [body.name]  # one file may be offered under two
                     if path.with_suffix(".json").exists():
                         _, facts = upload(project, path.name)
@@ -491,9 +552,11 @@ class Panel:
                         engine().name(project, source["id"], facts.get("names", []))
                         note(path, {**facts, "source": source["id"]})
                     except ProjectError as error:
-                        if error.code == "busy":  # somebody writes into the project right now
+                        if error.code in ("busy", "slow"):  # nothing is wrong with the file
                             named.replace(path)
-                            raise Refused("taking", str(error)) from error
+                            if error.code == "slow":
+                                raise
+                            raise Refused("taking", str(error)) from error  # it is asked again soon
                         path.with_suffix(".json").unlink()
                         path.unlink(missing_ok=True)
                         raise

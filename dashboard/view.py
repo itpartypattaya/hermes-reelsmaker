@@ -5,6 +5,7 @@ The Studio keeps no description of the edit. It draws this answer and sends edit
 
 from __future__ import annotations
 
+import contextlib
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -79,7 +80,7 @@ def _phase(
 def _work(work: dict | None) -> dict | None:
     if work is None:
         return None
-    names = ("kind", "state", "step", "percent", "ready", "error", "code", "at")
+    names = ("kind", "state", "step", "percent", "ready", "error", "code")
     return {name: work[name] for name in names if name in work}
 
 
@@ -321,11 +322,7 @@ def _last_change(project: Project, reel: Reel, engine: Engine) -> dict | None:
         return None
     entry = project.entry(rev)
     out = {"rev": rev, "by": entry["by"], "time": entry["time"]}
-    out["changes"] = [
-        _change(args, change)
-        for args, change in zip(entry["request"], entry["result"]["changes"], strict=True)
-        if args["op"] not in ops.PAPERWORK
-    ]
+    out["changes"] = _changes(project, rev, entry)
     out["notes"] = entry["result"]["notes"]
     before = project.revision(rev - 1)
     if not before.data["clips"] or not reel.data["clips"]:
@@ -351,11 +348,34 @@ def _history(project: Project, rev: int, most: int = 12) -> list[dict]:
         entry = project.entry(rev)
         if entry["same_as"] == rev or entry["request"][0]["op"] == "undo":
             row = {"rev": rev, "by": entry["by"], "time": entry["time"]}
-            made = zip(entry["request"], entry["result"]["changes"], strict=True)
-            row["changes"] = [_change(*each) for each in made if each[0]["op"] not in ops.PAPERWORK]
+            row["changes"] = _changes(project, rev, entry)
             out.append(row)
         rev -= 1
     return out
+
+
+def _changes(project: Project, rev: int, entry: dict) -> list[dict]:
+    made = zip(entry["request"], entry["result"]["changes"], strict=True)
+    out = [_change(*each) for each in made if each[0]["op"] not in ops.PAPERWORK]
+    if any(row.get("fields", {}).get("music") for row in out):
+        with contextlib.suppress(ops.ProjectError):  # an old revision may be lost
+            before = project.revision(rev - 1)
+            for row in out:
+                if music := row.get("fields", {}).get("music"):
+                    row["fields"]["music"] = _new_in(music, before)
+    return out
+
+
+def _new_in(music: dict, before: Reel) -> dict:
+    """The agent may send the whole track again only to make it quieter."""
+    had = before.data.get("music") or {}
+    had = {
+        **had,
+        "src": next(
+            (s["id"] for s in before.data["sources"] if s["file"] == had.get("file")), None
+        ),
+    }
+    return {name: value for name, value in music.items() if name not in had or had[name] != value}
 
 
 def _change(args: dict, change: dict) -> dict:
