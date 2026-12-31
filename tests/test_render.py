@@ -211,12 +211,16 @@ def test_a_new_title_costs_only_the_pieces_where_it_is_seen(bench, exe):
     for first, last in (("w1", "w3"), ("w4", "w5"), ("w7", "w8")):
         bench.edit({"op": "add_clip", "src": "s1", "from": first, "to": last, "after": "end"})
     bench.edit({"op": "add_scene", "type": "cta", "at": "end", "props": {"text": "Приходите"}})
-    _, made = make(bench, exe)
+    out, made = make(bench, exe)
     assert (made["pieces"], made["reused"]) == (4, 0)
+    before = pictures(out, 540, 960)
     card = bench.reel.data["scenes"][0]["id"]
     bench.edit({"op": "change_scene", "scene": card, "props": {"text": "Заходите"}})
-    _, made = make(bench, exe)
+    out, made = make(bench, exe)
+    after = pictures(out, 540, 960)
     assert made["reused"] == 3
+    assert after[0] == before[0]
+    assert after[-1] != before[-1]  # and the card is the new one
 
 
 def test_the_base_is_the_same_reel_without_graphics_and_outlives_a_caption(bench, exe):

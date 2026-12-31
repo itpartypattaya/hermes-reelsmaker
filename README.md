@@ -133,7 +133,7 @@ A reel you want to go on with in Telegram has to be begun there: one begun in th
 
 ## Not tried yet
 
-- **Telegram with this version.** An early one made a draft, corrections and a final there. This version has gone the same way with a live agent in the chat of the desktop app: a draft, corrections in words and by hand, a final.
+- **Telegram with this version.** An early one made a draft, corrections and a final there. This version has gone the same way with a real model in the chat of the desktop app: a draft, corrections in words and by hand, a final.
 - **A whole file from a real phone** by a link.
 - **Rendering on a Mac.** The other tests run there on every change.
 - **Live English speech**, and how much the lists of names help on live speech. Russian was tried live, English with a computer voice.
