@@ -4,7 +4,7 @@
 
 1. **The agent** calls six tools of [`__init__.py`](__init__.py), as [the skill](skills/reelsmaker/SKILL.md) tells it to. Files are copied into a project, the instruction is written down word for word.
 2. **A worker**, a process of its own, turns speech into words, looks for faces, renders. It writes how far it is into `jobs/state.json` of the project.
-3. **The core** changes one file, `reel.json`. The chat, the Studio and the renderer read and change that file and nothing else.
+3. **The core** changes one file, `reel.json`. It is the only description of the edit: the chat and the Studio change it, the renderer reads it. Media, transcripts, what was learned about the speech and the state of the work lie in files beside it.
 4. **A headless Chromium** draws titles and captions with the same code that the Studio shows. **ffmpeg** cuts, moves the camera, lays the pictures over each other and masters the sound.
 
 ## Rules that hold everything together
@@ -41,7 +41,7 @@
 | `dashboard/` | the backend of the Studio |
 | `studio/`, `desktop/plugin.js` | the screen beside the chat; the second is built from the first and `stage/` |
 
-Only `__init__.py` and `dashboard/` know about Hermes, and only through `hermes_sdk`. `schema.py`, `project.py` and `ops.py` use nothing but the standard library.
+Only `__init__.py` and `dashboard/` know about Hermes: the first through `hermes_sdk`, the second through the services it is given. `chrome.py` asks the command `hermes pm env chromium` where the browser is. `schema.py`, `project.py` and `ops.py` use nothing but the standard library.
 
 ## Where the trust ends
 
@@ -56,7 +56,7 @@ Data from outside is checked once, where it comes in.
 | An edit | `schema.py` and `ops.py`; paths in a project cannot lead out of it |
 | Words of a person on the screen | put in as text, never as markup, `stage/stage.ts`; the page of the renderer has no network |
 | Libraries and models | named versions; TinyASR and YuNet are also checked by their sums. Packages of PyPI and Whisper are not |
-| Somebody else in the same Telegram bot | `_mine` in `__init__.py`: a reel opens only for the one who began it |
+| Somebody else in the same messenger bot | `_mine` in `__init__.py`: a reel opens only for the one who began it, known by the number of the sender, or of the chat when there is none. The Studio shows all the reels, and brands are common |
 
 Processes are started with a list of arguments and without a shell. The one exception is the command that waits for the end of a work, `_watch` in `__init__.py`: it goes through the terminal of Hermes, all of it is ours, and the number of the project has been checked.
 
@@ -90,5 +90,5 @@ print(answer["notes"][0]["text"])
 ## The speech, measured
 
 - **TinyASR** hears Russian and English, takes 40 MB and 0.3 GB of memory, and runs as WebAssembly with nothing but a clock: no files, no network. On our recordings it swallowed none of 204 similar phrases said one after another. In a Russian podcast it got 8 % of the words wrong, where `large-v3-turbo` got 6 % and swallowed 12 of 68 similar phrases.
-- **Everything is heard twice.** A Whisper that is already on the machine is the second to hear recordings of up to three minutes together. Where the largest one has heard something else, both versions are shown. Of 39 such places Whisper was nearer to the truth in 24 and TinyASR in 13, so nothing is taken by itself.
+- **What TinyASR hears is heard twice.** A Whisper that is already on the machine is the second for recordings of up to three minutes together, when it fits into memory; else TinyASR listens again. Whisper as the only model hears once and goes back to the places where somebody speaks and it has written nothing. Where the largest one has heard something else, both versions are shown. Of 39 such places Whisper was nearer to the truth in 24 and TinyASR in 13, so nothing is taken by itself.
 - **Names are written as their owners write them**: "эпстор" becomes App Store in the captions. A name is known by its sound too, a word with two meanings is settled by the words around it, and what stays unclear is underlined and asked about. On Russian phrases read by computer voices 852 of 1,140 came out right, and 202 mistakes went unnoticed. On 1,500 words of live Russian speech without names in it nothing was changed wrongly.

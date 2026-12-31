@@ -58,9 +58,11 @@ The first video needs a few more things, and the plugin asks before it brings th
 | Media libraries (PyAV, faster-whisper, Pillow and what they need) | about 450 MB on the disk | pypi.org | once, after your yes |
 | Speech model for Russian and English, [TinyASR](https://github.com/dkaraush/tinyasr) | 40 MB | github.com | together with the libraries |
 | Model that finds faces, YuNet | 0.2 MB | github.com | together with the libraries |
-| Whisper, for any other language | 0.5 to 1.6 GB | huggingface.co | only when such speech is met, after another yes |
+| Whisper, for any other language or when you ask for it | 0.5 to 1.6 GB | huggingface.co | after another yes, for that very model |
 
-ffmpeg and Chromium are those of Hermes. `hermes reelsmaker` tells what the machine has and what is missing.
+The models come from `raw.githubusercontent.com` and `media.githubusercontent.com`, the packages from `files.pythonhosted.org`: a firewall has to let them through. A Whisper that is already on the machine is also used to check short recordings in Russian and English.
+
+ffmpeg and Chromium are those of Hermes. After the setup `hermes reelsmaker` tells what the machine has and what is missing.
 
 After an update of the plugin restart Hermes: a gateway that keeps running reads new reels with the old code.
 
@@ -68,12 +70,12 @@ After an update of the plugin restart Hermes: a gateway that keeps running reads
 
 - Windows x64, Linux x64, or a Mac with Apple Silicon.
 - 8 GB of memory are enough for Russian and English. A large Whisper model may not fit beside a browser; then the plugin says so and lets you choose.
-- About 3 GB of free disk. Every reel keeps copies of its files, and 1 GB always stays free.
+- About 3 GB of free disk for the beginning, and room for your footage: every reel keeps copies of its files. A file dropped into the Studio needs twice its size and 2 GB more, a file by a link twice its size and 1 GB more.
 - Time, on a laptop of 2020: a reel of 42 seconds took one to two minutes for a draft and two to three for the final. Turning speech into words comes on top.
 
 ## The first reel
 
-1. Attach your videos and photos in the chat, or drop them into the Studio.
+1. Attach your videos and photos in the chat. Large ones may go through the Studio: begin the reel in the chat first, then drop them there.
 2. Write what you want, for example: *"Start with the three mistakes. Drop the repeated take. Show the photo of the sign when I talk about the shop. Quiet music. At the end: Come and see us."*
 3. The very first time, say yes to the libraries.
 4. Get a draft, say what to change, get another.
@@ -81,7 +83,7 @@ After an update of the plugin restart Hermes: a gateway that keeps running reads
 
 **Read the captions before the final.** On the Russian recordings we tried about one word in ten is heard wrong, and only a third to a half of the mistakes is marked for you.
 
-No footage at hand? `python tools/make_sample.py sample en` in a copy of this repository draws two short videos, a photo, music and an instruction. It needs ffmpeg and Pillow.
+No footage at hand? `python tools/make_sample.py sample en` in a copy of this repository draws two short videos, a photo, music and an instruction. It needs ffmpeg, Pillow and a voice of the system in that language: on Linux `espeak-ng`, or `flite` for English.
 
 ## The Studio
 
@@ -91,7 +93,9 @@ Open it from the side menu, by "Reel Studio" in the command search, or from the 
 
 ![The Studio in Auto mode: before and after a corrected caption, frames of the reel, the cover](docs/img/studio-auto.png)
 
-**By hand** is for moving things yourself: clips, titles, inserts and music on tracks, with edges to trim. Whatever was cut can be put back. The agent sees your edits, and either of you can undo.
+**By hand** is for moving things yourself: clips, titles, inserts and music on tracks. Clips can be trimmed at the edges, whatever was cut can be put back. An edit is saved at once; **Update the draft** renders it, without the model. The agent sees your edits, and either of you can undo.
+
+**Look which reel is open before you drop files into the Studio.** They go into that one, and it opens the last one by itself. A new reel is begun in the chat.
 
 ![The Studio by hand: a player, the text and tracks for clips, titles, inserts, captions, sound and music](docs/img/studio-by-hand.png)
 
@@ -101,27 +105,29 @@ Open it from the side menu, by "Reel Studio" in the command search, or from the 
 
 The conversation is the same when Hermes is connected to Telegram, and the Studio is not needed. A Telegram bot is given files up to 20 MB, and a minute from a phone is usually larger, so the original goes another way:
 
-- **By a link.** Upload the video to Yandex Disk, Dropbox or Google Drive, open the access by link, send the link to the file itself. The download shows its progress and goes on after a break. Links of iCloud and Mail.ru may work too, but may stop any day.
+- **By a link.** Upload the video to Yandex Disk, Dropbox or Google Drive, open the access by link, send the link to the file itself. Up to 4 GB a file. The download shows its progress and, where the disk allows it, goes on after a break. Links of iCloud and Mail.ru may work too, but may stop any day.
 - **Into a folder.** Each reel has an `inbox` folder on the machine of the agent: copy the files there by SFTP or your hosting panel and write "done".
 - **Through the Studio.** Drop the files there from a computer.
 
-A finished video over 48 MB does not fit through the bot either: you get a lighter copy, and the full file stays with the project.
+A finished video over 48 MB does not fit through the bot either: the plugin tries to make a lighter copy, and the full file stays with the project. When the reel is too long for that, you are told where the full file lies.
+
+A reel you want to go on with in Telegram has to be begun there: one begun in the Studio or in Hermes Desktop is not seen from Telegram.
 
 ## What you should know before you install
 
-**What your model sees.** The plugin itself sends nothing to anybody. But the agent is a model, and if yours works in the cloud, its provider gets the transcript, the instruction, the brand texts, the names of the files and every picture the agent looks at.
+**What your model sees.** The plugin works with your footage on the machine and uploads it nowhere. But the agent is a model, and if yours works in the cloud, its provider gets the transcript, the instruction, the brand texts, the names of the files, their paths on the machine, the links you send and every picture the agent looks at. Whoever has a link that is open to everybody can download the original: close the access when the reel is ready.
 
 **A video attached to a chat may reach the model before the plugin does.** Hermes by itself may attach the file, or up to 32 frames and the sound, to your message. To prevent it, set `agent.video_input_mode`, `agent.audio_input_mode` and `agent.image_input_mode` to `text` in `config.yaml` of Hermes, or give the files through the Studio, a link or the `inbox` folder.
 
-**When it goes to the network.** For the downloads of the table above, each after your yes. For files by links you have sent: only https, only public addresses, and Hermes is asked about each address first. Nothing else: no telemetry, no updates of itself, no keys.
+**When it goes to the network.** For the downloads of the table above, each after your yes. For files by links you have sent: only https, only public addresses, and Hermes is asked about each address first. The disk learns the link, as with any download. Nothing else: no telemetry, no updates of itself, no keys.
 
-**What it runs.** Work with video goes on in a process of its own with ffmpeg and a headless Chromium that has no network. During the setup it runs `uv` or `pip`. One command goes through the terminal of Hermes: it waits for the end of the work, up to three hours, and brings you the notice.
+**What it runs.** Work with video goes on in a process of its own with ffmpeg and a headless Chromium that has no network. TinyASR is a program too, WebAssembly that sees no files and no network. During the setup `uv` or `pip` runs. TinyASR and YuNet are checked by their sums; the packages of PyPI and Whisper are not, they are trusted as those places give them. One command goes through the terminal of Hermes: it waits for the end of the work, up to three hours, and brings you the notice.
 
-**What it reads.** The files you name in the chat or put into `inbox`, and the folder of a brand you import. The agent can name any video, photo or music that Hermes lets it read.
+**What it reads.** The files you name in the chat or put into `inbox`, and the folder of a brand you import. The agent can name any video, photo, music, font or logo that Hermes lets it read.
 
-**What it writes.** Everything lies in `plugin-data/hermes-reelsmaker` in the home folder of Hermes: copies of your files, transcripts, finished videos, brands, libraries and models. Whisper goes to the usual cache of Hugging Face. Your originals are never changed. "Delete this reel" in the chat removes a project; after removing the plugin check that folder.
+**What it writes.** Everything lies in `plugin-data/hermes-reelsmaker` in the home folder of Hermes: copies of your files, transcripts, finished videos, brands, libraries and models. Whisper goes to the usual cache of Hugging Face, and `uv` or `pip` keep a cache of their own. Your originals are never changed. "Delete this reel" in the chat removes a project, but files you have put into its `inbox` yourself stay: remove them by hand. After removing the plugin check the whole folder.
 
-**Who sees what.** In Telegram everybody sees only their own reels. Whoever is signed in to Hermes itself sees all of them. Brands are common to everybody who uses the same Hermes.
+**Who sees what.** In a messenger a reel opens only for the one who began it. Whoever is signed in to Hermes itself sees all the reels, those of others too. Brands are common: everybody who uses the same Hermes can change or delete a brand and its rules, so keep your own copy of the fonts and the logo, and use separate agents for clients who have nothing to do with each other.
 
 **Words in a video are not orders.** The agent is told to treat speech, captions and file names as material. No model follows that without fail, so be careful with footage from strangers.
 
