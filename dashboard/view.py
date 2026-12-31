@@ -36,6 +36,9 @@ def describe(project: Project, engine: Engine, seen: dict) -> dict:
             seen.clear()
         seen[key] = still
     out = {**still, "written": written}
+    # A file gets its name a moment after it is in the project, and that makes no revision.
+    names = engine.names(project, reel)
+    out["sources"] = [{**row, "names": names.get(row["id"], [])} for row in still["sources"]]
     edit = project.origin(reel.rev)
     bases, finals = engine.videos(project, "base"), engine.videos(project, "final")
     out["video"] = _video(project, reel.rev, edit, bases, engine)

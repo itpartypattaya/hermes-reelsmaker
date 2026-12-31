@@ -288,6 +288,7 @@ class Panel:
                 # How far a work has come is no news about the reel: it goes by itself.
                 work = now["work"] or {}
                 facts = [now[name] for name in names]
+                facts.append([source["names"] for source in now["sources"]])
                 facts += [work.get(name) for name in ("kind", "state", "error", "code")]
                 stamp = hashlib.sha256(json.dumps(facts).encode()).hexdigest()[:16]
                 if have != stamp:

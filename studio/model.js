@@ -14,8 +14,21 @@ export const clamp = (value, low, high) => Math.min(high, Math.max(low, value))
 export const contentOf = reel => `${reel.id}/${reel.rev}/${reel.written}`
 export const hasCard = reel => reel.length > reel.footage
 
-// A text as it is written: "glue" says where no space stands.
-export const textOf = words => words.map((word, i) => (i && !word.glue ? ' ' : '') + word.text).join('')
+// A text as it is written: "glue" says where no space stands. A word with hidden captions has none.
+export const textOf = words => words.filter(word => word.text.trim()).map((word, i) => (i && !word.glue ? ' ' : '') + word.text).join('')
+
+// The words of a clip as they are read, with hidden captions as one thing for the whole place:
+// `hidden` are the words to give back.
+export function written(words) {
+  const out = []
+  for (const word of words) {
+    const last = out[out.length - 1]
+    if (word.text.trim()) out.push(word)
+    else if (last?.hidden) last.hidden.push(...(word.words ?? [word.id]))
+    else out.push({ hidden: [...(word.words ?? [word.id])] })
+  }
+  return out
+}
 
 // A shift by hand may have taken a word out of its clip: it has no length then and holds nothing.
 export const allWords = reel => reel.clips.flatMap(clip => clip.words.filter(word => word.end > word.start).map(word => ({ ...word, clip: clip.clip })))
@@ -206,4 +219,27 @@ export function marks(length, most) {
   const out = []
   for (let at = 0; at < length - step * FPS * 0.6; at += step * FPS) out.push(at)
   return [...out, length]
+}
+
+// What an edit has changed, in a few words. `t` gives the phrases.
+export function describe(t, changes) {
+  const lines = changes.map(change => {
+    const fields = change.fields ?? {}
+    if ('music' in fields) {
+      const { src, file, level, at } = fields.music ?? {}
+      if (!fields.music || src || file) return t(fields.music ? 'musicAdded' : 'musicGone')
+      const parts = [level != null && t('musicLevel', level), at != null && t('musicFrom', clock(at))].filter(Boolean)
+      if (parts.length) return parts.join('. ')
+    }
+    if ('cover' in fields) return t('coverChanged')
+    if ('accent' in fields) return t(fields.accent === false ? 'accentOff' : 'accentOn')
+    if ('names' in fields) return t(fields.names === 'russian' ? 'namesRussian' : fields.names === 'heard' ? 'namesHeard' : 'namesOwn')
+    if ('highlight' in fields) return t(fields.highlight === false ? 'markOff' : 'markOn')
+    if ('brand' in fields || 'layout' in fields) return t('brandChanged')
+    if (change.op === 'caption' && !change.said?.trim()) return t(change.said == null ? 'captionsHeard' : 'captionsHidden')
+    const text = t(`did.${change.op}`, change.op === 'undo' ? change.to : change.said ?? '')
+    return text.startsWith('did.') ? change.op : text
+  })
+  const once = [...new Set(lines)]
+  return once.length > 3 ? `${once.slice(0, 3).join('. ')}…` : once.join('. ')
 }

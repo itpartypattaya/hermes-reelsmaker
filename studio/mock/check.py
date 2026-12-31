@@ -1,13 +1,15 @@
 # ruff: noqa: E501  the scripts for the page are kept in one piece
 """The Studio in a real browser, on the page of `server.py`.
 
-    python studio/mock/check.py ADDRESS light|dark|hand|trouble|calm [--shots FOLDER]
+    python studio/mock/check.py ADDRESS light|dark|hand|trouble|calm|life [--shots FOLDER]
 
 light, dark: every state, mode and tab at five sizes: nothing sticks out, no small text or
 buttons. The light run is in Russian, the dark one in English.
 hand: what a person does with the mouse, the keys and files, read back from the project.
 trouble: somebody else's edit, a lost connection, a closed screen, a busy agent.
 calm: the player while a render goes on, a slow video, errors of the server, a deleted reel.
+life: what real reels are like: a long instruction with a list and a link, hidden captions, long
+names, one clip and thirty; every tab at six sizes, light in Russian and dark in English.
 Playwright with Chrome is needed.
 """
 
@@ -833,11 +835,171 @@ def deleted(bench: Bench) -> None:
     page.context.close()
 
 
+LINK = (
+    "https://a-shop-with-a-very-long-name.example/shared/grinders/morning/IMG_0007_fourth_take.mov"
+)
+ASKED = f"""Сделай ролик для кофейни на углу, новую мельницу можно взять отсюда: {LINK}
+По порядку:
+1. Первым кадром мельница крупно
+2. Рецепт на экране по шагам
+3. Историю про поставщика выкинь
+4. Последним кадром часы работы
+Музыку выбери сам, что-нибудь утреннее. Название кофейни пока не пиши."""
+POINTS = ASKED.split("порядку:\n")[1].split("\nМузыку")[0].splitlines()
+NAME = "мельница_на_прилавке_крупно_" * 5 + "0007.mov"
+
+# How much of the left and of the right half stands empty while the other goes on.
+EMPTY = """()=>{const b=document.querySelector('.st-body'),B=b.getBoundingClientRect(),middle=B.left+B.width/2,down=b.scrollHeight-24,sides=[[],[]]
+for(const e of b.querySelectorAll('img,button,span,p,h3,li')){const r=e.getBoundingClientRect();if(!r.width||!r.height||e.closest('.offstage'))continue
+ const at=[r.top-B.top+b.scrollTop,r.bottom-B.top+b.scrollTop];if(r.left<middle-40)sides[0].push(at);if(r.right>middle+40)sides[1].push(at)}
+return sides.map(all=>{let bare=0,n=0;for(let y=0;y<down;y+=120){n++;if(!all.some(([a,z])=>a<y+120&&z>y))bare++}return bare/n})}"""
+
+# Text that is hard to tell from what is behind it, and text that lies over other text.
+SEEN = """()=>{const s=document.querySelector('.reel-studio .studio'),out=[],x=document.createElement('canvas').getContext('2d',{willReadFrequently:true})
+const lum=()=>[...x.getImageData(0,0,1,1).data].slice(0,3).map(v=>(v/=255)<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0),put=c=>{x.fillStyle=c;x.fillRect(0,0,1,1)}
+const boxes=[],w=document.createTreeWalker(s,4);while(w.nextNode()){const t=w.currentNode,e=t.parentElement;if(!t.data.trim()||e.closest('.pl,.offstage,.scroll,button:disabled'))continue
+ const c=getComputedStyle(e);if(c.visibility==='hidden')continue
+ const all=[];for(let p=e;p;p=p.parentElement)all.unshift(getComputedStyle(p).backgroundColor)
+ ;['white',...all].forEach(put);const back=lum();put(c.color);const front=lum(),ratio=(Math.max(back,front)+.05)/(Math.min(back,front)+.05)
+ if(ratio<4.5)out.push('pale '+ratio.toFixed(2)+' '+t.data.trim().slice(0,24))
+ const r=document.createRange();r.selectNodeContents(t);let cut={left:-1e9,top:-1e9,right:1e9,bottom:1e9} // a text cut by dots goes on under its neighbours
+ const both=(a,b)=>({left:Math.max(a.left,b.left),top:Math.max(a.top,b.top),right:Math.min(a.right,b.right),bottom:Math.min(a.bottom,b.bottom)})
+ for(let p=e;p!==s;p=p.parentElement)if(getComputedStyle(p).overflowX!=='visible')cut=both(cut,p.getBoundingClientRect())
+ for(const each of r.getClientRects()){const b=both(cut,each);if(b.right-b.left>1&&b.bottom>b.top)boxes.push([b,t])}}
+for(let i=0;i<boxes.length;i++)for(let j=i+1;j<boxes.length;j++){const [a,ta]=boxes[i],[b,tb]=boxes[j];if(ta===tb)continue
+ if(Math.min(a.right,b.right)-Math.max(a.left,b.left)>2&&Math.min(a.bottom,b.bottom)-Math.max(a.top,b.top)>6)out.push('over: '+ta.data.trim().slice(0,20)+' | '+tb.data.trim().slice(0,20))}
+return [...new Set(out)]}"""
+
+# How thick the stem of a Latin and of a Cyrillic letter is in the text of the Studio.
+STEMS = """()=>{const c=document.createElement('canvas');c.width=c.height=700;const x=c.getContext('2d',{willReadFrequently:true}),s=getComputedStyle(document.querySelector('.read .txt'))
+return ['n','н'].map(letter=>{x.fillStyle='#fff';x.fillRect(0,0,700,700);x.fillStyle='#000';x.font=`${s.fontWeight} 400px ${s.fontFamily}`;x.fillText(letter,100,500)
+const row=x.getImageData(0,440,700,1).data;let a=0;while(row[a*4]>128)a++;let b=a;while(row[b*4]<=128)b++;return b-a})}"""
+
+
+def life(bench: Bench) -> None:
+    long = bench.reel()
+    agent = lambda reel, *edits: bench.ask(f"/mock/agent/{reel}", list(edits))  # noqa: E731
+    agent(long, {"op": "add_brief", "text": ASKED})
+    points = [
+        {
+            "op": "add_task",
+            "quote": point[3:],
+            "check": "look",
+            "state": "done" if i < 2 else "todo",
+        }
+        for i, point in enumerate(POINTS)
+    ]
+    agent(long, *points)
+    agent(
+        long,
+        {
+            "op": "change_scene",
+            "scene": "g1",
+            "props": {"text": "Электрокофемолкой\nсверхвысокоточной"},
+        },
+    )
+    for source, name in (("s1", NAME), ("s2", LINK)):
+        bench.ask(f"/mock/name/{long}/{source}", {"names": [name]})
+    last = bench.look(long)["clips"][-1]
+    number = len(bench.look(long)["clips"])
+    words = [word["id"] for word in last["words"]]
+    agent(long, {"op": "caption", "clip": last["clip"], "words": words, "text": ""})
+    bench.ask(f"/mock/base/{long}/final", {})
+
+    one = bench.reel()
+    cuts = [{"op": "cut", "clip": clip["clip"]} for clip in bench.look(one)["clips"][1:]]
+    agent(one, *cuts)
+    many = bench.reel()
+    more = [
+        {"op": "add_clip", "src": "s1", "from": f"w{i + 1}", "to": f"w{i + 2}", "after": "end"}
+        for i in range(30 - len(bench.look(many)["clips"]))
+    ]
+    agent(many, *more)
+
+    sizes = (
+        ("phone", 360, 640),
+        ("panel", 1304, 825),
+        ("page", 800, 900),
+        ("page", 1280, 800),
+        ("page", 1660, 960),  # the Studio in a window of 1920
+        ("page", 1920, 1000),
+    )
+    seen = bad = 0
+    for theme, tongue in (("light", "ru"), ("dark", "en")):
+        for view, w, h in sizes:
+            page = bench.page(
+                long, view, (w, h), f"&theme={theme}&lang={tongue}", touch=view == "phone"
+            )
+            for what, reel in (("long", long), ("one", one), ("many", many)):
+                open_reel(bench, page, reel)
+                page.wait_for_function(
+                    "n=>document.querySelector('.st-status .mono')?.innerText.includes(n)",
+                    arg=str(bench.look(reel)["rev"]),
+                )
+                tabs = [("auto", tab) for tab in ("edit", "text", "brief", "files")]
+                for mode, tab in [*tabs, ("manual", "edit")]:
+                    page.click(f"[data-mode={mode}]")
+                    page.click(f"[data-tab={tab}]")
+                    if tab == "edit" and mode == "auto":
+                        for fold in page.locator(".fold[aria-expanded=false]").all():
+                            fold.click()
+                    page.wait_for_timeout(60)
+                    found = page.evaluate(LAYOUT) + page.evaluate(SEEN)
+                    if tab == "edit" and mode == "auto" and what != "one" and view == "page":
+                        sides = page.evaluate(EMPTY)
+                        if max(sides) > 0.3:
+                            left, right = sides
+                            found.append(f"a half stands empty: {left:.2f}, {right:.2f}")
+                    seen += 1
+                    if found:
+                        bad += 1
+                        print(f"     {theme}-{tongue} {view}{w} {what}/{mode}/{tab}:", found[:6])
+                    bench.shot(page, f"life-{theme}-{tongue}-{view}{w}-{what}-{mode}-{tab}")
+            page.context.close()
+    ok(f"{seen} screens of real reels stand well", not bad, f"{bad} with remarks")
+    said_in_life(bench, long, last["clip"], number)
+
+
+def said_in_life(bench: Bench, reel: str, clip: str, number: int) -> None:
+    page = bench.page(reel, "page", (1440, 900))
+    page.wait_for_selector(".reel-studio[data-phase=final]")
+    tab = page.locator("[data-tab=brief]").inner_text()
+    done = sum(task["state"] == "done" for task in bench.look(reel)["brief"]["tasks"])
+    ok("only tasks are counted", tab.endswith(f"{done}/9"), tab)
+    said = page.locator(".whole .points").locator("xpath=..").locator(".sec").inner_text()
+    ok(
+        "what got into no task is told apart",
+        f"{done} из 9" in said and "не понято: 4" in said,
+        said,
+    )
+    page.click(".histo .fold")
+    said = page.locator(".chg").inner_text() + page.locator(".histo").inner_text()
+    ok("hidden captions are named in the versions", "Субтитры убраны" in said and "«»" not in said)
+    page.click("[data-tab=files]")
+    names = page.locator(".files .name").all_inner_texts()
+    ok("the files have their names", names == [NAME, "Видео", "Фото"], str(names))
+    page.click("[data-tab=text]")
+    said = page.locator(".wrap .note").inner_text()
+    ok("a made final is not asked to wait for the reading", "до финала" not in said, said)
+    stems = page.evaluate(STEMS)
+    ok("Russian and Latin letters are of one weight", abs(stems[0] / stems[1] - 1) < 0.05, stems)
+    row = page.locator(".read .par").nth(number - 1)
+    ok(
+        "a clip with hidden captions says so",
+        f"Кусок {number}, субтитры убраны" in row.inner_text(),
+    )
+    page.click("[data-act=showAgain]")
+    page.wait_for_selector(".reel-studio[data-phase=stale]")
+    now = next(each for each in bench.look(reel)["clips"] if each["clip"] == clip)
+    ok("one press gives them back", all(word["text"] for word in now["words"]), row.inner_text())
+    page.context.close()
+
+
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     options = argparse.ArgumentParser()
     options.add_argument("address")
-    options.add_argument("what", choices=("light", "dark", "hand", "trouble", "calm"))
+    options.add_argument("what", choices=("light", "dark", "hand", "trouble", "calm", "life"))
     options.add_argument("--shots", type=Path)
     given = options.parse_args()
     began = time.time()
@@ -847,7 +1009,7 @@ def main() -> None:
         if given.what in ("light", "dark"):
             layout(bench, given.what)
         else:
-            {"hand": hand, "trouble": trouble, "calm": calm}[given.what](bench)
+            {"hand": hand, "trouble": trouble, "calm": calm, "life": life}[given.what](bench)
         ok("no errors on the page", not bench.errors, str(bench.errors[:3]))
         browser.close()
     print(f"{round(time.time() - began)} s")

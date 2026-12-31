@@ -16,6 +16,7 @@ from typing import Any
 
 from ..reelsmaker import checks, environment, framing, jobs, media, noto, render
 from ..reelsmaker.brand import Look, default, family, home_of, layout_of, stamp
+from ..reelsmaker.fetch import is_link
 from ..reelsmaker.ops import names_in
 from ..reelsmaker.project import Project, ProjectError, Reel
 from ..reelsmaker.texts import more_fonts
@@ -24,6 +25,10 @@ BUSY = jobs.BUSY
 STILLS_LIMIT = 25  # s; eight pictures take two or three, and somebody is waiting
 TAKE_LIMIT = 1800  # s; a large file on a slow disk, as behind a link; studio/net.js waits longer
 VIDEO = re.compile(r"(\d+)-[0-9a-f]+\.mp4")
+# Hermes puts a number of its own before the name of a file that came into a chat, or gives it
+# nothing but the number. "file.mp4" is what `fetch` says of a file whose link names none.
+IN_CHAT = re.compile(r"^doc_[0-9a-f]{12}_")
+NO_NAME = re.compile(r"[a-z]+_[0-9a-f]{12}\.\w+|file\.\w*")
 
 
 class Late(ProjectError):
@@ -167,6 +172,15 @@ class Engine:
         source = project.load().sources[source_id]
         for name in names:
             jobs.add_name(project, source, name)
+
+    def names(self, project: Project, reel: Reel) -> dict[str, list[str]]:
+        """What the person calls the files, by source; an address is no name."""
+        known, out = jobs.names(project), {}
+        for source in reel.data["sources"]:
+            names = [IN_CHAT.sub("", name) for name in known.get(source["sha256"], [])]
+            names = [name for name in names if not (NO_NAME.fullmatch(name) or is_link(name))]
+            out[source["id"]] = list(dict.fromkeys(names))
+        return out
 
     def stills(self, project: Project, wanted: list[tuple[Path, int, Path]]) -> None:
         """Write small pictures: (source, its frame, the JPEG to write) for each."""

@@ -475,7 +475,8 @@ class Reel:
     # -- the instruction
 
     def brief_gaps(self) -> list[str]:
-        """Pieces of the instruction that no task quotes. Bare punctuation does not count.
+        """Pieces of the instruction that no task quotes. Bare punctuation does not count, nor does
+        the number of a point of a list at an end of a piece.
 
         The text only ever grows at the end, so the first match is the place that was quoted.
         """
@@ -484,14 +485,64 @@ class Reel:
         for task in self.data["brief"]["tasks"]:
             start = text.index(task["quote"])
             covered[start : start + len(task["quote"])] = [True] * len(task["quote"])
+        points = _points(text)
         gaps, start = [], 0
         for i in range(len(text) + 1):
             if i == len(text) or covered[i]:
-                gap = text[start:i].strip()
-                if any(char.isalnum() for char in gap):
+                gap = _without_points(text, start, i, points)
+                if _says(gap):
                     gaps.append(gap)
                 start = i + 1
         return gaps
+
+
+# "2.", "2)", "b)" or a keycap, where a point of a list may begin, with something behind it.
+_POINT = re.compile(
+    r"(?<!\S)(?:(\d{1,2})(?:\.(?!\d)|\))|([^\W\d_])\)|(\d)\ufe0f?\u20e3)(?=[^\S\n]*\S)"
+)
+
+
+def _points(text: str) -> list[tuple[int, int]]:
+    """Where the numbers of the points of a list stand. "Not longer than 40." ends with a number
+    too, so one counts only next to its neighbour, 1 before 2, or as the first one of a line."""
+    found = []
+    for match in _POINT.finditer(text):
+        before = text[: match.start()].rstrip(" \t")
+        begins = not before or before.endswith("\n")
+        firm = True
+        if match[0].endswith("."):
+            # "Scenes: 1. People: 2." and "How many? 3." are answers as likely as points.
+            firm = begins or before[-1] not in ":?"
+            if not begins and before[-1] not in '.,;!…»”")?:':
+                continue
+        elif match[0].endswith(")") and before.rfind("(") > before.rfind(")"):
+            continue  # it closes "(shot 2)"
+        letter = match[2] and match[2].lower()
+        number = ord(letter) if letter else int(match[1] or match[3])
+        first = begins and (letter in ("a", "а") if letter else number == 1)
+        found.append((match.span(), number, firm, first))
+    out = []
+    for i, (span, number, firm, first) in enumerate(found):
+        beside = [each for each in found[:i] if each[1] == number - 1]
+        beside += [each for each in found[i + 1 :] if each[1] == number + 1]
+        if first or any(firm or each[2] for each in beside):
+            out.append(span)
+    return out
+
+
+def _says(text: str) -> bool:
+    return any(char.isalnum() for char in text)
+
+
+def _without_points(text: str, start: int, end: int, points: list[tuple[int, int]]) -> str:
+    inside = [(a, b) for a, b in points if a < end and b > start]
+    for a, b in inside:
+        if not _says(text[start:a]):
+            start = min(b, end)
+    for a, b in reversed(inside):
+        if a >= start and not _says(text[b:end]):
+            end = a
+    return text[start:end].strip()
 
 
 # --- the folder -------------------------------------------------------------------------------

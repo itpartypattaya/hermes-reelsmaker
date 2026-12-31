@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useRef, useState } from 'react'
-import { doneTasks, Gap, Task } from './auto.jsx'
+import { doneTasks, Gap, Score, Task } from './auto.jsx'
 import { Bar, cardOf, Icon, megabytes, nameOf } from './bits.jsx'
-import { allWords, clock as clockText, find, tenths } from './model.js'
+import { allWords, clock as clockText, find, tenths, written } from './model.js'
 import { Player, useClock, useStill } from './player.jsx'
 
 export function Read({ studio, side, word, setWord, cuts = true, onCut, mark, edit }) {
@@ -11,12 +11,14 @@ export function Read({ studio, side, word, setWord, cuts = true, onCut, mark, ed
   return <div className="read">{reel.clips.map(clip => {
     const gone = at => (cuts ? reel.cuts.filter(each => each.at === at && !each.clip) : []).map(each => <button className="gone" key={each.id} onClick={() => onCut?.(each.id)}>{each.text || t('cutPiece', tenths(each.n, lang))}</button>)
     const over = reel.scenes.filter(scene => !scene.fixed && scene.start >= clip.at && scene.start < clip.at + clip.n)
+    const shown = written(clip.words), name = t('clip', reel.clips.indexOf(clip) + 1)
     const picked = word && clip.words.find(each => `${clip.clip}/${each.id}` === word)
     return <div className="par" key={clip.clip}><span className="mono">{clockText(clip.at)}</span><div className="txt">
       {clip.at === 0 && gone(0)}
       {over.map(scene => <div className="onscr" key={scene.id}>{nameOf(t, find(reel, scene.id))}: <b>{scene.text.replace(/\n/g, ' ')}</b></div>)}
-      {!clip.words.length && <span className="dim silent">{t('clip', reel.clips.indexOf(clip) + 1)}, {t('noWords')}</span>}
-      <span>{clip.words.map((each, i) => {
+      {!clip.words.length && <span className="dim silent">{name}, {t('noWords')}</span>}
+      <span>{shown.map((each, i) => {
+        if (each.hidden) return <Fragment key={each.hidden[0]}>{i > 0 && ' '}<span className="dim silent" data-hidden="">{shown.length < 2 && `${name}, `}{t('hiddenHere')}{edit && <> <button className="link" data-act="showAgain" disabled={!editable} onClick={() => edit({ op: 'caption', clip: clip.clip, words: each.hidden, text: null })}>{t('showAgain')}</button></>}</span></Fragment>
         const key = `${clip.clip}/${each.id}`
         return <Fragment key={key}>{i > 0 && !each.glue && ' '}<span className="w" role="button" tabIndex={side ? -1 : 0} data-word={key} data-on={now === key || undefined} data-doubt={each.doubt} data-sel={word === key || undefined}
           onClick={() => { clock.seek(each.start); setWord?.(word === key ? '' : key) }} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); clock.seek(each.start); setWord?.(word === key ? '' : key) } }}>{each.text}</span></Fragment>
@@ -38,7 +40,7 @@ export function TextTab(props) {
     clock.seek(found.start)
     box.current.querySelector(`[data-word="${key}"]`)?.scrollIntoView({ block: 'center' })
   }
-  return <div className="wrap" ref={box}><div className="offstage"><Player {...studio} /></div><div className="note"><span><b>{t('readFirst')}</b> {doubts.length ? t('doubts', doubts.length) : t('noDoubts')}</span><div className="row">
+  return <div className="wrap" ref={box}><div className="offstage"><Player {...studio} /></div><div className="note"><span><b>{t(studio.phase === 'final' ? 'readDone' : 'readFirst')}</b> {doubts.length ? t('doubts', doubts.length) : t('noDoubts')}</span><div className="row">
     {doubts.length > 0 && <button className="btn sm" onClick={next}>{t('nextDoubt')}</button>}{reel.cuts.length > 0 && <button className="link" onClick={() => setCuts(!cuts)}>{t(cuts ? 'hideCuts' : 'showCuts')}</button>}</div></div><Read {...props} cuts={cuts} /></div>
 }
 
@@ -50,7 +52,7 @@ export function BriefTab({ studio }) {
   let rest = text
   for (const gap of gaps) { const at = rest.indexOf(gap); if (at < 0) continue; pieces.push(rest.slice(0, at), <mark key={gap}>{gap}</mark>); rest = rest.slice(at + gap.length) }
   const ready = doneTasks(reel)
-  return <div className="wrap"><p className="quote">{pieces}{rest}</p><ul className="list">{gaps.map(gap => <Gap t={t} text={gap} key={gap} />)}{[...tasks].sort((a, b) => ready.includes(a) - ready.includes(b)).map(task => <Task studio={studio} task={task} key={task.id} />)}</ul></div>
+  return <div className="wrap"><p className="quote">{pieces}{rest}</p>{tasks.length > 0 && <div className="sec"><h3>{t('points')}</h3><Score t={t} brief={reel.brief} /></div>}<ul className="list">{gaps.map(gap => <Gap t={t} text={gap} key={gap} />)}{[...tasks].sort((a, b) => ready.includes(a) - ready.includes(b)).map(task => <Task studio={studio} task={task} key={task.id} />)}</ul></div>
 }
 
 export function Drop({ t, onFiles, children, first }) {
@@ -71,16 +73,19 @@ export function Upload({ t, lang, each, control, install }) {
   const text = each.state === 'failed' ? each.why : each.state === 'broken' ? t('broken') : each.state === 'stumbled' ? t('stumbled') : each.state === 'paused' ? t('paused') : each.state === 'libraries' ? t(install ? 'refused.no_libraries' : 'libraries') : each.state === 'read' ? t('reading') : each.state === 'check' ? t('checking') : each.state === 'done' ? each.why
     : t('uploading', megabytes(each.have, lang), total, each.left == null ? '' : t('minutes', each.left))
   const percent = Math.round((100 * each.have) / each.size)
-  return <li className={bad ? 'bad' : ''} data-upload={each.state}><span className="mono" /><span className="th"><Icon name="up" /></span><span className="t">{each.name}</span><span className="mono">{t('percent', percent)}</span>
+  return <li className={bad ? 'bad' : ''} data-upload={each.state}><span className="mono" /><span className="th"><Icon name="up" /></span><span className="t name" title={each.name}>{each.name}</span><span className="mono">{t('percent', percent)}</span>
     {each.state !== 'done' && each.state !== 'failed' && <Bar value={percent} />}<span className="why" role="status">{text}</span>
     <div className="acts">{each.state === 'libraries' && install && <button className="btn sm" data-act="install" onClick={install}>{t('install')}</button>}{each.state === 'paused' ? <button className="btn sm" onClick={() => control(each, 'go')}>{t('resume')}</button> : ['go', 'broken', 'stumbled'].includes(each.state) ? <button className="btn sm" onClick={() => control(each, 'pause')}>{t('pauseUpload')}</button> : null}
       {each.state !== 'check' && <button className="btn sm" onClick={() => control(each, 'drop')}>{t(each.state === 'done' || each.state === 'failed' ? 'close' : 'drop_it')}</button>}</div></li>
 }
 
+// A remote agent may still run an older plugin than this screen: it sends no names.
+const called = source => (source.names ?? []).join(' / ')
+
 export function FilesTab({ studio, uploads, control, onFiles, install }) {
   const { t, reel, lang } = studio
   return <div className="wrap"><Drop t={t} onFiles={onFiles}><span className="dim">{t('bigFiles')}</span></Drop><ul className="list files">{uploads.map(each => <Upload t={t} lang={lang} each={each} control={control} install={studio.phase === 'setup' ? null : install} key={each.key} />)}
-    {reel.sources.map(source => <li key={source.id}><span className="mono">{source.number}</span><Thumb studio={studio} source={source} /><span className="t">{t(source.kind)}</span><span className="mono">{[source.frames && t('seconds', tenths(source.frames, lang)), source.size != null && t('mb', megabytes(source.size, lang))].filter(Boolean).join(' · ')}</span>{(source.said || source.heard) && <span className="why">{source.said ? `«${source.said}»` : t(`heard.${source.heard}`)}</span>}</li>)}</ul>
+    {reel.sources.map(source => <li key={source.id}><span className="mono">{source.number}</span><Thumb studio={studio} source={source} /><span className="t name" title={called(source) || undefined}>{called(source) || t(source.kind)}</span><span className="mono">{[source.frames && t('seconds', tenths(source.frames, lang)), source.size != null && t('mb', megabytes(source.size, lang))].filter(Boolean).join(' · ')}</span>{(source.said || source.heard) && <span className="why">{source.said ? `«${source.said}»` : t(`heard.${source.heard}`)}</span>}</li>)}</ul>
     {reel.sources.length > 0 && <p className="hint">{t('numbers')}</p>}</div>
 }
 

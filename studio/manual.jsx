@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { describe, Icon, nameOf, said } from './bits.jsx'
-import { allWords, clock as clockText, dropClip, find, hasCard, marks, moveOver, plan, restoring, shiftClip, shiftMusic, shots, stepOver, tenths, textOf, trimClip } from './model.js'
+import { Icon, nameOf, said } from './bits.jsx'
+import { allWords, clock as clockText, describe, dropClip, find, hasCard, marks, moveOver, plan, restoring, shiftClip, shiftMusic, shots, stepOver, tenths, textOf, trimClip } from './model.js'
 import { Player, seekKeys, useClock, useSeekBar, useStill } from './player.jsx'
 import { Read } from './tabs.jsx'
 
@@ -157,14 +157,14 @@ export function Manual({ studio, note, selected, select, zoom, setZoom, edit, ma
       {spots.map(([at, list]) => <button className="snip" key={at} data-id={list[0].id} data-sel={list.some(cut => cut.id === selected) ? '' : undefined} style={{ left: `${(at / length) * 100}%` }} onClick={() => pick(list[0].id)} aria-label={`${t('cutPiece', tenths(list.reduce((sum, cut) => sum + cut.n, 0), lang))}, ${clockText(at)}`} />)}<i className="drop" /></>,
     scenes: reel.scenes.map(scene => { const what = find(reel, scene.id); return <Block key={scene.id} {...block(what, nameOf(t, what))} /> }),
     inserts: reel.inserts.map(insert => { const what = find(reel, insert.id); return <Block key={insert.id} {...block(what, nameOf(t, what))} /> }),
-    text: reel.clips.filter(clip => clip.words.length).map(clip => <button className="blk" key={clip.clip} data-doubt={clip.words.some(word => word.doubt) || undefined} style={{ left: `${(clip.at / length) * 100}%`, width: `${(clip.n / length) * 100}%` }} onClick={() => goText(clip)} aria-label={`${t('tabText')}, ${clockText(clip.at)}`}><span>{textOf(clip.words)}</span></button>),
+    text: reel.clips.filter(clip => textOf(clip.words)).map(clip => <button className="blk" key={clip.clip} data-doubt={clip.words.some(word => word.doubt) || undefined} style={{ left: `${(clip.at / length) * 100}%`, width: `${(clip.n / length) * 100}%` }} onClick={() => goText(clip)} aria-label={`${t('tabText')}, ${clockText(clip.at)}`}><span>{textOf(clip.words)}</span></button>),
     voice: wave && <svg className="voice" viewBox="0 0 220 100" preserveAspectRatio="none" aria-hidden="true"><path d={wave} stroke="currentColor" strokeWidth=".55" fill="none" /></svg>,
     music: reel.music && <Block {...block(find(reel, 'music'), t('music'))} />
   }
   return <div className={`man ${editable ? '' : 'lock'}`}>{note}
     <div className="man-top"><div className="man-pl"><Player {...studio} big /></div>
       <Inspector studio={studio} item={item} edit={edit} nudge={nudge} mark={mark} />
-      <div className="man-side"><Read studio={studio} side onCut={pick} /></div></div>
+      <div className="man-side"><Read studio={studio} side edit={edit} onCut={pick} /></div></div>
     <div className="trans"><Transport studio={studio} /><span className="sp" />
       <button className="play" onClick={() => setZoom(Math.max(1, zoom / 2))} disabled={zoom <= 1} aria-label={t('smaller')}><Icon name="minus" /></button><button className="play" onClick={() => setZoom(Math.min(8, zoom * 2))} disabled={zoom >= 8} aria-label={t('larger')}><Icon name="plus" /></button></div>
     <div className="tl"><div className="ic"><i style={{ height: 18 }} />{TRACKS.map(([name, icon]) => <span data-l={name} key={name} title={t(`tracks.${name}`)}><Icon name={icon} /><em>{t(`tracks.${name}`)}</em></span>)}</div>
