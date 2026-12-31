@@ -558,7 +558,7 @@ class Project:
         except (OSError, ValueError) as error:
             raise BrokenProject(
                 f"Project {self.id} cannot be read: {error}. "
-                "Its revisions are kept, it can be recovered from the last good one."
+                "Its revisions are kept: reelsmaker_open brings the last good one back."
             ) from error
 
     def revision(self, rev: int) -> Reel:

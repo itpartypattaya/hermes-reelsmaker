@@ -9,7 +9,8 @@ from pathlib import Path
 
 import pytest
 
-from reelsmaker import jobs
+from reelsmaker import fetch, jobs
+from reelsmaker.project import ProjectError
 
 psutil = pytest.importorskip("psutil", reason="the tests kill processes through psutil")
 
@@ -164,6 +165,28 @@ def test_a_draft_left_by_a_crash_is_no_state(empty):
 def test_a_failure_is_told_in_words(slow):
     state = jobs.start(slow.project, "prepare", steps=2, fail=True)
     assert (state["state"], state["error"]) == ("failed", "the disk is full")
+
+
+def test_what_a_download_has_refused_is_told_after_a_break_too(empty, monkeypatch):
+    """The first link has failed, and the computer goes to sleep during the second one."""
+    names = ("a.mov", "b.mov")
+    links = [{"link": f"https://x.example/{n}", "name": n, "size": 9, "at": 0} for n in names]
+    state = {"options": {"links": links}}
+
+    def download(found, folder, tick):
+        if found["name"] == "a.mov":
+            raise ProjectError("There is no room for a.mov.")
+        raise KeyboardInterrupt if asleep else ProjectError("b.mov is damaged.")
+
+    monkeypatch.setattr(fetch, "kept", lambda found, folder: 0)
+    monkeypatch.setattr(fetch, "download", download)
+    asleep = True
+    with pytest.raises(KeyboardInterrupt):
+        jobs._fetch(empty.project, state, lambda **news: None)
+    asleep = False
+    written = json.loads(json.dumps(state))  # what the next worker reads in the state file
+    done = jobs._fetch(empty.project, written, lambda **news: None)
+    assert done["refused"] == ["There is no room for a.mov.", "b.mov is damaged."]
 
 
 def test_two_reels_are_made_in_turn(slow, root):
