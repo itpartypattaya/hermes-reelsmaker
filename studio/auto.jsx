@@ -84,8 +84,8 @@ function Findings({ studio }) {
       {found.at != null && <button className="chip" onClick={() => { clock.play(false); clock.seek(found.at) }} aria-label={t('goTo', clockText(found.at))}>{clockText(found.at)}</button>}</li>)}</ul></div>
 }
 
-function Cover({ studio }) {
-  const { t, reel, net } = studio, [picture, setPicture] = useState({ key: '', url: '' })
+function useCover({ reel, net }) {
+  const [picture, setPicture] = useState({ key: '', url: '' })
   const key = reel.cover ? `${reel.id}/${reel.cover.rev}/${reel.cover.size}` : ''
   useEffect(() => {
     if (!key) return
@@ -93,14 +93,18 @@ function Cover({ studio }) {
     net.cover(reel.id).then(url => live && setPicture({ key, url }), () => {})
     return () => { live = false }
   }, [key, net])
-  if (!key || picture.key !== key) return null
-  return <div className="cover"><img src={picture.url} alt={t('cover')} /><div><h3>{t('cover')}</h3><p className="dim">{t('coverNote')}</p>
-    <a className="btn sm" data-act="cover" href={picture.url} download={`${(reel.title || reel.id).replace(/[\\/:*?"<>|…]+/g, ' ').trim()}.jpg`}>{t('downloadCover')}</a></div></div>
+  return key && picture.key === key ? picture.url : ''
+}
+
+function Cover({ studio: { t, reel }, url, aside }) {
+  if (!url) return null
+  return <div className={`cover ${aside ? 'aside' : ''}`}><img src={url} alt={t('cover')} /><div><h3>{t('cover')}</h3><p className="dim">{t('coverNote')}</p>
+    <a className="btn sm" data-act="cover" href={url} download={`${(reel.title || reel.id).replace(/[\\/:*?"<>|…]+/g, ' ').trim()}.jpg`}>{t('downloadCover')}</a></div></div>
 }
 
 export function Auto({ studio, note, onPick }) {
   const { t, reel, work, phase, lang, agentBusy } = studio
-  const [done, setDone] = useState(false), [past, setPast] = useState(false)
+  const [done, setDone] = useState(false), [past, setPast] = useState(false), cover = useCover(studio)
   if (phase === 'setup') return <div className="auto"><div className="now" role="status"><div className="l"><b>{t('setupTitle')}</b><span className="mono">{t('percent', work.percent ?? 0)}</span></div><Bar value={work.percent ?? 0} /><p>{t(work.kind === 'font' ? 'setupFont' : (work.step ?? '').startsWith('downloading') ? 'setupModel' : 'setupLibraries')}</p><p className="dim">{t('setupNote')}</p></div></div>
   const working = phase === 'fetch' || phase === 'transcribe' || phase === 'work' || (phase === 'waiting' && agentBusy)
   if (working) {
@@ -115,8 +119,9 @@ export function Auto({ studio, note, onPick }) {
   // Two columns that do not wait for each other where there is room, one below the other elsewhere.
   return <div className="auto whole"><div className="col">{note}<BeforeAfter studio={studio} />
     <Findings studio={studio} />
-    <Cover studio={studio} /></div>
+    <Cover studio={studio} url={cover} aside /></div>
     <div className="col"><div className="frames"><div className="hd"><h3>{t('frames')}</h3><span className="mono">{t('totals', tenths(reel.length, lang), Math.round(cut / 30))}</span></div><Storyboard studio={studio} onPick={onPick} /></div>
+    <Cover studio={studio} url={cover} />
     {reel.brief.tasks.length > 0 && <div className="attn"><div className="sec"><h3>{t('yourInstruction')}</h3><Score t={t} brief={reel.brief} /></div>
       <ul className="list points">{reel.brief.gaps.map(gap => <Gap t={t} text={gap} key={gap} />)}{need.map(task => <Task studio={studio} task={task} key={task.id} />)}{done && ready.map(task => <Task studio={studio} task={task} key={task.id} />)}</ul>
       {ready.length > 0 && <button className="fold" onClick={() => setDone(!done)} aria-expanded={done}><Icon name="right" />{done ? t('hideDone') : t('moreDone', ready.length)}</button>}</div>}

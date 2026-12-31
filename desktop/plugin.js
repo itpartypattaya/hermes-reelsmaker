@@ -1837,8 +1837,8 @@ function Findings({ studio }) {
     ]
   });
 }
-function Cover({ studio }) {
-  const { t, reel, net } = studio, [picture, setPicture] = useState2({ key: "", url: "" });
+function useCover({ reel, net }) {
+  const [picture, setPicture] = useState2({ key: "", url: "" });
   const key = reel.cover ? `${reel.id}/${reel.cover.rev}/${reel.cover.size}` : "";
   useEffect2(() => {
     if (!key)
@@ -1849,13 +1849,16 @@ function Cover({ studio }) {
       live = false;
     };
   }, [key, net]);
-  if (!key || picture.key !== key)
+  return key && picture.key === key ? picture.url : "";
+}
+function Cover({ studio: { t, reel }, url, aside }) {
+  if (!url)
     return null;
   return /* @__PURE__ */ jsxs3("div", {
-    className: "cover",
+    className: `cover ${aside ? "aside" : ""}`,
     children: [
       /* @__PURE__ */ jsx3("img", {
-        src: picture.url,
+        src: url,
         alt: t("cover")
       }),
       /* @__PURE__ */ jsxs3("div", {
@@ -1870,7 +1873,7 @@ function Cover({ studio }) {
           /* @__PURE__ */ jsx3("a", {
             className: "btn sm",
             "data-act": "cover",
-            href: picture.url,
+            href: url,
             download: `${(reel.title || reel.id).replace(/[\\/:*?"<>|…]+/g, " ").trim()}.jpg`,
             children: t("downloadCover")
           })
@@ -1881,7 +1884,7 @@ function Cover({ studio }) {
 }
 function Auto({ studio, note, onPick }) {
   const { t, reel, work, phase, lang, agentBusy } = studio;
-  const [done, setDone] = useState2(false), [past, setPast] = useState2(false);
+  const [done, setDone] = useState2(false), [past, setPast] = useState2(false), cover = useCover(studio);
   if (phase === "setup")
     return /* @__PURE__ */ jsx3("div", {
       className: "auto",
@@ -2013,7 +2016,9 @@ function Auto({ studio, note, onPick }) {
             studio
           }),
           /* @__PURE__ */ jsx3(Cover, {
-            studio
+            studio,
+            url: cover,
+            aside: true
           })
         ]
       }),
@@ -2040,6 +2045,10 @@ function Auto({ studio, note, onPick }) {
                 onPick
               })
             ]
+          }),
+          /* @__PURE__ */ jsx3(Cover, {
+            studio,
+            url: cover
           }),
           reel.brief.tasks.length > 0 && /* @__PURE__ */ jsxs3("div", {
             className: "attn",
@@ -5275,8 +5284,10 @@ var studio_default = `/* The Studio. The colours, faces and corners are the role
 
 /* Авто */
 .auto{display:grid;gap:14px;align-content:start}
-/* the keys and a screen reader go in the order that is seen */
-.whole{reading-flow:grid-order}.whole>.col{display:contents}.whole .frames{order:1}.whole .cover{order:2}.whole .attn:not([data-findings]){order:3}.whole .histo{order:4}
+/* The cover stands in both columns, and one of them is shown: in one column it goes after the frames,
+   on the screen as well as for the keys and a screen reader. */
+.whole .cover.aside{display:none}
+.whole>.col{display:contents}
 .now{display:grid;gap:7px}
 .now .l{display:flex;gap:10px;align-items:baseline}
 .now b{font-size:15px;font-weight:600;line-height:1.3;text-wrap:balance}
@@ -5437,6 +5448,7 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
   .top2{grid-template-columns:repeat(2,minmax(0,200px))}
 }
 @container studio (min-width:46rem){
+  .whole .cover{display:none}.whole .cover.aside{display:flex}
   .st-head{padding:22px 28px 0}.st-title b{font-size:38px;letter-spacing:-1px}.st-status,.tabs{padding-inline:28px}.tabs{gap:24px;margin-top:10px}.tabs button{font-size:14px;min-height:42px}
   .seg button{min-height:30px;padding:0 16px;font-size:14px}
   .st-body{padding:20px 28px 28px}.trans{padding-inline:28px}.st-foot{padding:12px 28px;justify-content:flex-end}

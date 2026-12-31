@@ -109,8 +109,10 @@
 
 /* Авто */
 .auto{display:grid;gap:14px;align-content:start}
-/* the keys and a screen reader go in the order that is seen */
-.whole{reading-flow:grid-order}.whole>.col{display:contents}.whole .frames{order:1}.whole .cover{order:2}.whole .attn:not([data-findings]){order:3}.whole .histo{order:4}
+/* The cover stands in both columns, and one of them is shown: in one column it goes after the frames,
+   on the screen as well as for the keys and a screen reader. */
+.whole .cover.aside{display:none}
+.whole>.col{display:contents}
 .now{display:grid;gap:7px}
 .now .l{display:flex;gap:10px;align-items:baseline}
 .now b{font-size:15px;font-weight:600;line-height:1.3;text-wrap:balance}
@@ -271,6 +273,7 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
   .top2{grid-template-columns:repeat(2,minmax(0,200px))}
 }
 @container studio (min-width:46rem){
+  .whole .cover{display:none}.whole .cover.aside{display:flex}
   .st-head{padding:22px 28px 0}.st-title b{font-size:38px;letter-spacing:-1px}.st-status,.tabs{padding-inline:28px}.tabs{gap:24px;margin-top:10px}.tabs button{font-size:14px;min-height:42px}
   .seg button{min-height:30px;padding:0 16px;font-size:14px}
   .st-body{padding:20px 28px 28px}.trans{padding-inline:28px}.st-foot{padding:12px 28px;justify-content:flex-end}

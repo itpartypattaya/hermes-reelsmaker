@@ -399,6 +399,8 @@ def hand(bench: Bench) -> None:
     bench.ask(f"/mock/agent/{captions}", fix)
     poke(page)
     page.click("[data-mode=manual]")
+    # The news brings a note above the tracks: measured before it, the press would hit "Play".
+    page.wait_for_selector(".reel-studio[data-phase=stale] .man .note")
     ruler, now = page.locator(".ruler").bounding_box(), bench.look(captions)
     word = next(w for c in now["clips"] for w in c["words"] if w["id"] == "w12")
     there = ruler["x"] + ruler["width"] * (word["start"] + 3) / now["length"]
@@ -967,7 +969,7 @@ def life(bench: Bench) -> None:
             page.context.close()
     ok(f"{seen} screens of real reels stand well", not bad, f"{bad} with remarks")
     page = bench.page(long, "phone", (360, 640), touch=True)
-    page.wait_for_selector(".cover a")
+    page.wait_for_selector(".cover a:visible")
     page.locator(".whole .shot").last.focus()
     page.keyboard.press("Tab")
     ok(
