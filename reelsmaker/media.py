@@ -128,6 +128,29 @@ def _picture_of(file: Any, path: Path) -> Any:
     return stream
 
 
+def before(path: Path, moment: float) -> float:
+    """Where to begin reading, in seconds, to have the picture that is seen at this moment.
+
+    A recorder of the screen writes nothing while it stands still. The picture after such a stretch
+    is found in an MP4 by the time of its decoding, and with B-frames that lies before the stretch:
+    a jump into it lands behind it.
+    """
+    import av
+
+    with av.open(str(path), options=LOCAL) as file:
+        stream = _picture_of(file, path)
+        origin = (file.start_time or 0) / av.time_base
+        at = moment
+        while at > 0:
+            file.seek(int((origin + at) * av.time_base))
+            first = next((p for p in file.demux(stream) if p.pts is not None), None)
+            if first is None or first.pts * first.time_base - origin <= moment:
+                return at
+            decoded = first.pts if first.dts is None else first.dts
+            at = min(at, float(decoded * first.time_base) - origin) - 0.001
+        return 0.0
+
+
 def take(project: Project, path: Path, by: str = "agent") -> dict:
     """Copy a file into the project and add it as a source. The same file twice is one source."""
     path = Path(path)
@@ -266,7 +289,7 @@ def still(path: Path, frame: int = 0):
         stream = _picture_of(file, path)
         origin = (file.start_time or 0) / av.time_base
         moment = origin + frame / FPS
-        file.seek(int(moment * av.time_base))
+        file.seek(int((origin + before(path, frame / FPS)) * av.time_base))
         shown = None
         for picture in file.decode(stream):
             if shown is None or picture.time <= moment + 0.5 / FPS:

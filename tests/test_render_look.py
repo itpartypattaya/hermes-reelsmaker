@@ -16,7 +16,7 @@ np = pytest.importorskip("numpy", reason="the sound needs numpy")
 Image = pytest.importorskip("PIL.Image", reason="photos are read with Pillow")
 
 from reelsmaker import brand, framing, media, render, sound  # noqa: E402
-from reelsmaker.project import FINAL_CARD  # noqa: E402
+from reelsmaker.project import FINAL_CARD, _write  # noqa: E402
 
 pytestmark = needs_ffmpeg
 
@@ -186,6 +186,40 @@ def test_a_hook_is_large_and_whole_whatever_its_length(green, exe, text, lines):
     assert "Коротко" in hook["text"]
 
 
+@pytest.mark.parametrize(
+    ("small", "least"),
+    [
+        ("Запись по телефону и в мессенджерах, ежедневно с десяти утра до десяти вечера", 40),
+        ("Запись по телефону и в мессенджерах каждый день\nБез выходных", 40),
+        ("Каждый день с 10 до 22", 43),  # it fits: as large as beside this title it always was
+        ("https://kettle-and-friends.example/very-long-address/of-the-page/with-tea", 20),
+    ],
+)
+def test_the_small_line_of_the_card_stays_in_the_picture(green, exe, small, least):  # noqa: F811
+    green.edit(scene("cta", "Заходите", "end", small=small))
+    stage = page(green, exe)
+    try:
+        view = stage.open()
+        view.js("S.seek(150, 'front'), 1")
+        line = view.js(
+            """(() => {
+              const box = [...S.root.querySelectorAll('div')].filter((e) => !e.children.length
+                && e.style.fontWeight === '500' && e.textContent).pop();
+              const range = document.createRange(); range.selectNodeContents(box);
+              const all = [...range.getClientRects()];
+              return { left: Math.min(...all.map((r) => r.left)), text: box.textContent,
+                right: Math.max(...all.map((r) => r.right)), size: parseFloat(box.style.fontSize) };
+            })()"""
+        )
+        card = next(text for text in view.js("S.texts()") if text["kind"] == "cta")
+    finally:
+        stage.close()
+    assert line["text"].replace("\u00a0", " ") == small
+    assert line["left"] >= 60 and line["right"] <= 1020
+    assert line["size"] >= least
+    assert card["box"][0] >= 60 and card["box"][2] <= 1020
+
+
 def test_a_logo_is_drawn_on_the_card_before_the_picture_is_taken(green, exe, tmp_path):  # noqa: F811
     Image.new("RGB", (400, 200), "#C02020").save(tmp_path / "logo.png")
     home = brand.home_of(green.project)
@@ -292,6 +326,62 @@ def test_an_insert_is_heard_when_it_was_asked_for(spoken, tmp_path):
     assert waves[47] > -45, "quiet waves are brought up to be heard"
     quiet = sound.make({**spoken, "inserts": [{**insert, "sound": False}]}, tmp_path)
     assert max(heard(quiet, 700)) < -70
+
+
+def test_clips_without_words_come_to_the_voice(tmp_path):
+    """The voice was recorded quietly. After it a loud interruption, somebody quiet whose words
+    were not recognised, and two clips that are right as they are."""
+    levels = {  # hertz: amplitude, whether somebody speaks there
+        300: 0.0178,  # -38 dB, the voice
+        700: 0.28,  # 24 dB louder
+        500: 0.0040,  # 13 dB quieter, speech
+        1100: 0.0112,  # 4 dB quieter
+        1500: 0.0020,  # 19 dB quieter, the noise of a room
+    }
+    clips = []
+    for hertz, loud in levels.items():
+        file = tone(tmp_path / f"{hertz}.wav", hertz, 3, loud)
+        clip = {"file": str(file), "src": str(hertz), "in": 0, "out": 90, "sound": True}
+        talk = [(9, 81)] if hertz in (500, 1100) else []
+        clips.append({**clip, "speech": hertz == 300, "talk": talk})
+    out = sound.make({"clips": clips, "inserts": []}, tmp_path)
+    voice = heard(out, 300)[15]
+    beside = [heard(out, h)[30 * n + 15] - voice for n, h in enumerate(levels)]
+    assert abs(lufs(out) + 14) <= 1
+    assert beside[1] == pytest.approx(0, abs=1), "the interruption is no louder than the voice"
+    assert beside[2] == pytest.approx(sound.INSERT, abs=1), "and the quiet one can be heard"
+    assert beside[3] == pytest.approx(-4, abs=1), "what was right has not changed"
+    assert beside[4] == pytest.approx(-19, abs=1), "nor is the noise of a room raised"
+
+
+def test_the_renderer_knows_where_somebody_speaks_without_words(bench):  # noqa: F811
+    """As `prepare` has written it down: seconds of the film."""
+    source = bench.reel.sources["s1"]
+    note = {"sha256": source["sha256"], "transcript": source["transcript"]}
+    spoken = {**note, "speech": [[0.5, 1.0], [2.0, 2.9], [3.8, 3.9]], "unheard": [[2.0, 2.9]]}
+    path = bench.project.folder / "analysis" / "s1.json"
+    path.parent.mkdir(exist_ok=True)
+    _write(path, spoken)
+    bench.edit(
+        {"op": "add_clip", "src": "s1", "in": 45, "out": 81, "after": "end"},
+        {"op": "add_clip", "src": "s1", "in": 100, "out": 118, "after": "end"},
+        {"op": "add_clip", "src": "s1", "from": "w1", "to": "w8", "after": "end"},
+    )
+    clips = render.job_of(bench.project, bench.reel)["clips"]
+    assert [clip["talk"] for clip in clips] == [[(15, 36)], [], []], "a cough is no speech"
+
+
+def test_the_loudness_of_a_film_is_measured_without_its_pictures(tmp_path, monkeypatch):
+    path, said, real = film(tmp_path / "a.mp4", 1), [], sound.ffmpeg
+
+    def ffmpeg_of_the_plugin(*arguments, **more):
+        said.append(real(*arguments, **more))
+        return said[-1]
+
+    monkeypatch.setattr(sound, "ffmpeg", ffmpeg_of_the_plugin)
+    assert -40 < sound.track_loudness(path) < 0
+    assert b"Audio:" in said[0].stderr
+    assert b"h264 (native) -> " not in said[0].stderr
 
 
 def test_a_reel_with_nothing_but_music(tmp_path):

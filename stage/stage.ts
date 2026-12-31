@@ -108,6 +108,13 @@ export const setTitle = (s: Scene, font: string): Placed => {
   }
   return out;
 };
+/** The size of the small line of a card, measured in its own font. It stays readable: what is too long for that goes over to
+ *  the next line, and only a word that is wider than the card, an address of a site, is made smaller. */
+const setSmall = (text: string, font: string, size: number, wide: number): number => {
+  const width = (part: string) => measureText({ text: part, fontFamily: font, fontSize: 100, fontWeight: 500 }).width / 100;
+  const fits = (parts: string[]) => (wide - 8) / Math.max(...parts.map(width));
+  return Math.floor(Math.min(Math.max(40, Math.min(size * 0.42, fits(text.split("\n")))), fits(text.split(/[ \n]/))));
+};
 const sign = (data: string) => { let h = data.length; for (let i = 0; i < data.length; i++) h = (h * 31 + data.charCodeAt(i)) | 0; return String(h); };
 
 export const createStage = (host: HTMLElement, P: Props) => {
@@ -172,7 +179,11 @@ export const createStage = (host: HTMLElement, P: Props) => {
       Object.assign(col.style, { left: "0", width: "1080px", top: "250px", height: "1250px", alignItems: "center", justifyContent: "center", textAlign: "center" });
       if (s.logo) { const box = el(col, { marginBottom: "72px" }); picture(box, s.logo, { width: "560px", height: "220px" }); boxes.push({ box, k: 0 }); }
       at.lines.forEach((t, k) => line(t, k, { ...large, color }));
-      if (s.small) line(s.small.split("\n").map(glue).join("\n"), at.lines.length, { fontFamily: body, fontWeight: "500", fontSize: px(Math.max(40, at.small)), lineHeight: "1.3", marginTop: "36px", color });
+      if (s.small) {
+        const small = s.small.split("\n").map(glue).join("\n");
+        line(small, at.lines.length, { fontFamily: body, fontWeight: "500", fontSize: px(setSmall(small, body, at.size, rule.wide)), lineHeight: "1.3",
+          marginTop: "36px", maxWidth: px(rule.wide), whiteSpace: "pre-wrap", textWrap: "balance", color } as Css);
+      }
     } else {
       col.style.top = px(at.top);
       if (s.small) line(glue(s.small), 0, { fontWeight: "600", fontSize: px(at.small), lineHeight: "1.2", padding: "0.14em 0.35em 0.16em", backgroundColor: brand.primary, color: brand.textOnPrimary });

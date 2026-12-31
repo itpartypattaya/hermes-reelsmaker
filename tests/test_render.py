@@ -93,6 +93,54 @@ def test_a_cut_reel_shows_exactly_the_kept_frames_with_their_sound(bench, exe):
     assert starts == [30, 36, 66]
 
 
+@pytest.fixture(scope="session", params=["still in the middle", "still at the end"])
+def screen(request, talking, tmp_path_factory):
+    """A recording of the screen: a picture is written only when something has changed. Two seconds
+    of nothing after picture 40, and then the pictures from 100 on; or nothing until the end."""
+    import av
+
+    folder = tmp_path_factory.mktemp("screen")
+    ends = request.param == "still at the end"
+    keep = "lt(n,30)+eq(n,40)" + ("" if ends else "+gte(n,100)")
+    # With B-frames, as programs that make files smaller write it, and a new scene after the pause.
+    how = ["-bf", 0] if ends else ["-bf", 3, "-force_key_frames", 100 / 30]
+    made = folder / "screen.mp4"
+    ffmpeg(
+        *("-i", talking, "-vf", f"select='{keep}'", "-fps_mode", "vfr"),
+        *("-enc_time_base", "1:90000", "-c:v", "libx264", "-preset", "veryfast"),
+        *(*how, "-c:a", "copy", made),
+    )
+    if not ends:
+        return made, [*range(30), *[29] * 10, *[40] * 60, *range(100, 120)]
+    whole = folder / "whole.mp4"
+    with av.open(str(made)) as read, av.open(str(whole), "w") as write:
+        tracks = {s.index: write.add_stream_from_template(s) for s in read.streams}
+        packets = [p for p in read.demux() if p.dts is not None]
+        last = [p for p in packets if p.stream.type == "video"][-1]
+        last.duration = int((4 - 40 / 30) / last.time_base)  # as phones say how long it stood
+        for packet in packets:
+            packet.stream = tracks[packet.stream.index]
+            write.mux(packet)
+    return whole, [*range(30), *[29] * 10, *[40] * 80]
+
+
+def test_a_recording_of_the_screen_shows_what_stood_there(empty, exe, screen):
+    """Pieces that begin and end inside a pause have the picture from before it, not the one after
+    it and not none at all."""
+    path, stood = screen  # and which picture stands there at every frame
+    media.take(empty.project, path)
+    empty.edit(
+        {"op": "add_clip", "src": "s1", "in": 60, "out": 75, "after": "end"},
+        {"op": "add_clip", "src": "s1", "in": 85, "out": 110, "after": "end"},
+        {"op": "add_clip", "src": "s1", "in": 10, "out": 20, "after": "end"},
+    )
+    out, made = make(empty, exe)
+    assert made["retries"] == []
+    assert seen(out) == stood[60:75] + stood[85:110] + stood[10:20]
+    sheet = media.still(path, 70)
+    assert number(sheet.convert("L").tobytes()) == 40, "on the sheet of the materials too"
+
+
 def test_the_frame_clock_is_even_and_the_colours_are_named(bench, exe):
     bench.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w3", "after": "end"})
     bench.edit({"op": "add_clip", "src": "s2", "out": 31, "after": "end"})
@@ -343,6 +391,29 @@ def test_a_cut_at_the_beginning_keeps_the_later_pieces(bench, exe):
     bench.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w1"})
     _, made = make(bench, exe)
     assert made["reused"] == 2
+
+
+@pytest.mark.skipif(os.name != "nt", reason="only Windows keeps a file that is being read")
+def test_the_studio_may_be_reading_the_video_that_is_made_anew(bench, exe, monkeypatch):
+    """The same edit is made once more when the work was cut off at its very end."""
+    bench.edit({"op": "add_clip", "src": "s1", "from": "w1", "to": "w1", "after": "end"})
+    bench.edit({"op": "set", "cover": {"text": "Чай"}})
+    base, cover = bench.project.folder / "base.mp4", bench.project.folder / "cover.jpg"
+    out, _ = make(bench, exe, base=base, cover=cover)
+    reading = {path: open(path, "rb") for path in (base, out, cover)}  # noqa: SIM115
+    refused, real = [], os.replace
+
+    def replace(source, target):
+        try:
+            real(source, target)
+        except PermissionError:
+            refused.append(target)
+            reading[target].close()  # the player has got its piece
+            raise
+
+    monkeypatch.setattr(os, "replace", replace)
+    make(bench, exe, base=base, cover=cover)
+    assert refused == [cover, base, out], "each was busy, and each is there"
 
 
 def test_killed_ffmpeg_and_killed_browser_do_not_spoil_the_reel(bench, exe):

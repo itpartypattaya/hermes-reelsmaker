@@ -36,6 +36,7 @@ VOICE = -20.0  # dB the speech is brought to before anything is mixed with it
 LEVEL, ALONE = -22, -8  # the usual level of the music: under a voice, and when nobody speaks
 FULL = 8.0  # dB: music at level 0 is so much louder than the voice
 INSERT = -6.0  # dB: the sound of an insert against the voice, before it is pressed down
+MOST_UP = 12.0  # dB: what nobody has chosen words from is raised by no more, its noise comes too
 FADE_IN, FADE_OUT, FADE_CARD = 0.3, 1.0, 1.5  # s; the last one when a card closes the reel
 
 
@@ -255,7 +256,7 @@ def _inserts(job: dict, count: int, voice: bool, work: Path) -> Any:
         if level is None:
             continue
         if voice:
-            gain = float(np.clip(VOICE + INSERT - level, -12, 12))
+            gain = float(np.clip(VOICE + INSERT - level, -12, MOST_UP))
             piece *= 10 ** (gain / 20)
         ends = min(len(fade), len(piece) // 2)
         if ends:
@@ -269,6 +270,29 @@ def _inserts(job: dict, count: int, voice: bool, work: Path) -> Any:
     return track
 
 
+def _wordless(job: dict, track: Any) -> None:
+    """Clips that nobody has chosen words from, beside the voice: none is louder than it, and
+    speech in which not a word was recognised is no quieter than the sound of an insert. What lies
+    between stays as it is, and so does a quiet clip where nobody speaks: that is the noise of a
+    room."""
+    start = 0
+    for clip in job["clips"]:
+        first, start = start, start + (clip["out"] - clip["in"]) * PER_FRAME
+        if clip["speech"] or not clip["sound"]:
+            continue
+        piece = track[first:start]
+        level = _loudness_of(piece, [(0, len(piece))])
+        if level is None:
+            continue
+        more = VOICE - level
+        if more > 0:
+            talk = [(a * PER_FRAME, b * PER_FRAME) for a, b in clip.get("talk", ())]
+            own = _loudness_of(piece, talk)
+            up = 0.0 if own is None else min(VOICE + INSERT - own, MOST_UP)
+            more = max(0.0, min(more, up))
+        piece *= 10 ** (more / 20)
+
+
 def make(job: dict, work: Path) -> Path:
     """The finished track of a job, see `render.job_of`."""
     voice, speech = spoken(job, work)
@@ -278,6 +302,7 @@ def make(job: dict, work: Path) -> Path:
     level = _loudness_of(even, places)
     if level is not None:
         even = even * 10 ** ((VOICE - level) / 20)
+        _wordless(job, even)
     mix = work / "mix.wav"
     given = ["-f", "f32le", "-ar", str(RATE), "-ac", "2", "-i", "pipe:0"]
     graph, under = [], []
@@ -326,7 +351,9 @@ def make(job: dict, work: Path) -> Path:
 
 def loudness(path: Path, first: str = "") -> dict:
     chain = f"{first}loudnorm=I={TARGET}:TP={PEAK}:LRA=11:print_format=json"
-    said = ffmpeg(["-i", str(path), "-af", chain, "-f", "null", "-"], 600, "loudness").stderr
+    # Music may be taken from a film: its pictures are not to be decoded for that.
+    heard = ["-i", str(path), "-vn", "-af", chain, "-f", "null", "-"]
+    said = ffmpeg(heard, 600, "loudness").stderr
     found = re.search(rb"\{[^{}]*\}", said[said.rfind(b"{") :])
     if found is None:
         raise SoundError(f"{path.name}: there is no sound to measure")

@@ -295,13 +295,22 @@ def drawn(
     seen = framing.Faces(project, reel, brand.layout_of(project, reel, look))
     texts = [text for text in texts if text["box"]]
     out = []
-    if seen.unmeasured:
+    broken = [name for name in seen.unmeasured if faces.failed(project, reel.sources[name])]
+    if broken:
+        shown = next(place for place, name in _shown(reel) if name in broken)
+        text = (
+            f"Faces could not be looked for in the film shown at {_clock(shown)}: it cannot be "
+            "read to its end. The titles and the camera stand where a face usually leaves room: "
+            "look at the draft yourself, and ask for the file once more."
+        )
+        out.append(finding("no_face", text, shown, broken))
+    if unseen := [name for name in seen.unmeasured if name not in broken]:
         text = (
             "Faces were not looked for: the titles and the camera stand where a face usually "
             "leaves room. Look at the draft yourself. The face model, 0.2 MB, comes with "
             "reelsmaker_make what=setup after the person's yes."
         )
-        out.append(finding("no_face_model", text, None, seen.unmeasured))
+        out.append(finding("no_face_model", text, None, unseen))
     for name in silent:
         at = (reel.insert_frames(next(i for i in reel.data["inserts"] if i["id"] == name)) or [0])[
             0
@@ -319,6 +328,15 @@ def drawn(
     out += _pale(texts)
     out += _letters(project, reel, texts, look)
     return out
+
+
+def _shown(reel: Reel) -> list[tuple[int, str]]:
+    """(frame of the reel, source) of all that is shown, in order."""
+    places = [(reel.starts[clip["id"]], clip["src"]) for clip in reel.data["clips"]]
+    for insert in reel.data["inserts"]:
+        if place := reel.insert_frames(insert):
+            places.append((place[0], insert["src"]))
+    return sorted(places)
 
 
 def _meet(text: list[float], face: Any) -> bool:

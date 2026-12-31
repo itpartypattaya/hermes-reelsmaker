@@ -32,7 +32,7 @@ from . import environment, faces, framing, media, sound
 from .brand import Look, family, layout_of, mark_of
 from .chrome import PROFILE, Chrome, ChromeError, find_chromium, start
 from .framing import HEIGHT, WIDTH
-from .project import FPS, Project, ProjectError, Reel
+from .project import FPS, Project, ProjectError, Reel, _patiently
 from .schema import SCENES, accent_at, cover_accent
 from .sound import ALONE, LEVEL
 from .texts import caption_words, more_fonts, no_scene, style_of
@@ -124,6 +124,7 @@ def job_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
                 "in": first,
                 "out": last,
                 "speech": "from" in clip,
+                "talk": [] if "from" in clip else _talk(project, clip["src"], first, last),
                 "sound": bool(video and video.sound and clip.get("sound") != "off"),
             }
         )
@@ -156,6 +157,19 @@ def job_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
     if data.get("cover"):
         job["cover"] = _cover(project, reel, look, clips)
     return job
+
+
+def _talk(project: Project, source_id: str, first: int, last: int) -> list[tuple[int, int]]:
+    """Where somebody speaks in these frames of a film, counted from the first of them; [] when it
+    is too little to measure."""
+    from .jobs import analysis
+
+    note = analysis(project, source_id) or {}
+    spans = [(round(a * FPS) - first, round(b * FPS) - first) for a, b in note.get("speech", [])]
+    spans = [(max(0, a), min(last - first, b)) for a, b in spans]
+    spans = [span for span in spans if span[1] > span[0]]
+    enough = sum(b - a for a, b in spans) >= sound.LOCAL_MIN * FPS
+    return spans if enough else []
 
 
 def music_level(reel: Reel) -> float:
@@ -405,9 +419,10 @@ def command(
             still = f"loop=loop={count - 1}:size=1,settb=1/{FPS},setpts=N,fps={FPS}"
             return f"[{i}:V:0]{look},{still}{camera}"
         # The clock of the source is kept: frame k of the grid is the picture nearest to k/30 s,
-        # whatever the frame rate.
-        seek = max(0.0, first / FPS - 0.5)
-        inputs.extend(["-ss", f"{seek:.6f}", "-t", f"{count / FPS + 1.5:.3f}"])
+        # whatever the frame rate. A recording of the screen may have none for seconds: the last one
+        # before k is wanted then, so nothing before it is dropped, and there is no limit of time.
+        seek = media.before(Path(item["file"]), max(0.0, first / FPS - 0.5))
+        inputs.extend(["-noaccurate_seek", "-ss", f"{seek:.6f}"])
         inputs.extend(["-copyts", "-start_at_zero", "-i", item["file"]])
         assume = f"setparams=colorspace={item['matrix']}," if item["matrix"] else ""
         return (
@@ -674,8 +689,8 @@ def render(
         if got != total:
             raise RenderError(f"The {kind} has {got} frames instead of {total}")
     say()  # the last moment to stop: from here on the reel is there
-    for kind, target in targets.items():
-        os.replace(own / f"{kind}.mp4", target)
+    for kind, target in targets.items():  # the Studio may be reading the one before it
+        _patiently(lambda made=own / f"{kind}.mp4", target=target: os.replace(made, target))
     shutil.rmtree(own, ignore_errors=True)
     return {
         "frames": total,
@@ -718,7 +733,7 @@ def _draw_cover(job: dict, page: Chrome, own: Path, out: Path) -> list[dict]:
     run(command(piece, None, [("reel", quality, film)], stills)[len(FFMPEG) :], 300, "the cover")
     as_jpeg = "scale=out_color_matrix=bt601:out_range=pc,format=yuvj420p"
     run(["-i", str(film), "-frames:v", "1", "-vf", as_jpeg, "-q:v", "2", str(part)], 60, "cover")
-    os.replace(part, out)
+    _patiently(lambda: os.replace(part, out))
     return texts
 
 
@@ -799,7 +814,8 @@ class _Maker:
         def look(item: dict) -> dict:
             return {name: item[name] for name in item if name not in ("id", "src", "file", "at")}
 
-        clip = {k: v for k, v in look(piece["clip"]).items() if k not in ("in", "out", "sound")}
+        other = ("in", "out", "sound", "talk")  # the place in the film is named below
+        clip = {k: v for k, v in look(piece["clip"]).items() if k not in other}
         # The colour of the field is seen only around a window and under the card.
         bare = clip["window"] == framing.WHOLE and clip["kind"] != "card"
         facts = [

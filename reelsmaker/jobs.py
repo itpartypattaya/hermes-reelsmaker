@@ -227,8 +227,11 @@ def _is_whole(project: Project, reel: Reel) -> bool:
 
 
 def _unmeasured(project: Project, reel: Reel) -> list[dict]:
+    """Where faces are still to be looked for. A film that could not be read is tried again only
+    with the next `prepare`: with every draft it would cost the same time for nothing."""
     used = {item["src"] for item in reel.data["clips"] + reel.data["inserts"]}
-    return [source for source in faces.unseen(project) if source["id"] in used]
+    new = [source for source in faces.unseen(project) if source["id"] in used]
+    return [source for source in new if not faces.failed(project, source)]
 
 
 def found(
