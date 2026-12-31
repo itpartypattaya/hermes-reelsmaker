@@ -67,13 +67,13 @@ function Thumb({ studio, source }) {
 }
 
 export function Upload({ t, lang, each, control, install }) {
-  const total = megabytes(each.size, lang), bad = each.state === 'broken' || each.state === 'failed'
-  const text = each.state === 'failed' ? each.why : each.state === 'broken' ? t('broken') : each.state === 'paused' ? t('paused') : each.state === 'libraries' ? t(install ? 'refused.no_libraries' : 'libraries') : each.state === 'read' ? t('reading') : each.state === 'check' ? t('checking') : each.state === 'done' ? each.why
+  const total = megabytes(each.size, lang), bad = ['broken', 'stumbled', 'failed'].includes(each.state)
+  const text = each.state === 'failed' ? each.why : each.state === 'broken' ? t('broken') : each.state === 'stumbled' ? t('stumbled') : each.state === 'paused' ? t('paused') : each.state === 'libraries' ? t(install ? 'refused.no_libraries' : 'libraries') : each.state === 'read' ? t('reading') : each.state === 'check' ? t('checking') : each.state === 'done' ? each.why
     : t('uploading', megabytes(each.have, lang), total, each.left == null ? '' : t('minutes', each.left))
   const percent = Math.round((100 * each.have) / each.size)
   return <li className={bad ? 'bad' : ''} data-upload={each.state}><span className="mono" /><span className="th"><Icon name="up" /></span><span className="t">{each.name}</span><span className="mono">{t('percent', percent)}</span>
     {each.state !== 'done' && each.state !== 'failed' && <Bar value={percent} />}<span className="why" role="status">{text}</span>
-    <div className="acts">{each.state === 'libraries' && install && <button className="btn sm" data-act="install" onClick={install}>{t('install')}</button>}{each.state === 'paused' ? <button className="btn sm" onClick={() => control(each, 'go')}>{t('resume')}</button> : each.state === 'go' || each.state === 'broken' ? <button className="btn sm" onClick={() => control(each, 'pause')}>{t('pauseUpload')}</button> : null}
+    <div className="acts">{each.state === 'libraries' && install && <button className="btn sm" data-act="install" onClick={install}>{t('install')}</button>}{each.state === 'paused' ? <button className="btn sm" onClick={() => control(each, 'go')}>{t('resume')}</button> : ['go', 'broken', 'stumbled'].includes(each.state) ? <button className="btn sm" onClick={() => control(each, 'pause')}>{t('pauseUpload')}</button> : null}
       {each.state !== 'check' && <button className="btn sm" onClick={() => control(each, 'drop')}>{t(each.state === 'done' || each.state === 'failed' ? 'close' : 'drop_it')}</button>}</div></li>
 }
 

@@ -9,6 +9,9 @@ export const clock = frames => {
 }
 export const tenths = (frames, lang) => (Math.round(frames / 3) / 10).toLocaleString(lang)
 export const clamp = (value, low, high) => Math.min(high, Math.max(low, value))
+// What is drawn follows from this alone. The answer about a reel is a new object also when only its
+// work has begun or ended, and a player that begins anew each time stutters.
+export const contentOf = reel => `${reel.id}/${reel.rev}/${reel.written}`
 export const hasCard = reel => reel.length > reel.footage
 
 // A text as it is written: "glue" says where no space stands.

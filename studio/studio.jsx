@@ -4,7 +4,7 @@ import { Auto } from './auto.jsx'
 import { Bar, Icon, megabytes, nameOf, notesOf } from './bits.jsx'
 import { Manual, Strip, Transport } from './manual.jsx'
 import { clock as clockText, find } from './model.js'
-import { notThere, Refused } from './net.js'
+import { notThere, Refused, serverBroke } from './net.js'
 import { Clock } from './player.jsx'
 import { loadFont } from '../stage/stage.ts'
 import { BriefTab, Drop, FilesTab, TextTab } from './tabs.jsx'
@@ -23,14 +23,16 @@ const coarse = typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)'
 export function Studio({ ctx, net, news }) {
   const t = usePluginI18n(ID), { locale } = useI18n(), lang = locale.startsWith('ru') ? 'ru' : 'en'
   const agentBusy = Boolean(useValue(host.state?.busy ?? never))
-  const [id, setId] = useState(asked.reel || null), [list, setList] = useState(null), [reel, setReel] = useState(null)
+  const [id, setId] = useState(asked.reel || null), [list, setList] = useState(null), [reel, setReel] = useState(null), [work, setWork] = useState(null), [failed, setFailed] = useState({}) // what is not asked for by itself any more
   const [offline, setOffline] = useState(false), [trouble, setTrouble] = useState(''), [message, setMessage] = useState(null)
   const [mode, setMode] = useState(() => ctx.storage.get('mode', 'auto')), [tab, setTab] = useState('edit'), [menu, setMenu] = useState(false)
   const [selected, select] = useState(null), [word, setWord] = useState(''), [zoom, setZoom] = useState(1)
   const [video, setVideo] = useState(null), [loading, setLoading] = useState(null), [fontReady, setFontReady] = useState(''), [attempt, setAttempt] = useState(0), [fontTry, setFontTry] = useState(0)
   const [saving, setSaving] = useState(false), [saved, setSaved] = useState(null), [uploads, setUploads] = useState([]), [touch, setTouch] = useState(Boolean(coarse?.matches))
-  const clock = useMemo(() => new Clock(), []), box = useRef(null), opener = useRef(null), body = useRef(null), stamp = useRef(''), look = useRef(() => {}), marked = useRef(''), controls = useRef(new Map()), leaving = useRef([])
+  const clock = useMemo(() => new Clock(), []), box = useRef(null), opener = useRef(null), body = useRef(null), stamp = useRef(''), look = useRef(() => {}), marked = useRef(''), controls = useRef(new Map()), leaving = useRef([]), fontFails = useRef(0)
   const phase = reel?.phase ?? 'empty', say = (text, tone, act) => setMessage({ text, tone, act })
+  const fail = (what, is) => setFailed(old => (Boolean(old[what]) === is ? old : { ...old, [what]: is }))
+  const oops = error => (error instanceof Refused ? refused(error) : say(t(serverBroke(error) ? 'serverNote' : 'offline'), 'bad'))
 
   useEffect(() => { const change = () => setTouch(coarse.matches); coarse?.addEventListener('change', change); return () => coarse?.removeEventListener('change', change) }, [])
   useEffect(() => { asked.heard.add(setId); return () => asked.heard.delete(setId) }, [])
@@ -42,11 +44,17 @@ export function Studio({ ctx, net, news }) {
   here.current = id
   // An answer that was asked for before something newer happened is dropped: `ticket` is the count
   // of questions and edits at the moment of asking. So is one about a reel that was closed.
+  // While work goes on, only how far it has come changes: the reel stays the same object, and
+  // nothing that is drawn from it is drawn anew.
   const take = useCallback((answer, ticket) => {
+    const far = next => setWork(old => (JSON.stringify(old) === JSON.stringify(next) ? old : next))
+    if (answer.same) { if (answer.work && ticket === asking.current) far(answer.work); return }
     if (answer.reel && (answer.reel.id !== here.current || (ticket && ticket !== asking.current))) return
-    if (answer.reel && answer.reel.id === latest.current.id && answer.reel.rev < latest.current.rev) return
+    // An edit has no ticket: what was read meanwhile may be newer than its answer. A look has one,
+    // and an older version in it is the truth: the reel was recovered.
+    if (!ticket && answer.reel && answer.reel.id === latest.current.id && answer.reel.rev < latest.current.rev) return
     stamp.current = answer.stamp ?? ''
-    if (answer.reel) { latest.current = answer.reel; setReel(answer.reel) }
+    if (answer.reel) { latest.current = answer.reel; setReel(answer.reel); far(answer.reel.work) }
   }, [])
   const every = BUSY.includes(phase) || agentBusy ? QUICK : SLOW
   useEffect(() => {
@@ -64,7 +72,7 @@ export function Studio({ ctx, net, news }) {
         } else {
           const ticket = ++asking.current, answer = await net.look(id, stamp.current)
           if (!live) return
-          if (!answer.same) take(answer, ticket)
+          take(answer, ticket)
         }
         fails = 0
         setOffline(false)
@@ -73,9 +81,18 @@ export function Studio({ ctx, net, news }) {
       } catch (error) {
         if (!live) return
         if (error instanceof Refused) {
-          if (error.code === 'not_found') { ctx.storage.remove('reel'); return setId(null) } // it was removed
+          if (error.code === 'not_found') { // it was removed: another one is shown when the person asks
+            ctx.storage.remove('reel')
+            if (asked.reel === id) asked.reel = ''
+            clock.play(false)
+            setReel(null)
+            setOffline(false)
+            return setTrouble('not_found')
+          }
           setTrouble(error.code)
           setOffline(false)
+        } else if (serverBroke(error)) {
+          if (++fails > 1) { setOffline(false); setTrouble('server') }
         } else if (++fails > 1 || notThere(error)) { setOffline(true); setTrouble(notThere(error) ? 'enable' : '') }
         again(fails > 1 ? SLOW : QUICK)
       }
@@ -84,7 +101,7 @@ export function Studio({ ctx, net, news }) {
     ask()
     return () => { live = false; clearTimeout(timer) }
   }, [id, every, net, take])
-  useEffect(() => { stamp.current = ''; setReel(null); select(null); setWord(''); setMessage(null); setVideo(null); clock.play(false); clock.seek(0); if (id) ctx.storage.set('reel', id) }, [id])
+  useEffect(() => { stamp.current = ''; setTrouble(''); setFailed({}); setReel(null); select(null); setWord(''); setMessage(null); setVideo(null); clock.play(false); clock.seek(0); if (id) ctx.storage.set('reel', id) }, [id])
   useEffect(() => news(facts => {
     if (!facts?.project || facts.project === id) return look.current()
     net.reels().then(found => { setList(found); const other = found.find(each => each.id === facts.project); if (other && id) say(t('otherReel', other.title || t('reel', other.id)), '', { label: t('show'), run: () => setId(other.id) }) }, () => {})
@@ -95,29 +112,38 @@ export function Studio({ ctx, net, news }) {
   useEffect(() => {
     if (!address) return
     const stop = new AbortController()
-    let url = '', again = 0
+    let again = 0
     setLoading(0)
+    fail('video', false)
     net.video(reel.id, 'base', wanted, setLoading, stop.signal).then(blob => {
       if (stop.signal.aborted) return
-      url = URL.createObjectURL(blob)
-      setVideo({ address, url, blob, pieces: wanted.pieces, length: wanted.length, footage: wanted.footage })
+      setVideo({ address, url: URL.createObjectURL(blob), blob, pieces: wanted.pieces, length: wanted.length, footage: wanted.footage })
       setLoading(null)
     }, error => {
       if (stop.signal.aborted) return
       setLoading(null)
       if (error instanceof Refused) look.current()
+      if (serverBroke(error)) return fail('video', true)
       again = setTimeout(() => setAttempt(count => count + 1), SLOW)
     })
-    return () => { clearTimeout(again); stop.abort(new Error('another video')); if (url) setTimeout(() => URL.revokeObjectURL(url), 2000) }
+    return () => { clearTimeout(again); stop.abort(new Error('another video')) }
   }, [address, net, attempt])
+  // The old video is on the screen until the new one has come: it is let go only then.
+  useEffect(() => { if (video) return () => setTimeout(() => URL.revokeObjectURL(video.url), 2000) }, [video])
   // Nothing is drawn before its fonts are here: with others the lines would break elsewhere.
   // The picture "before" may have a font that the reel does not need any more.
   const fonts = [...new Set([reel?.stage, reel?.last?.before?.stage].flatMap(stage => stage ? Object.values(stage.fonts).flat() : []))].join()
   useEffect(() => {
     if (!fonts) return
     let live = true
+    fail('fonts', false)
     Promise.all(fonts.split(',').map(name => net.font(id, name, loadFont)))
-      .then(() => live && setFontReady(fonts), () => live && ctx.setTimeout(() => setFontTry(count => count + 1), SLOW))
+      .then(() => { fontFails.current = 0; if (live) setFontReady(fonts) }, error => {
+        if (!live) return
+        if (!serverBroke(error) || ++fontFails.current < 5) return ctx.setTimeout(() => setFontTry(count => count + 1), SLOW)
+        fontFails.current = 0
+        fail('fonts', true)
+      })
     return () => { live = false }
   }, [id, fonts, fontTry])
   // "after" shows the same moment as "before"; on the tracks the person chooses the moment
@@ -140,7 +166,7 @@ export function Studio({ ctx, net, news }) {
     } catch (error) {
       if (here.current !== about) return // another reel is open: this is not news about it
       if (error instanceof Refused) refused(error)
-      else say(t('lostAnswer'), 'bad')
+      else say(t(serverBroke(error) ? 'serverEdit' : 'lostAnswer'), 'bad')
       stamp.current = ''
       look.current() // the project is read again; an edit is never repeated by itself
     } finally { setSaving(false) }
@@ -181,7 +207,7 @@ export function Studio({ ctx, net, news }) {
       link.download = `${(reel.title || reel.id).replace(/[\\/:*?"<>|…]+/g, ' ').trim()}.mp4`
       link.click()
       setTimeout(() => URL.revokeObjectURL(url), 60000)
-    } catch (error) { if (!stop.signal.aborted) error instanceof Refused ? refused(error) : say(t('offline'), 'bad') }
+    } catch (error) { if (!stop.signal.aborted) oops(error) }
     setSaved(null)
   }
 
@@ -197,7 +223,7 @@ export function Studio({ ctx, net, news }) {
     files = files.filter(file => file.size)
     if (!files.length) return
     let into = id
-    try { if (!into) { into = await net.create(); if (!mounted.current) return; setId(into) } } catch (error) { return error instanceof Refused ? refused(error) : say(t('offline'), 'bad') }
+    try { if (!into) { into = await net.create(); if (!mounted.current) return; setId(into) } } catch (error) { return oops(error) }
     setTab('files')
     const rows = files.map(file => ({ reel: into, key: `${into}/${file.name}/${file.size}/${file.lastModified}`, name: file.name, size: file.size, have: 0, state: 'go', file, control: { state: 'go' } }))
     const fresh = rows.filter(row => !controls.current.has(row.key))
@@ -208,25 +234,26 @@ export function Studio({ ctx, net, news }) {
       try {
         const answer = await net.upload(into, row.file, row.control, facts => change(row.key, facts))
         if (answer) { look.current(); const number = answer.reel.sources.find(source => source.id === answer.source).number; change(row.key, { state: 'done', have: row.size, why: t(answer.new ? 'taken' : 'known', number) }) }
-      } catch (error) { change(row.key, { state: 'failed', why: t(`refused.${['no_space', 'bad_file', 'unreadable'].includes(error.code) ? error.code : 'other'}`) }) }
+      } catch (error) { change(row.key, { state: 'failed', why: t(`refused.${['no_space', 'bad_file', 'unreadable', 'slow', 'server'].includes(error.code) ? error.code : 'other'}`) }) }
       if (controls.current.get(row.key) === row.control) controls.current.delete(row.key)
     }
   }
 
   const editable = Boolean(reel?.clips.length) && !offline && !agentBusy && !saving && !BUSY.includes(phase)
   const title = reel ? reel.title || t('reel', reel.id) : t('studio')
-  const studio = { t, lang, reel, phase, net, clock, video: video?.address.startsWith(`${id}/`) ? video : null, loading, fontReady: Boolean(fonts) && fontReady === fonts, editable, offline, agentBusy, saving }
+  const studio = { t, lang, reel, work, phase, net, clock, video: video?.address.startsWith(`${id}/`) ? video : null, loading, fontReady: Boolean(fonts) && fontReady === fonts, editable, offline, agentBusy, saving }
   const turn = value => { setMode(value); ctx.storage.set('mode', value); setTab('edit') }
   const open = value => { setTab(value); if (value === 'brief' || value === 'files') clock.play(false); if (body.current) body.current.scrollTop = 0 }
 
   // --- states
-  const [tone, state, alive] = status(t, { reel, phase, offline, trouble, agentBusy, list })
+  const [tone, state, alive] = status(t, { reel, work, phase, offline, trouble, agentBusy, list })
   const versions = reel ? t('versions', reel.rev, reel.video ? reel.video.rev : t('noVideo')) : ''
-  const note = reel ? noteOf({ t, lang, reel, phase, offline, make, install, saving: saving || agentBusy, retry: () => { stamp.current = ''; look.current() }, ask: text => mark(clock.frame, text, true) }) : null
+  const note = reel ? noteOf({ t, lang, reel, work, phase, offline, make, install, saving: saving || agentBusy, retry: () => { stamp.current = ''; look.current() }, ask: text => mark(clock.frame, text, true) }) : null
   const manual = mode === 'manual' && tab === 'edit'
   let content
   if (trouble === 'enable' || (!reel && offline)) content = <Trouble t={t} text={t(trouble === 'enable' ? 'enable' : 'offlineNote')} head={t('offline')} act={{ label: t('again'), run: () => look.current() }} />
-  else if (trouble && !reel) content = <Trouble t={t} head={errorOf(t, trouble)} text={t(trouble === 'unknown_schema' ? 'newerText' : 'brokenText')} act={{ label: t('again'), run: () => look.current() }} />
+  else if (trouble === 'not_found') content = <Trouble t={t} text={t('goneText')} head={t('errors.not_found')} act={{ label: t('toOthers'), run: () => setId(null) }} />
+  else if (trouble && !reel) content = <Trouble t={t} head={errorOf(t, trouble)} text={t({ unknown_schema: 'newerText', server: 'serverNote' }[trouble] ?? 'brokenText')} act={{ label: t('again'), run: () => look.current() }} />
   else if (!id && !list) content = <p className="hint">{t('loading')}</p>
   else if (!id || (reel && phase === 'empty' && tab !== 'files')) content = <div className="empty"><h2>{t('emptyTitle')}</h2><p>{t('emptyText')}</p><Drop t={t} onFiles={onFiles} first /><p className="small">{t('emptyPrivacy')}</p></div>
   else if (!reel) content = <p className="hint">{t('loading')}</p>
@@ -262,6 +289,7 @@ export function Studio({ ctx, net, news }) {
     {(reel || offline) && <div className="st-status" style={{ '--c': tone }} data-live={alive || undefined}><span className="dot" /><span role="status">{state}</span><span className="mono">{versions}</span></div>}
     {reel && <nav className="tabs" role="tablist" onKeyDown={arrows}>{tabs.map(([name, label, count]) => <button key={name} role="tab" data-tab={name} aria-selected={tab === name} tabIndex={tab === name ? 0 : -1} onClick={() => open(name)}>{label}{count && <span className="n">{count}</span>}</button>)}</nav>}
     {message && <div className="say" role="alert" data-tone={message.tone}><span>{message.text}</span>{message.act && <button className="link" onClick={() => { message.act.run(); setMessage(null) }}>{message.act.label}</button>}<button className="play" onClick={() => setMessage(null)} aria-label={t('close')}><Icon name="x" /></button></div>}
+    {[['video', setAttempt], ['fonts', setFontTry]].map(([what, retry]) => reel && failed[what] && <div className="say" role="alert" data-tone="bad" data-failed={what} key={what}><span>{t(`${what}Failed`)}</span><button className="link" onClick={() => retry(count => count + 1)}>{t('again')}</button></div>)}
     <div className="st-body" ref={body} data-tab={tab}>{content}</div>
     {reel?.clips.length > 0 && !working && phase !== 'setup' && !manual && (tab === 'edit' || tab === 'text') && <div className="trans"><Transport studio={studio} /><Strip studio={studio} /></div>}
     {foot && <footer className="st-foot">{foot}</footer>}
@@ -271,12 +299,12 @@ export function Studio({ ctx, net, news }) {
 
 const errorOf = (t, code) => { const own = t(`errors.${code}`); return own === `errors.${code}` ? t('error') : own }
 
-function status(t, { reel, phase, offline, trouble, agentBusy, list }) {
+function status(t, { reel, work, phase, offline, trouble, agentBusy, list }) {
   const blue = 'var(--portal-text-brand)', green = 'var(--portal-status-online)', amber = 'var(--portal-status-attention)', red = 'var(--portal-text-danger)', grey = 'var(--portal-text-quaternary)'
   if (offline) return [grey, t('offline')]
   if (trouble) return [red, errorOf(t, trouble)]
   if (!reel) return [grey, list ? t('empty') : t('loading')]
-  if (phase === 'render') return [blue, t(reel.work.kind === 'final' ? 'renderFinal' : 'renderDraft'), true]
+  if (phase === 'render') return [blue, t(work.kind === 'final' ? 'renderFinal' : 'renderDraft'), true]
   if (phase === 'setup' || phase === 'fetch' || phase === 'transcribe' || phase === 'work') return [blue, t(phase), true]
   if (agentBusy) return [blue, t('thinking'), true]
   if (phase === 'empty') return [grey, t('noFiles')]
@@ -285,9 +313,8 @@ function status(t, { reel, phase, offline, trouble, agentBusy, list }) {
 }
 
 // The message about the state, above everything else in "Auto" and "By hand".
-function noteOf({ t, lang, reel, phase, offline, make, install, saving, retry, ask }) {
+function noteOf({ t, lang, reel, work, phase, offline, make, install, saving, retry, ask }) {
   if (offline) return <div className="note" role="alert"><b>{t('offline')}</b><span className="dim">{t('offlineNote')}</span><div className="row"><button className="btn sm" onClick={retry}>{t('reconnect')}</button></div></div>
-  const work = reel.work
   if (phase === 'render') return <div className="note" role="status"><b>{t(work.kind === 'final' ? 'renderFinal' : 'renderDraft')}: {t('percent', work.percent ?? 0)}</b><Bar value={work.percent ?? 0} /><span className="dim">{t('renderNote')}</span></div>
   if (phase === 'final') return <div className="note" role="status"><b>{t('final')}</b><span className="mono">{t('finalSize', t('seconds', Math.round(reel.length / 30)), t('mb', megabytes(reel.final.size, lang)))}</span><span className="dim">{t('finalNote')}</span></div>
   if (phase === 'error') return <div className="note" data-tone="bad" role="alert"><b>{errorOf(t, work.code)}</b>{work.kind === 'setup' && <span>{t('refused.no_libraries')}</span>}{work.code === 'little_memory' ? <span>{t('littleMemory')}</span> : work.error && <span className="why" lang="en">{work.error}</span>}<div className="row">{work.kind === 'setup' && <button className="btn sm" data-act="install" disabled={saving} onClick={install}>{t('install')}</button>}{['draft', 'final'].includes(work.kind) && <button className="btn sm" data-act="retry" disabled={saving} onClick={() => make(work.kind)}>{t('again')}</button>}<button className="link" onClick={() => ask(`${errorOf(t, work.code)}. `)}>{t('askAgent')}</button></div></div>

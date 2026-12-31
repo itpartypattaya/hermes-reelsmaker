@@ -1,12 +1,13 @@
 # ruff: noqa: E501  the scripts for the page are kept in one piece
 """The Studio in a real browser, on the page of `server.py`.
 
-    python studio/mock/check.py ADDRESS light|dark|hand|trouble [--shots FOLDER]
+    python studio/mock/check.py ADDRESS light|dark|hand|trouble|calm [--shots FOLDER]
 
 light, dark: every state, mode and tab at five sizes: nothing sticks out, no small text or
 buttons. The light run is in Russian, the dark one in English.
 hand: what a person does with the mouse, the keys and files, read back from the project.
 trouble: somebody else's edit, a lost connection, a closed screen, a busy agent.
+calm: the player while a render goes on, a slow video, errors of the server, a deleted reel.
 Playwright with Chrome is needed.
 """
 
@@ -21,6 +22,7 @@ import time
 import urllib.request
 from pathlib import Path
 
+from playwright.sync_api import TimeoutError as Late
 from playwright.sync_api import sync_playwright
 
 LAYOUT = """()=>{const s=document.querySelector('.reel-studio .studio'),R=s.getBoundingClientRect(),out=[]
@@ -637,11 +639,205 @@ def trouble(bench: Bench) -> None:
     page.context.close()
 
 
+# how often the player has begun anew: the video started or stopped, the graphics drawn from nothing
+WATCH = """()=>{const n=globalThis.seen={play:0,pause:0,drawn:0},P=HTMLMediaElement.prototype
+for(const k of ['play','pause']){const real=P[k];P[k]=function(){n[k]++;return real.call(this)}}
+for(const e of document.querySelectorAll('.pl[data-live] .gr'))new MutationObserver(()=>n.drawn++).observe(e,{childList:true})}"""
+
+
+def calm(bench: Bench) -> None:
+    for act in (player, slow_video, late_pictures, recovered, server_error, deleted):
+        try:
+            act(bench)
+        except Late as error:
+            ok(act.__name__, False, " ".join(str(error).split())[:300])
+
+
+def player(bench: Bench) -> None:
+    reel = bench.reel()
+    page = bench.page(reel, "page", (1440, 900))
+    page.wait_for_selector(".pl[data-live] video")
+    going = {"kind": "final", "state": "run", "rev": bench.look(reel)["rev"], "step": "picture"}
+    bench.ask(f"/mock/state/{reel}", {**going, "percent": 5, "ready": []})
+    poke(page)
+    page.wait_for_selector(".reel-studio[data-phase=render]")
+    page.evaluate(WATCH)
+    page.click(".trans .play")
+    page.wait_for_timeout(300)
+    said = set()
+    for percent in range(10, 60, 10):
+        bench.ask(f"/mock/state/{reel}", {**going, "percent": percent, "ready": []})
+        page.wait_for_timeout(1000)
+        said.add(page.locator(".note b").inner_text())
+    seen = page.evaluate(
+        "({...seen,at:document.querySelector('.pl[data-live] video').currentTime})"
+    )
+    ok(
+        "while a render goes on the player plays on",
+        (seen["play"], seen["pause"], seen["drawn"]) == (1, 0, 0) and seen["at"] > 3,
+        str(seen),
+    )
+    ok("and the percent goes on", len(said) >= 4, str(said))
+    bench.shot(page, "calm-render")
+    bench.ask(f"/mock/state/{reel}", {**going, "state": "stopped"})
+    poke(page)
+    page.wait_for_selector(".reel-studio[data-phase=draft]")
+    seen = page.evaluate("seen")
+    ok("its end does not begin the player anew", (seen["play"], seen["drawn"]) == (1, 0), str(seen))
+
+    # the agent sends the whole track again to make it quieter
+    song = {"op": "add_source", "file": "sources/song.mp3", "kind": "music", "frames": 900}
+    bench.ask(f"/mock/agent/{reel}", [{**song, "sha256": "d" * 64}])
+    track = bench.ask(f"/mock/file/{reel}/sources")[-1]["id"]
+    for level in (-20, -31):
+        music = {"op": "set", "music": {"src": track, "level": level}}
+        bench.ask(f"/mock/agent/{reel}", [music])
+    poke(page)
+    page.wait_for_selector(".reel-studio[data-phase=stale]")
+    said = page.locator(".chg").inner_text()
+    ok("quieter music is called so", "-31" in said and "Добавлена" not in said, said)
+
+    page.context.close()
+
+
+def slow_video(bench: Bench) -> None:
+    """The old one is on the screen while the new one is on its way, and can be wound."""
+    reel = bench.reel()
+    page = bench.page(reel, "page", (1440, 900))
+    page.wait_for_selector(".pl[data-live] video")
+    old = page.evaluate("document.querySelector('.pl[data-live] video').src")
+    alive = "url=>fetch(url).then(()=>true,()=>false)"
+    page.evaluate("void (mock.late=path=>path.includes('/video/')&&4000)")
+    bench.ask(f"/mock/agent/{reel}", [{"op": "move", "clip": "c6", "after": "end"}])
+    bench.ask(f"/mock/base/{reel}/base", {})
+    poke(page)
+    page.wait_for_selector(".pl[data-live] .tag.old")
+    page.wait_for_timeout(3000)
+    now = page.evaluate("document.querySelector('.pl[data-live] video').src")
+    ok("the old video lives until the new one has come", now == old and page.evaluate(alive, old))
+    page.wait_for_function(
+        "old=>document.querySelector('.pl[data-live] video').src!==old", arg=old, timeout=9000
+    )
+    page.wait_for_timeout(2300)
+    ok("then it is let go", not page.evaluate(alive, old))
+    page.context.close()
+
+
+def late_pictures(bench: Bench) -> None:
+    """The machine is busy: the pictures come later by themselves, and nobody asks for a closed one."""
+    reel = bench.reel()
+    page = bench.page(reel, "panel")
+    page.goto(f"{bench.address}/?view=panel&reel={reel}&open=0")
+    page.evaluate(
+        "void (mock.give=path=>path.includes('/stills')&&{pictures:{},late:path.split('want=')[1].split(',')},mock.item('palette').data.run())"
+    )
+    page.wait_for_selector(".shot")
+    page.wait_for_timeout(2000)
+    ok("no picture yet", page.locator(".shot .pl > img").count() == 0)
+    page.evaluate("mock.give=null")
+    page.wait_for_selector(".shot .pl > img", timeout=9000)
+    ok("a late picture comes by itself", True)
+    page.evaluate(
+        "void (mock.give=path=>path.includes('/stills')&&{pictures:{},late:path.split('want=')[1].split(',')})"
+    )
+    page.click("[data-mode=manual]")
+    ruler = page.locator(".ruler").bounding_box()
+    page.mouse.click(ruler["x"] + ruler["width"] * 0.4, ruler["y"] + 6)
+    page.wait_for_timeout(700)
+    page.evaluate("mock.close()")
+    count = "mock.asked.filter(each=>each.includes('/stills')).length"
+    asked = page.evaluate(count)
+    page.wait_for_timeout(6500)
+    ok("a closed Studio asks for nothing", page.evaluate(count) == asked, str(asked))
+    page.context.close()
+
+
+def recovered(bench: Bench) -> None:
+    """The reel went back to an older version: that is what the open screen shows."""
+    reel = bench.reel()
+    page = bench.page(reel, "page", (1440, 900))
+    page.wait_for_selector(".pl[data-live] video")
+    now = bench.ask(f"/mock/recover/{reel}", {})["rev"]
+    poke(page)
+    page.wait_for_timeout(1500)
+    said = page.locator(".st-status").inner_text()
+    ok("a recovered reel is shown", f"проект {now}" in said, f"{now} | {said}")
+    page.context.close()
+
+
+def server_error(bench: Bench) -> None:
+    """The agent's side breaks over a question: it is not a lost connection."""
+    reel = bench.reel()
+    page = bench.page(reel, "page", (1440, 900))
+    page.click("[data-tab=files]")
+    page.evaluate("void (mock.fail=path=>path.includes('/upload/'))")
+    file = {"name": "третье.mp4", "mimeType": "video/mp4", "buffer": b"film" * 5000}
+    page.set_input_files("input[type=file]", files=[file])
+    page.wait_for_selector("[data-upload=stumbled]")
+    page.wait_for_selector("[data-upload=failed]", timeout=30000)
+    said = page.locator("[data-upload=failed]").inner_text()
+    ok("a broken server is named, and the upload ends", "на стороне агента" in said, said)
+    bench.shot(page, "calm-upload")
+    page.evaluate("mock.fail=null")
+    page.set_input_files("input[type=file]", files=[file])
+    page.wait_for_selector("[data-upload=done]")
+    ok("the same file chosen again comes whole", True)
+    page.evaluate("void (mock.fail=path=>path.startsWith('/reel/'))")
+    poke(page)
+    page.wait_for_function(
+        "document.querySelector('.st-status').innerText.includes('стороне агента')", timeout=9000
+    )
+    said = page.locator(".st-status").inner_text()
+    ok("nobody says that there is no connection", "Нет связи" not in said, said)
+    bench.shot(page, "calm-server")
+    page.evaluate("mock.fail=null")
+    page.wait_for_function(
+        "!document.querySelector('.st-status').innerText.includes('стороне агента')", timeout=9000
+    )
+    ok("it passes by itself", True)
+
+    page.goto(f"{bench.address}/?view=panel&reel={reel}&open=0")
+    page.evaluate("void (mock.fail=path=>path.includes('/video/'),mock.item('palette').data.run())")
+    page.wait_for_selector("[data-failed=video] .link", timeout=30000)
+    count = "mock.asked.filter(each=>each.includes('/video/')).length"
+    tried = page.evaluate(count)
+    page.wait_for_timeout(6500)
+    ok("a video that cannot be read is not asked for ever", page.evaluate(count) == tried)
+    page.evaluate("mock.fail=null")
+    page.click("[data-mode=manual]")
+    page.click(".lane[data-l=clips] .blk[data-id=c6]")
+    page.click("[data-act=cut]")  # an edit takes the other messages away
+    page.wait_for_selector(".reel-studio[data-phase=stale]")
+    page.click("[data-failed=video] .link")
+    page.wait_for_selector(".pl[data-live] video")
+    ok("and comes when the person asks again", True)
+    page.context.close()
+
+
+def deleted(bench: Bench) -> None:
+    page = bench.page(bench.reel(base=False), "panel")
+    page.wait_for_selector(".shot img")
+    page.evaluate(
+        "()=>mock.card({file:{path:'x',kind:'video',resolveUrl:async()=>'/none.mp4'},result:JSON.stringify({project:'r-dead',work:{kind:'final',rev:3}}),fallback:'plain'})"
+    )
+    page.click(".rcard .btn")
+    page.wait_for_selector(".empty h2")
+    page.wait_for_timeout(1500)
+    said = page.locator(".reel-studio:not(.reel-card)").inner_text()
+    ok("the card of a deleted reel says so, and opens no other", "Этот ролик удалён" in said, said)
+    ok("it stands well", not page.evaluate(LAYOUT), str(page.evaluate(LAYOUT)))
+    bench.shot(page, "calm-deleted")
+    page.click(".empty .btn")
+    page.wait_for_selector(".st-foot")
+    ok("the others are one press away", True)
+    page.context.close()
+
+
 def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     options = argparse.ArgumentParser()
     options.add_argument("address")
-    options.add_argument("what", choices=("light", "dark", "hand", "trouble"))
+    options.add_argument("what", choices=("light", "dark", "hand", "trouble", "calm"))
     options.add_argument("--shots", type=Path)
     given = options.parse_args()
     began = time.time()
@@ -651,7 +847,7 @@ def main() -> None:
         if given.what in ("light", "dark"):
             layout(bench, given.what)
         else:
-            {"hand": hand, "trouble": trouble}[given.what](bench)
+            {"hand": hand, "trouble": trouble, "calm": calm}[given.what](bench)
         ok("no errors on the page", not bench.errors, str(bench.errors[:3]))
         browser.close()
     print(f"{round(time.time() - began)} s")

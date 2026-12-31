@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './bits.jsx'
-import { clamp, FPS, pictureAt, plan, spanAt, standing, withCard } from './model.js'
+import { clamp, contentOf, FPS, pictureAt, plan, spanAt, standing, withCard } from './model.js'
 import { createStage } from '../stage/stage.ts'
 
 // The place in the reel. It changes 30 times a second, so it lives beside React: only what depends
@@ -40,16 +40,22 @@ function useScale(box, layer) {
   }, [])
 }
 
+const LATE = 10 // times that a picture is asked for, over some six minutes: the machine may be busy
+
 export function useStill(net, reel, place, late = 0) {
   const key = place ? `${place.src}/${place.frame}` : ''
   const [found, setFound] = useState({ reel: '', key: '', url: '' })
   useEffect(() => {
     if (!key) return
-    let live = true
+    let live = true, tries = 0, timer = 0
     const [source, frame] = key.split('/')
     const show = url => live && setFound({ reel, key, url })
+    const ask = () => net.still(reel, source, +frame).then(show, error => {
+      if (live && error.later && ++tries < LATE) timer = setTimeout(ask, Math.min(60000, 2500 * 2 ** tries))
+      else show('')
+    })
     // A hand that winds the reel passes many places: only the one it stops at is asked for.
-    const timer = setTimeout(() => net.still(reel, source, +frame).then(show, () => show('')), late)
+    timer = setTimeout(ask, late)
     return () => { live = false; clearTimeout(timer) }
   }, [net, reel, key])
   // In the player the picture before stays until the next one comes, if it is of the same film.
@@ -87,7 +93,8 @@ export function useDrawings(props, ready, frames) {
 
 export function Player({ net, reel, clock, video, loading, fontReady, t, children, big }) {
   const film = useRef(null), layer = useRef(null), box = useRef(null), stage = useRef(null)
-  const spans = useMemo(() => (video ? withCard(plan(reel.clips, video.pieces), reel, video) : []), [reel, video])
+  const content = contentOf(reel)
+  const spans = useMemo(() => (video ? withCard(plan(reel.clips, video.pieces), reel, video) : []), [content, video])
   const playing = useClock(clock, now => now.playing)
   const covered = useClock(clock, now => Boolean(spanAt(spans, now.frame)?.from != null))
   const place = useClock(clock, now => { const seen = covered ? null : pictureAt(reel, now.frame); return seen && now.playing ? holdOf(reel, seen, now.frame) : seen && placeKey(seen, seen.frame) })
@@ -99,7 +106,7 @@ export function Player({ net, reel, clock, video, loading, fontReady, t, childre
     if (!fontReady || !reel.stage) { stage.current = null; layer.current.textContent = ''; return }
     stage.current = createStage(layer.current, reel.stage)
     stage.current.seek(clock.frame)
-  }, [reel, fontReady])
+  }, [content, fontReady])
   useEffect(() => clock.hear(() => stage.current?.seek(clock.frame)), [clock])
 
   // The video follows the clock when it was moved by hand, and leads it while playing.
