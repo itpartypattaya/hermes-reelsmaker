@@ -372,6 +372,27 @@ def test_the_renderer_knows_where_somebody_speaks_without_words(bench):  # noqa:
     assert [clip["talk"] for clip in clips] == [[(15, 36)], [], []], "a cough is no speech"
 
 
+def test_a_draft_from_before_the_speech_was_heard_is_not_given_again(bench):  # noqa: F811
+    """The clip without words is quiet in it: nobody knew yet that somebody speaks there."""
+    from reelsmaker import jobs
+
+    def names():
+        kinds = ("draft", "final")
+        return {kind: jobs.result_path(bench.project, kind, bench.reel) for kind in kinds}
+
+    source = bench.reel.sources["s1"]
+    note = {"sha256": source["sha256"], "transcript": source["transcript"], "unheard": []}
+    path = bench.project.folder / "analysis" / "s1.json"
+    path.parent.mkdir(exist_ok=True)
+    bench.edit({"op": "add_clip", "src": "s1", "in": 45, "out": 81, "after": "end"})
+    before = names()
+    _write(path, {**note, "speech": [[5.0, 5.9]]})
+    assert names() == before, "what is spoken outside of the clip changes nothing in the reel"
+    _write(path, {**note, "speech": [[2.0, 2.9]]})
+    after = names()
+    assert all(after[kind] != before[kind] for kind in before)
+
+
 def test_the_loudness_of_a_film_is_measured_without_its_pictures(tmp_path, monkeypatch):
     path, said, real = film(tmp_path / "a.mp4", 1), [], sound.ffmpeg
 

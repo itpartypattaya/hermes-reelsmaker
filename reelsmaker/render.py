@@ -32,6 +32,7 @@ from . import environment, faces, framing, media, sound
 from .brand import Look, family, layout_of, mark_of
 from .chrome import PROFILE, Chrome, ChromeError, find_chromium, start
 from .framing import HEIGHT, WIDTH
+from .jobs import wordless_talk
 from .project import FPS, Project, ProjectError, Reel, _patiently
 from .schema import SCENES, accent_at, cover_accent
 from .sound import ALONE, LEVEL
@@ -124,7 +125,7 @@ def job_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
                 "in": first,
                 "out": last,
                 "speech": "from" in clip,
-                "talk": [] if "from" in clip else _talk(project, clip["src"], first, last),
+                "talk": wordless_talk(project, reel, clip),
                 "sound": bool(video and video.sound and clip.get("sound") != "off"),
             }
         )
@@ -157,19 +158,6 @@ def job_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
     if data.get("cover"):
         job["cover"] = _cover(project, reel, look, clips)
     return job
-
-
-def _talk(project: Project, source_id: str, first: int, last: int) -> list[tuple[int, int]]:
-    """Where somebody speaks in these frames of a film, counted from the first of them; [] when it
-    is too little to measure."""
-    from .jobs import analysis
-
-    note = analysis(project, source_id) or {}
-    spans = [(round(a * FPS) - first, round(b * FPS) - first) for a, b in note.get("speech", [])]
-    spans = [(max(0, a), min(last - first, b)) for a, b in spans]
-    spans = [span for span in spans if span[1] > span[0]]
-    enough = sum(b - a for a, b in spans) >= sound.LOCAL_MIN * FPS
-    return spans if enough else []
 
 
 def music_level(reel: Reel) -> float:
