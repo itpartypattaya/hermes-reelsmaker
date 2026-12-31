@@ -882,6 +882,28 @@ def test_a_name_from_the_lists_shows_what_was_heard_and_goes_back_by_hand(screen
     assert row["text"] == "чат джипити" and "heard" not in row
 
 
+def test_a_word_that_may_be_a_name_is_marked_until_somebody_decides(screen, empty):
+    said = "Мне нравится зум. Пишу в вацеп".split()
+    words = [(text, i * 0.4, i * 0.4 + 0.3) for i, text in enumerate(said)]
+    file = {"file": "sources/s1.mp4", "sha256": "a" * 64, "kind": "video", "frames": 90}
+    empty.edit(
+        {"op": "set", "lang": "ru"},
+        {"op": "add_source", **file, "transcript": empty.project.write_transcript(words)},
+        {"op": "add_clip", "src": "s1", "from": "w1", "to": "w6", "after": "end"},
+    )
+    shown = lambda: look(screen, empty)["clips"][0]["words"]  # noqa: E731
+    assert [word["text"] for word in shown() if word.get("doubt")] == ["зум."]
+    assert shown()[-1]["text"] == "WhatsApp", "this one is no question"
+    folder = empty.project.folder / "analysis"
+    folder.mkdir(exist_ok=True)
+    note = {"sha256": "a" * 64, "unsure": [["w3", 0.3]], "other": [["w3", 1, "шум."]]}
+    (folder / "s1.json").write_text(json.dumps(note), encoding="utf-8")
+    word = shown()[2]
+    assert word["doubt"] and word["other"]["other"] == "шум.", "both questions stay"
+    empty.edit({"op": "caption", "clip": "c1", "words": ["w3"], "text": "Zoom."})
+    assert not any(word.get("doubt") for word in shown())
+
+
 def test_the_words_of_a_second_model_are_shown_and_taken_by_hand(screen, talk):
     folder = talk.project.folder / "analysis"
     folder.mkdir(exist_ok=True)

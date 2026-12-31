@@ -23,6 +23,7 @@ def asked(text: str, lang: str = "ru", **more) -> list[str]:
 @pytest.mark.parametrize(
     ("said", "shown"),
     [
+        ("Скачай программу из Эпстара.", "Скачай программу из App Store."),
         ("Скачай из эпстора, а потом в телеграм.", "Скачай из App Store, а потом в Telegram."),
         ("Выложил в Фейсбуке и в ютубе", "Выложил в Facebook и в YouTube"),
         ("Чат джи пи ти написал текст", "ChatGPT написал текст"),
@@ -76,19 +77,138 @@ def test_ordinary_words_are_left_alone(said):
     assert written(said) == said
 
 
-def test_a_word_with_two_meanings_is_a_question():
-    assert asked("Созвон в зуме, сайт на тильде.") == ["Zoom,", "Tilda."]
-    assert asked("Пишите нам в контакте") == ["ВКонтакте"]
-    assert asked("The clouds are linked in a chain", "en") == ["LinkedIn"]
+@pytest.mark.parametrize(
+    ("said", "shown"),
+    [
+        ("Созвонимся в зуме, сайт на тильде.", "Созвонимся в Zoom, сайт на Tilda."),
+        ("Заказал на озоне чехол", "Заказал на Ozon чехол"),
+        ("Слак и зум", "Slack и Zoom"),  # beside another name
+        ("Потом открой чат в GPT и задай вопрос", "Потом открой ChatGPT и задай вопрос"),
+        ("Скачайте приложение в Webster", "Скачайте приложение в App Store"),
+        ("Маркетолог сделал IB-тест", "Маркетолог сделал A/B-тест"),
+        ("Пиши мне в телеграмме, я в телеграмм", "Пиши мне в Telegram, я в Telegram"),
+        ("Подпишись, ссылка из телеграммы", "Подпишись, ссылка из Telegram"),
+        ("Прислали офер, а этот офер хорош", "Прислали оффер, а этот оффер хорош"),
+    ],
+)
+def test_the_words_around_tell_that_it_is_a_name(said, shown):
+    assert written(said) == shown
+    assert asked(said) == []
+
+
+@pytest.mark.parametrize(
+    "said",
+    [
+        "Навёл зум на картинку",
+        "Дыра в озоновом слое, пахнет озоном после грозы",
+        "Наведи курсор на кнопку",
+        "Клод Моне писал кувшинки",
+        "Удали чат в GPT, там пароли",
+        "Мой чат в GPT куда-то пропал",
+        "Приехали рано. Навёл зум. Созвонимся завтра",  # another sentence does not count
+        # Another word with the same beginning: a fraud is no offer, a cable is no messenger.
+        "Это афера, подписали договор",
+        "Он затеял аферу с клиентами компании",
+        "Эту аферу раскрыли, а оферту подписали",
+        "Аферы с вакансиями, об афере, аферой",
+        "Телеграмма пришла",
+        "Пришли телеграмму маме",
+        "Телеграммой сообщили о победе",
+        "Телеграмму принесли утром",
+        "Почтальон принёс две телеграммы",
+        "Мети двор, я не сорю деньгами",
+        "Приблизь зумом лицо актёра",
+        "Мистраль дует с севера",
+        "Поменяй лампу и флюс убери",
+        "Далай-лама в чате",
+        "Сисадмин пишет: инста прошла",
+    ],
+)
+def test_the_words_around_tell_that_it_is_an_ordinary_word(said):
+    assert written(said) == said
+    assert asked(said) == []
+
+
+def test_without_a_hint_or_with_two_that_disagree_it_is_a_question():
+    assert asked("Мне нравится зум") == ["Zoom"]
+    assert asked("В телеграмме говорилось о победе") == ["Telegram"]
+    assert asked("На созвоне в зуме картинка мутная") == ["Zoom"]
+    assert asked("Созвонимся завтра. Мне нравится зум") == ["Zoom"], "another sentence"
+    assert asked("The clouds and gemini", "en") == ["Gemini"]
+    assert asked("Скучаю, а этот зум созвон отменил, объектив разбит") == ["Zoom"]
+
+
+@pytest.mark.parametrize(
+    ("said", "shown"),
+    [
+        ("Скачай программу из Эпстера", "Скачай программу из App Store"),
+        ("Пиши в Вацеп, найдёшь в Линкидине", "Пиши в WhatsApp, найдёшь в LinkedIn"),
+        ("Снял на гапро, смотрю нитфликс", "Снял на GoPro, смотрю Netflix"),
+        ("Пишу в трец каждый день", "Пишу в Threads каждый день"),
+        ("Нейросеть Джимини и Капайлот", "Нейросеть Gemini и Copilot"),
+        ("Говорил с Марком Цукирбергом", "Говорил с Марком Цукербергом"),
+        ("Нашёл через Лен Кедин", "Нашёл через LinkedIn"),  # one name in two words
+        ("Модель с хакгингфейса", "Модель с Hugging Face"),  # two in one
+        ("Открой яндекс джепити", "Открой YandexGPT"),  # not Яндекс and a word
+        ("Дэдлайн завтра, дэдлайн горит", "Дедлайн завтра, дедлайн горит"),
+        ("Выложи в youtube и в figma", "Выложи в YouTube и в Figma"),
+    ],
+)
+def test_a_name_is_known_by_its_sound(said, shown):
+    assert written(said) == shown
+
+
+@pytest.mark.parametrize(
+    ("said", "lang"),
+    [
+        ("Это афера, сделай выбор и сунь в карман", "ru"),
+        ("Нужен теглайн и моушен для ролика", "ru"),
+        ("Настрой фид, проверь начало фида", "ru"),
+        ("Главная задача — делай надёжно", "ru"),
+        ("Бельгиец пытан серым кардиналом", "ru"),  # Билл Гейтс, Python, CRM
+        ("Купили айфоны, скачали нитфликсы", "ru"),
+        ("Нужны записи и копии кода", "ru"),  # CPC, CapCut
+        ("Как говорится, in a word, всё", "ru"),
+        ("Он сказал pick up the slack и ушёл", "ru"),
+        ("If one of them is an apps to the rescue", "en"),
+        ("OpenAI's model and the app's store page", "en"),
+        ("What this app does with AI express delivery", "en"),
+    ],
+)
+def test_words_that_only_sound_alike_are_left_alone(said, lang):
+    assert written(said, lang) == said
+    assert asked(said, lang) == []
+
+
+@pytest.mark.parametrize("lang", ["ru", "en"])
+def test_the_words_that_sound_like_names_were_looked_for_in_these_lists(lang):
+    """Without that a new form may turn an ordinary word into a name: run tools/ordinary.py."""
+    head = (spelling.LISTS / f"ordinary-{lang}.txt").read_text(encoding="utf-8").splitlines()[0]
+    assert head.endswith(f" {spelling.stamp()}")
+
+
+@pytest.mark.parametrize("lang", ["ru", "en"])
+def test_the_tables_of_neighbours_are_whole(lang):
+    names = {one.name for each in ("ru", "en") for one in spelling.entries(each)}
+    asked_about = {one.name for one in spelling.entries(lang) if one.ask}
+    near = spelling._near(lang)
+    assert {name.lstrip("!~") for name in near} <= names
+    assert asked_about <= {name.lstrip("!~") for name in near}
+    for name, (yes, no) in near.items():
+        assert no and (yes or name.startswith("!")), name
+        assert not set(yes) & set(no), name
+        for cue in yes + no:
+            assert re.fullmatch(r"[=+]?[\^_a-zа-я0-9' -]+", cue) and cue.count("_") <= 1, cue
 
 
 def test_the_instruction_answers_the_question():
-    said = "Созвон в зуме, сайт на тильде"
-    assert written(said, instruction="Ролик про Zoom и Tilda") == "Созвон в Zoom, сайт на Tilda"
-    assert written(said, instruction="Расскажи, как мы делаем сайт на Тильде") == (
-        "Созвон в зуме, сайт на Tilda"
+    said = "Мне нравится зум. И тильда"
+    assert asked(said) == ["Zoom.", "Tilda"]
+    assert written(said, instruction="Ролик про Zoom и Tilda") == "Мне нравится Zoom. И Tilda"
+    assert written(said, instruction="Расскажи, как мы работаем на Тильде") == (
+        "Мне нравится зум. И Tilda"
     )
-    assert asked("Клод Моне", instruction="Покажи картину Клода Моне") == ["Claude"]
+    assert written("Клод Моне", instruction="Покажи картину Клода Моне") == "Клод Моне"
 
 
 def test_the_name_of_the_brand_is_never_rewritten():
@@ -114,7 +234,8 @@ def test_all_names_in_russian_or_as_they_are_heard():
     )
     assert written(said, mode="heard") == said
     assert written("Навёл зум, поставил курсор", mode="russian") == "Навёл зум, поставил курсор"
-    assert asked("Навёл зум", mode="russian") == ["Зум"]
+    assert asked("Мне нравится зум", mode="russian") == ["Зум"]
+    assert written("Созвон в зуме", mode="russian") == "Созвон в Зуме"
     assert written("про элона маска", mode="russian") == "про Илона Маска"
 
 
@@ -129,6 +250,19 @@ def test_all_names_in_russian_or_as_they_are_heard():
         ("A cloud over the canvas", "A cloud over the canvas"),
         ("Get to the power point in the photo shop", "Get to the power point in the photo shop"),
         ("I google the eleven labs", "I google the eleven labs"),
+        # The recogniser writes these in small letters, 35 times of 36; Amazon and Zoom never.
+        ("Open the file in word", "Open the file in Word"),
+        ("I keep my tasks in notion", "I keep my tasks in Notion"),
+        ("We run ads on meta and instagram", "We run ads on Meta and Instagram"),
+        ("I write code in cursor", "I write code in Cursor"),
+        ("I posted it on threads", "I posted it on Threads"),
+        ("He is a man of his word", "He is a man of his word"),
+        ("In a word, the notion of time", "In a word, the notion of time"),
+        ("A cursor blinks on the screen", "A cursor blinks on the screen"),
+        ("She wears shorts, sews with threads", "She wears shorts, sews with threads"),
+        ("A whisper on the runway", "A whisper on the runway"),
+        ("Answer in WhatsApp threads", "Answer in WhatsApp threads"),
+        ("The llama spat, the oracle spoke", "The llama spat, the oracle spoke"),
     ],
 )
 def test_english(said, shown):
@@ -178,6 +312,6 @@ def test_an_editor_that_trims_the_ends_of_lines_does_no_harm(tmp_path, monkeypat
     monkeypatch.setattr(spelling, "LISTS", tmp_path)
     spelling.entries.cache_clear()
     try:
-        assert spelling.entries("ru") == (spelling.Entry("Kettle", "", ("кеттл",), ()),)
+        assert spelling.entries("ru") == (spelling.Entry("Kettle", "", "brand", ("кеттл",), ()),)
     finally:
         spelling.entries.cache_clear()

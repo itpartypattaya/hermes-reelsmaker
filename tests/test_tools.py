@@ -304,12 +304,12 @@ def test_names_are_told_when_the_speech_is_read_and_when_it_is_cut(host, plugin,
     opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
     root = Path(host.services.data_dir) / "projects"
     project = plugin.Project.open(root, opened["project"])
-    words = [("Наш", 0, 0.3), ("ютуб", 0.4, 0.7), ("и", 0.8, 0.9), ("зум.", 1, 1.3)]
+    words = [("Наш", 0, 0.3), ("ютуб.", 0.4, 0.7), ("Нужен", 0.8, 0.9), ("зум.", 1, 1.3)]
     file = {"file": "sources/s9.mp4", "sha256": "9" * 64, "kind": "video", "frames": 60}
     add = {"op": "add_source", **file, "transcript": project.write_transcript(words)}
     rev = plugin.edit_now(project, "agent", [add, {"op": "set", "lang": "ru"}])["rev"]
     read = host.call_tool("reelsmaker_read", {"source": "s2"})
-    assert read["names"] == [{"words": ["w2"], "heard": "ютуб", "written": "YouTube"}]
+    assert read["names"] == [{"words": ["w2"], "heard": "ютуб.", "written": "YouTube."}]
     assert read["names_to_ask"] == [{"words": ["w4"], "heard": "зум.", "written": "Zoom."}]
     assert "heard_otherwise" not in read
     note = {"sha256": "9" * 64, "words": 4, "unsure": [["w1", 0.3]], "other": [["w1", 1, "Ваш"]]}
@@ -320,4 +320,4 @@ def test_names_are_told_when_the_speech_is_read_and_when_it_is_cut(host, plugin,
     assert read["heard_otherwise"] == [{"words": ["w1"], "heard": "Наш", "other": "Ваш"}]
     clip = {"op": "add_clip", "src": "s2", "from": "w1", "to": "w4", "after": "end"}
     answer = host.call_tool("reelsmaker_edit", {"rev": rev, "edits": [clip]})
-    assert any("“ютуб” → “YouTube”" in note["text"] for note in answer["notes"])
+    assert any("“ютуб.” → “YouTube.”" in note["text"] for note in answer["notes"])
