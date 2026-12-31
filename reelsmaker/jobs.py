@@ -127,10 +127,8 @@ def result_path(project: Project, kind: str, reel: Reel, look: Look | None = Non
     shown: list = [montage(reel.data), {name: films[name] for name in sorted(used)}]
     if "brand" in reel.data:  # another colour of the brand is another reel
         shown.append((look or Look(project, reel.data["brand"])).mark())
-    if noto.installed(home_of(project)):
-        # a font that has come draws the characters otherwise
-        look = look or Look(project, reel.data.get("brand"))
-        shown += sorted(more_fonts(project, reel, look))
+    if kind != "base":  # a font that has come draws the characters otherwise, and it has none
+        shown += _more(project, reel, look)
     measured = [
         "failed" if faces.failed(project, source) else faces.known(project, source) is not None
         for source in (reel.sources[name] for name in sorted(used))
@@ -142,6 +140,23 @@ def result_path(project: Project, kind: str, reel: Reel, look: Look | None = Non
     what = json.dumps(shown, sort_keys=True).encode()
     mark = hashlib.sha256(what).hexdigest()[:6]
     return project.folder / "out" / f"{project.id}-{kind}-{rev}-{mark}{SUFFIX.get(kind, '.mp4')}"
+
+
+def _more(project: Project, reel: Reel, look: Look | None) -> list[str]:
+    if not noto.installed(home_of(project)):
+        return []
+    return sorted(more_fonts(project, reel, look or Look(project, reel.data.get("brand"))))
+
+
+def _drawn(project: Project, reel: Reel, look: Look | None = None) -> dict:
+    """What is known of the last drawing of this edit: `drawn`, the remarks, and its `fonts`."""
+    return _read(result_path(project, "base", reel, look).with_suffix(".json")) or {}
+
+
+def font_has_come(project: Project, reel: Reel, look: Look | None = None) -> bool:
+    """Whether this edit was drawn before a font for it was here, or while a damaged one was."""
+    note = _drawn(project, reel, look)
+    return bool(note) and note.get("fonts", []) != _more(project, reel, look)
 
 
 def start(
@@ -227,8 +242,9 @@ def _too_large(file: Path) -> bool:
 def _is_whole(project: Project, reel: Reel) -> bool:
     """Nothing is left to do for this edit: its base is there, what was drawn has been checked, and
     there are no faces that could be found now and could not be then."""
-    base = result_path(project, "base", reel)
-    if not base.exists() or "drawn" not in (_read(base.with_suffix(".json")) or {}):
+    if not result_path(project, "base", reel).exists() or "drawn" not in _drawn(project, reel):
+        return False
+    if font_has_come(project, reel):
         return False
     return not (_unmeasured(project, reel) and faces.model_path(project).exists())
 
@@ -251,9 +267,9 @@ def found(
     from . import checks
 
     out: dict = {}
-    note = _read(result_path(project, "base", reel, look).with_suffix(".json")) or {}
     written = checks.written(project, reel, look) if written is None else written
-    out["findings"] = [*written, *note.get("drawn", [])]
+    old = font_has_come(project, reel, look)
+    out["findings"] = [*written, *([] if old else _drawn(project, reel, look).get("drawn", []))]
     cover = result_path(project, "cover", reel, look)
     if cover.exists():
         out["cover"] = str(cover)
@@ -639,7 +655,8 @@ def _draw(project: Project, reel: Reel, kind: str, say: _Reporter) -> dict:
     render.tidy(folder, made.pop("used"))
     texts, title = made.pop("texts"), made.pop("title")
     drawn = checks.drawn(project, reel, texts, title, look, job.get("silent", ()))
-    _write(base.with_suffix(".json"), {"drawn": drawn})
+    fonts = sorted(job["stage"]["fonts"].get("more", []))  # one may have come meanwhile
+    _write(base.with_suffix(".json"), {"drawn": drawn, "fonts": fonts})
     # The base before this one stays: the Studio shows what was and what has become of it.
     bases = [file for file in out.parent.glob(f"{project.id}-base-*.mp4") if file != base]
     for old in sorted(bases, key=lambda file: file.stat().st_mtime)[:-1]:

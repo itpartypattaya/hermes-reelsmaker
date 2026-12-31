@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 import pytest
-from test_noto import borrowed, comes
+from test_noto import borrowed, comes, covering
 
 from reelsmaker import brand
 from reelsmaker.jobs import result_path
@@ -1027,6 +1027,23 @@ def test_a_font_that_has_come_reaches_the_screen_without_an_edit(screen, talk, m
         talk.edit({"op": "add_brief", "text": text})
     assert look(screen, talk)["last"]["before"]["stage"]["fonts"]["more"] == [name]
     assert fetched(screen, talk, name) == content
+
+
+def test_after_a_font_the_old_video_stays_and_an_update_is_offered(screen, talk, monkeypatch):
+    """The person has said yes to the font and looks at the Studio: the video vanished, as if there
+    had been no draft. It was drawn without the font, so it is not the finished one either."""
+    talk.edit({"op": "add_scene", "type": "hook", "at": "start", "props": {"text": "水壶"}})
+    video(talk, "base", talk.reel.rev)
+    note = result_path(talk.project, "base", talk.reel).with_suffix(".json")
+    note.write_text(json.dumps({"drawn": [], "fonts": []}), encoding="utf-8")
+    assert look(screen, talk)["phase"] == "draft"
+    noto = sys.modules[screen.backend.view.Engine.__module__].noto
+    comes(monkeypatch, brand.home_of(talk.project), "noto-sans-sc", covering("水壶"), noto)
+    reel = look(screen, talk)
+    assert reel["video"] and reel["phase"] == "stale"
+    (name,) = reel["stage"]["fonts"]["more"]
+    note.write_text(json.dumps({"drawn": [], "fonts": [name]}), encoding="utf-8")
+    assert look(screen, talk)["phase"] == "draft"
 
 
 # --- calm: long work, slow machines, things left behind ---------------------------------------

@@ -89,7 +89,7 @@ def _video(project: Project, rev: int, edit: int, files: dict, engine: Engine) -
         return None
     shown = edit if edit in files else max(files)
     reel = project.revision(shown)
-    current = shown == edit
+    current = shown == edit and not engine.font_has_come(project, reel)
     return {
         "file": shown,
         "rev": rev if current else shown,  # after an undo the old file shows the new revision
