@@ -30,3 +30,10 @@ test('every phrase the screen asks for exists', () => {
   assert.ok(asked.size > 50, 'the screen is read')
   assert.deepEqual([...asked].filter(key => !known.has(key)), [])
 })
+
+test('the question about the setup names everything that will be downloaded', () => {
+  for (const [lang, sizes] of [['en', ['450 MB', '40 MB', '0.2 MB']], ['ru', ['450 МБ', '40 МБ', '0,2 МБ']]]) {
+    const { setupLibraries, setupModel } = STRINGS[lang]
+    for (const size of sizes) assert.ok(`${setupLibraries} ${setupModel}`.includes(size), `${lang}: ${size}`)
+  }
+})
