@@ -1190,7 +1190,8 @@ var createStage = (host, P) => {
     const seen = [...on.flatMap((c) => c.boxes.map((h) => h.box)), ...b ? plates : [], ...P.debugCode ? bits : []];
     const whole = field.style.display === "block" || on.some(({ s }) => s.type === "cta");
     const box = whole ? [0, 0, 1080, 1920] : around(seen);
-    return { key: box ? root.innerHTML.replace(/src="data:[^"]*"/g, "") : "", box };
+    const drawn = () => [...root.children].filter((e) => e.style.display !== "none").map((e) => e.outerHTML).join("");
+    return { key: box ? drawn().replace(/src="data:[^"]*"/g, "") : "", box };
   };
   const around = (list) => {
     const o = root.getBoundingClientRect(), s = o.width / 1080 || 1;
@@ -5006,7 +5007,7 @@ var studio_default = `/* The Studio. The colours, faces and corners are the role
 .studio .btn:active{background:var(--portal-surface-control-pressed)}
 .studio .btn.pri{background:var(--portal-surface-brand);color:var(--portal-text-on-brand);box-shadow:none}
 .studio .btn.pri:hover{background:var(--portal-surface-brand-hover)}
-.studio .btn:disabled{background:var(--portal-surface-control);color:var(--portal-text-quaternary);box-shadow:inset 0 0 0 1px var(--portal-stroke-hairline)}
+.studio .btn:disabled,.studio .btn.pri:disabled{background:var(--portal-surface-control);color:var(--portal-text-quaternary);box-shadow:inset 0 0 0 1px var(--portal-stroke-hairline)}
 .studio .btn.sm{min-height:28px;padding:0 9px;font-size:12.5px}
 .studio .btn.sq{padding:0;width:28px}
 .studio .link{color:var(--portal-text-brand);font-weight:600;font-size:13px}
@@ -5197,7 +5198,7 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 .w:hover{background:var(--portal-surface-row-hover)}
 .w[data-on]{background:var(--portal-surface-brand);color:var(--portal-text-on-brand);box-shadow:0 0 0 2px var(--portal-surface-brand)}
 .w[data-doubt]{text-decoration:underline wavy var(--portal-status-attention) 1.5px;text-underline-offset:5px;text-decoration-skip-ink:none}
-.w[data-sel]{background:var(--portal-surface-brand-selected)}
+.w[data-sel]{background:var(--portal-surface-brand-selected);color:inherit}
 .gone{color:var(--portal-text-quaternary);text-decoration:line-through;font-size:15px;cursor:pointer}
 .gone:hover{color:var(--portal-text-primary)}
 .onscr{display:flex;gap:6px;align-items:baseline;font-size:13px;line-height:1.35;color:var(--st-scene);margin-bottom:3px}
