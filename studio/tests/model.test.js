@@ -60,7 +60,77 @@ test('an insert goes to the nearest word and keeps its length in words', () => {
   const moved = moveOver(reel(), insert, 113)
   assert.deepEqual(moved.edit, { op: 'change_insert', insert: 'i1', at: { clip: 'c3', from: 'w10', to: 'w11' } })
   assert.equal(moved.said, 'слово10')
-  assert.deepEqual(moveOver(reel(), insert, 122).edit.at, { clip: 'c3', from: 'w11', to: 'w11' }, 'only one word is left there')
+  assert.deepEqual(moveOver(reel(), insert, 122).edit.at, { clip: 'c3', from: 'w10', to: 'w11' }, 'it stops where both words still fit')
+})
+
+// c1: w1..w6, c2: w7..w12, no pause between them; then a silent shot of 60 frames; c4: w13..w20.
+const speech = () => {
+  const said = (clip, first, count, at) => ({ clip, src: 's1', at, n: count * 10, first: first * 10, words: Array.from({ length: count }, (_, i) => word(first + i, at + i * 10)) })
+  return { length: 260, footage: 260, cuts: [], inserts: [], scenes: [], clips: [said('c1', 1, 6, 0), said('c2', 7, 6, 60), { clip: 'c3', src: 's2', at: 120, n: 60, first: 20, words: [] }, said('c4', 13, 8, 180)] }
+}
+// Where the project puts an address, as Reel.frames of the core counts it.
+const put = (item, edit) => {
+  const all = speech(), at = [edit.at].flat(), edge = (part, end) => {
+    const clip = all.clips.find(each => each.clip === part.clip)
+    if ('frame' in part) return clip.at + (end ? part.to_frame : part.frame) - clip.first
+    const found = clip.words.find(each => each.id === (end ? part.to : part.from))
+    return end ? found.end : found.start
+  }
+  for (const [i, part] of at.entries()) if (i) { // the next part begins with its clip, the one before ends with its own
+    const before = at[i - 1], clip = all.clips.findIndex(each => each.clip === part.clip)
+    assert.equal(all.clips[clip - 1].clip, before.clip)
+    assert.equal(edge(part, false), all.clips[clip].at)
+    assert.ok('to' in before ? before.to === all.clips[clip - 1].words.at(-1).to : before.to_frame === all.clips[clip - 1].first + all.clips[clip - 1].n)
+  }
+  return { ...item, start: edge(at[0], false), end: edge(at.at(-1), true), at }
+}
+const title = put({ type: 'scene', scene: 'hook', id: 'g1' }, { at: { clip: 'c1', from: 'w1', to: 'w5' } })
+const wordsIn = item => speech().clips.flatMap(clip => clip.words).filter(each => each.start >= item.start && each.start < item.end).length
+
+test('a title taken to the end of its clip goes on into the next one and keeps its words', () => {
+  const moved = put(title, moveOver(speech(), title, 41).edit)
+  assert.deepEqual(moved.at, [{ clip: 'c1', from: 'w5', to: 'w6' }, { clip: 'c2', from: 'w7', to: 'w9' }])
+  assert.equal(moveOver(speech(), moved, 42).edit, null, 'put back on its own word it makes no revision')
+  assert.deepEqual(moveOver(speech(), moved, 0).edit.at, { clip: 'c1', from: 'w1', to: 'w5' })
+})
+
+test('at the end of the speech a title stops where all its words fit', () => {
+  assert.deepEqual(moveOver(speech(), title, 112).edit.at, { clip: 'c2', from: 'w8', to: 'w12' }, 'a silent shot comes next')
+  assert.deepEqual(moveOver(speech(), title, 9999).edit.at, { clip: 'c4', from: 'w16', to: 'w20' }, 'the reel ends')
+})
+
+test('the keys take a title through the whole reel and back, and it stays as long', () => {
+  let item = title
+  const seen = new Set()
+  for (const step of [1, -1]) {
+    for (let i = 0; i < 99; i++) {
+      const edit = stepOver(speech(), item, step)
+      if (!edit) break
+      const next = put(item, edit)
+      assert.ok((next.start - item.start) * step > 0, `${item.start} -> ${next.start}`)
+      item = next
+      seen.add([edit.at].flat()[0].clip)
+      if (item.at.every(part => part.from)) assert.equal(wordsIn(item), 5, JSON.stringify(item.at))
+      assert.ok(Math.abs(item.end - item.start - 48) <= 5, JSON.stringify(item.at))
+    }
+    assert.equal(item.start, step > 0 ? 210 : 0)
+  }
+  assert.deepEqual([...seen].sort(), ['c1', 'c2', 'c3', 'c4'])
+  assert.deepEqual(item.at, title.at)
+})
+
+test('a title that is longer than the speech left goes on over the silent shot', () => {
+  const edit = speech()
+  edit.clips = [edit.clips[2], edit.clips[0]].map((clip, i) => ({ ...clip, at: i * 60, words: clip.words.slice(0, 3).map(each => ({ ...each, start: each.start + 60, end: each.end + 60 })) }))
+  edit.length = edit.footage = 120
+  const long = { ...title, start: 5, end: 60, at: [{ clip: 'c3', frame: 25, to_frame: 80 }] }
+  const { at } = moveOver(edit, long, 110).edit
+  assert.deepEqual(at, [{ clip: 'c3', frame: 53, to_frame: 80 }, { clip: 'c1', from: 'w1', to: 'w3' }])
+})
+
+test('an insert whose film is shorter than its phrase still keeps the phrase', () => {
+  const held = { ...put(insert, { at: { clip: 'c1', from: 'w1', to: 'w5' } }), end: 20, held: 48 }
+  assert.deepEqual(moveOver(speech(), held, 62).edit.at, { clip: 'c2', from: 'w7', to: 'w11' })
 })
 
 test('an insert put back on its own word makes no revision', () => {
@@ -93,7 +163,7 @@ test('the keys lead through a silent shot and out of it on the other side', () =
 test('a word that a trim has taken away holds nothing', () => {
   const edit = reel()
   edit.clips[2].words[2].end = edit.clips[2].words[2].start
-  assert.equal(moveOver(edit, insert, 125).edit.at.from, 'w10')
+  assert.deepEqual(moveOver(edit, insert, 125).edit.at, { clip: 'c3', from: 'w9', to: 'w10' })
 })
 
 test('a fix of two words is left whole by a move', () => {

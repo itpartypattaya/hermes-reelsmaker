@@ -40,14 +40,16 @@ export function connect(ctx) {
   }
   const post = (path, body, timeoutMs) => ask(path, { method: 'POST', body: body ?? {}, ...(timeoutMs ? { timeoutMs } : {}) })
   // A file from byte `from` on, four pieces at a time: a far machine answers in 0.2 s, and one by one
-  // that adds up. `address` ends where the number of the first byte goes.
-  const pieces = async (address, from, size, say, signal) => {
-    const parts = []
-    let next = from, got = 0, over = false
+  // that adds up. `address` ends where the number of the first byte goes. `parts` are those that have
+  // come before the line broke.
+  const pieces = async (address, from, size, say, signal, parts = []) => {
+    let next = from, got = parts.reduce((sum, part) => sum + part.length, 0), over = false
+    if (got) say?.(Math.round((100 * got) / size))
     await Promise.all([0, 1, 2, 3].map(async () => {
       while (next < size && !over) {
         const at = next
         next += CHUNK
+        if (parts[(at - from) / CHUNK]) continue
         for (let tries = 0; ; tries++) {
           if (signal?.aborted) throw signal.reason
           if (over) return
@@ -68,6 +70,7 @@ export function connect(ctx) {
   }
   const pictures = new Map(), wanted = []
   const fonts = new Map()
+  let half = { name: '', parts: [] } // the video that is on its way: one at a time is enough
   let drawing = false
 
   // Pictures are asked for together: on the other side each question starts a process, half a second
@@ -128,7 +131,16 @@ export function connect(ctx) {
 
     // The whole file into memory. A stream shows its first frame sooner, but gets stuck when it is wound.
     async video(reel, kind, { file, size }, say, signal) {
-      return new Blob(await pieces(`/reel/${reel}/video/${kind}/${file}?at=`, 0, size, say, signal), { type: 'video/mp4' })
+      const address = `/reel/${reel}/video/${kind}/${file}?at=`, name = address + size
+      if (half.name !== name) half = { name, parts: [] }
+      const { parts } = half
+      try { await pieces(address, 0, size, say, signal, parts) } catch (error) {
+        // Refused or closed, it is not wanted any more; after a broken line it goes on from here.
+        if (half.parts === parts && (error instanceof Refused || signal?.aborted)) half = { name: '', parts: [] }
+        throw error
+      }
+      if (half.parts === parts) half = { name: '', parts: [] }
+      return new Blob(parts, { type: 'video/mp4' })
     },
 
     // `control.state` is changed from outside: 'go', 'pause', 'drop', and 'leave' when the Studio is

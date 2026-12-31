@@ -69,7 +69,18 @@ export function Manual({ studio, note, selected, select, zoom, setZoom, edit, ma
   const card = hasCard(reel) && find(reel, reel.scenes.find(scene => scene.fixed === 'end')?.id)
 
   useEffect(() => {
-    const place = () => { if (head.current) head.current.style.left = `${(clock.frame / length) * 100}%` }
+    // While it plays, a cursor that leaves the part in view takes the tracks along. Scrolled away by
+    // hand it is let go, and so it is while a block is in the hand: the block would slip from it.
+    let was = clock.frame, playing = false, jumps = clock.jumps
+    const place = () => {
+      if (!head.current) return
+      head.current.style.left = `${(clock.frame / length) * 100}%`
+      const box = scroll.current, at = frame => (frame / length) * box.scrollWidth - box.scrollLeft, seen = x => x >= 0 && x < box.clientWidth
+      if (clock.playing && box.scrollWidth > box.clientWidth && !seen(at(clock.frame)) && (!playing || jumps !== clock.jumps || seen(at(was))) && !lanes.current.querySelector('[data-drag]')) box.scrollLeft += at(clock.frame) - box.clientWidth * 0.1
+      was = clock.frame
+      playing = clock.playing
+      jumps = clock.jumps
+    }
     place()
     return clock.hear(place)
   }, [clock, length])

@@ -52,6 +52,8 @@ export function useStill(net, reel, place, late = 0) {
     const show = url => live && setFound({ reel, key, url })
     const ask = () => net.still(reel, source, +frame).then(show, error => {
       if (live && error.later && ++tries < LATE) timer = setTimeout(ask, Math.min(60000, 2500 * 2 ** tries))
+      // Until the libraries are here, however long that takes: the answer costs the machine nothing.
+      else if (live && error.code === 'no_libraries') timer = setTimeout(ask, 5000)
       else show('')
     })
     // A hand that winds the reel passes many places: only the one it stops at is asked for.
