@@ -23,7 +23,7 @@ from collections.abc import Iterable, Iterator
 from pathlib import Path
 from typing import Any
 
-from . import environment, faces, fetch, letters, noto, spelling, tinyasr
+from . import color, environment, faces, fetch, letters, noto, spelling, tinyasr
 from .brand import Look, home_of
 from .ops import EditRefused, edit_now, names_in, with_names
 from .project import FPS, Project, ProjectError, Reel, _patiently, _try_lock, _unlock, _write
@@ -134,6 +134,8 @@ def result_path(project: Project, kind: str, reel: Reel, look: Look | None = Non
         for source in (reel.sources[name] for name in sorted(used))
     ]
     shown.append(measured)  # a title stands elsewhere once the faces are known
+    if corrected := color.seen(project, reel):  # without a light the auto colour changes nothing
+        shown.append({"light": corrected})
     talk = [wordless_talk(project, reel, clip) for clip in reel.data["clips"]]
     if any(talk):  # and such a clip sounds otherwise once somebody has listened to it
         shown.append(talk)
@@ -643,6 +645,7 @@ def _draw(project: Project, reel: Reel, kind: str, say: _Reporter) -> dict:
     from . import checks, render
 
     _find_faces(project, reel, say)
+    color.find(project, reel, say)
     look = Look(project, reel.data.get("brand"))  # one for all: it may be changed meanwhile
     out = result_path(project, kind, reel, look)
     out.parent.mkdir(exist_ok=True)

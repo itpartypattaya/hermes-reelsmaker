@@ -351,6 +351,7 @@ def test_the_renderer_leaves_word_of_the_fonts_it_drew_with(root, monkeypatch):
 
         monkeypatch.setattr(render, "render", made)
         monkeypatch.setattr(render.media, "probe", lambda path: None)
+        monkeypatch.setattr(jobs.color, "find", lambda *_: None)  # there is no film to look at
         jobs._draw(bench.project, bench.reel, "draft", lambda **news: None)
 
     draw()

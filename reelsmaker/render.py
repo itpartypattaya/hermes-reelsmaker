@@ -28,7 +28,7 @@ from typing import Any
 
 import psutil
 
-from . import environment, faces, framing, media, sound
+from . import color, environment, faces, framing, media, sound
 from .brand import Look, family, layout_of, mark_of
 from .chrome import PROFILE, Chrome, ChromeError, find_chromium, start
 from .framing import HEIGHT, WIDTH
@@ -113,6 +113,9 @@ def job_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
             "matrix": video.matrix if video else "",
             "moves": video.moves if video else 0,
         }
+        # The filter itself: a piece is made anew when it changes, and is as before without it.
+        if filters := color.in_film(color.of(project, reel, item, first, last)):
+            out["color"] = filters
         placed = framing.shot(project, reel, item, first, last, layout)
         return out | {k: placed[k] for k in ("window", "aim", "camera") if k in placed}
 
@@ -329,10 +332,11 @@ def fitted(item: dict) -> str:
     fill = f"crop={wide}:{high}:(iw-ow)*{item['aim'][0]}:(ih-oh)*{item['aim'][1]}"
     if fit == "contain":
         fill = f"pad={wide}:{high}:(ow-iw)/2:(oh-ih)/2"
+    coloured = f",{item['color']},{BT709}" if "color" in item else ""
     return (
         f"scale={wide}:{high}:force_original_aspect_ratio={scale}:force_divisible_by=2:"
         "flags=bicubic+accurate_rnd+full_chroma_int:out_color_matrix=bt709:out_range=tv,"
-        f"{fill},setsar=1,format=yuv420p,{BT709}"
+        f"{fill},setsar=1,format=yuv420p,{BT709}{coloured}"
     )
 
 

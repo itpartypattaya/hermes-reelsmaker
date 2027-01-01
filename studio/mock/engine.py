@@ -15,11 +15,14 @@ import threading
 import time
 from pathlib import Path
 
+from PIL import Image
+
 FPS = 30
 
 
 def make(view, tempo: float = 0.4):
     real = sys.modules[view.Engine.__module__]
+    color = real.color
 
     class FakeEngine(view.Engine):
         def __init__(self):
@@ -152,11 +155,19 @@ def make(view, tempo: float = 0.4):
 
         def stills(self, project, wanted):
             for path, frame, out in wanted:
+                place, _, shade = str(frame).partition(":")
                 if path.suffix in (".jpg", ".png"):
                     out.write_bytes(path.read_bytes())
+                    self._paint(out, shade)
                     continue
-                command = ["ffmpeg", "-v", "error", "-y", "-ss", f"{frame / FPS + 0.001:.4f}"]
+                command = ["ffmpeg", "-v", "error", "-y", "-ss", f"{int(place) / FPS + 0.001:.4f}"]
                 command += ["-i", str(path), "-frames:v", "1", "-q:v", "5", str(out)]
                 subprocess.run(command, stdin=subprocess.DEVNULL)
+                self._paint(out, shade)
+
+        def _paint(self, out: Path, shade: str) -> None:
+            if shade:
+                with Image.open(out) as plain:
+                    color.painted(plain.convert("RGB"), color.from_short(shade)).save(out, "JPEG")
 
     return FakeEngine()

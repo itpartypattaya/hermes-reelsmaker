@@ -103,6 +103,10 @@ def _video(project: Project, rev: int, edit: int, files: dict, engine: Engine) -
         "footage": reel.footage,
         "length": reel.length,
         "pieces": _pieces(project, reel, engine),
+        "shades": {
+            row["id"]: row["shade"]
+            for row in _over(project, reel, "inserts", reel.layout(), engine)
+        },
     }
 
 
@@ -113,6 +117,7 @@ def _pieces(project: Project, reel: Reel, engine: Engine) -> list[dict]:
         piece = {"clip": clip["id"], "at": reel.starts[clip["id"]], "n": last - first}
         piece |= {"src": clip["src"], "kind": reel.sources[clip["src"]]["kind"], "first": first}
         piece["aim"] = engine.aim(project, reel, clip, first, last)
+        piece["shade"] = engine.shade(project, reel, clip, first, last)
         out.append({**piece, "fit": clip.get("fit", "cover")})
     return out
 
@@ -134,6 +139,7 @@ def _still_part(project: Project, reel: Reel, engine: Engine) -> dict:
         "scenes": _over(project, reel, "scenes", layout, engine),
         "inserts": _over(project, reel, "inserts", layout, engine),
         "music": _music(reel, engine),
+        "color": reel.data.get("color", {}),
         "findings": engine.written(project, reel),
         "brief": _brief(reel, layout),
         "sources": _sources(project, reel, engine),
@@ -172,7 +178,7 @@ def _clips(project: Project, reel: Reel, engine: Engine) -> list[dict]:
     others = {source: engine.otherwise(project, reel, source) for source in reel.sources}
     out = []
     for piece, clip in zip(_pieces(project, reel, engine), reel.data["clips"], strict=True):
-        row = {**piece, "trim": clip["trim"]}
+        row = {**piece, "trim": clip["trim"], "color": clip.get("color", {})}
         # None: a photo stays for as long as one likes
         row["limit"] = reel.sources[clip["src"]].get("frames")
         row["words"] = _words(reel, clip, piece["at"], doubts[clip["src"]])
@@ -261,6 +267,8 @@ def _over(project: Project, reel: Reel, kind: str, layout: dict, engine: Engine)
             row["kind"] = reel.sources[item["src"]]["kind"]
             last = item["in"] + place["end"] - place["start"]
             row["aim"] = engine.aim(project, reel, item, item["in"], last)
+            row["shade"] = engine.shade(project, reel, item, item["in"], last)
+            row["color"] = item.get("color", {})
         if isinstance(item["at"], str):
             row["fixed"] = item["at"]
         else:
@@ -400,7 +408,9 @@ def _change(args: dict, change: dict) -> dict:
         return {"op": "undo", "to": change["to"]}
     if args["op"] == "set":
         names = ("music", "layout", "style", "highlight", "accent", "names", "brand", "cover")
-        row["fields"] = {k: v for k, v in args.items() if k in names}
+        row["fields"] = {k: v for k, v in args.items() if k in (*names, "color")}
+    elif "color" in args and args["op"] in ("look", "change_insert"):
+        row["color"] = True
     if "“" in change["text"]:  # the words that were cut, returned or shown instead
         row["said"] = change["text"].split("“", 1)[1].rsplit("”", 1)[0]
     return row
@@ -421,18 +431,19 @@ def _first_difference(
 def _frames(reel: Reel, pieces: list[dict]) -> list[tuple]:
     """What is seen in every frame: the picture under the graphics, the scenes, the caption."""
     out: list[list] = []
-    everywhere = [reel.data.get(name) for name in ("layout", "brand", "accent")]
+    everywhere = [reel.data.get(name) for name in ("layout", "brand", "accent", "color")]
     everywhere += [reel.data["captions"].get(name) for name in ("style", "highlight")]
     for piece, clip in zip(pieces, reel.data["clips"], strict=True):
-        look = repr([clip.get(name) for name in ("camera", "fit", "move")] + everywhere)
+        look = repr([clip.get(name) for name in ("camera", "fit", "move", "color")] + everywhere)
         out += [[piece["src"], piece["first"] + i, look] for i in range(piece["n"])]
     out += [["", 0, repr(everywhere)] for _ in range(reel.length - reel.footage)]
     layout = reel.layout()
     items = {item["id"]: item for item in reel.data["scenes"] + reel.data["inserts"]}
     for place in layout["inserts"]:
         item = items[place["id"]]
+        look = repr([item.get(name) for name in ("fit", "move", "color")] + everywhere)
         for i in range(place["start"], place["end"]):
-            out[i][:2] = [item["src"], item["in"] + i - place["start"]]
+            out[i][:3] = [item["src"], item["in"] + i - place["start"], look]
     for place in layout["scenes"]:
         for i in range(place["start"], place["end"]):
             out[i].append((items[place["id"]]["type"], repr(items[place["id"]]["props"])))
