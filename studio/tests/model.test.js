@@ -139,6 +139,8 @@ test('an insert put back on its own word makes no revision', () => {
 
 test('over a silent shot an insert holds on to frames of the source', () => {
   assert.deepEqual(moveOver(reel(), insert, 50).edit.at, { clip: 'c2', frame: 30, to_frame: 48 })
+  const short = { ...insert, start: 50, end: 68, at: [{ clip: 'c2', frame: 30 }] }
+  assert.equal(moveOver(reel(), short, 50).edit, null, 'the agent has named no end, and the place is the same')
 })
 
 test('the keys take an insert word by word', () => {

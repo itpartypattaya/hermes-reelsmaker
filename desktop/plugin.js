@@ -236,9 +236,10 @@ function moveOver(reel, item, frame) {
       start = fit(all.findLast((each) => each.at <= most) ?? all[0], most);
     end = start + long;
   }
-  const { at } = near([...reaches(reel, start, end)], (each) => Math.abs(each.end - end));
+  const { at, end: reached } = near([...reaches(reel, start, end)], (each) => Math.abs(each.end - end));
   const said = "from" in at[0] ? all.flatMap((each) => each.words).find((word) => word.start === start).text : "";
-  const stays = item.at?.length === at.length && at.every((part, i) => Object.keys(part).every((key) => item.at[i][key] === part[key]));
+  const same = start === item.start && reached === till;
+  const stays = same || item.at?.length === at.length && at.every((part, i) => Object.keys(part).every((key) => item.at[i][key] === part[key]));
   return { start, said, edit: stays ? null : { op: `change_${field}`, [field]: item.id, at: at.length > 1 ? at : at[0] } };
 }
 function stepOver(reel, item, step) {
@@ -3559,6 +3560,7 @@ function Knob({ name, said, min, max, value, editable, send }) {
   useEffect3(() => setNow(value), [value]);
   const save = async () => {
     clearTimeout(timer.current);
+    timer.current = 0;
     if (now === value || sent.current)
       return;
     if (!editable)
@@ -3574,7 +3576,10 @@ function Knob({ name, said, min, max, value, editable, send }) {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => last.current(), 600);
   };
-  useEffect3(() => () => clearTimeout(timer.current), []);
+  useEffect3(() => () => {
+    if (timer.current)
+      last.current();
+  }, []);
   return /* @__PURE__ */ jsxs5("label", {
     children: [
       name,
@@ -3588,6 +3593,7 @@ function Knob({ name, said, min, max, value, editable, send }) {
         disabled: !editable && !sent.current,
         onChange: (event) => setNow(+event.target.value),
         onPointerUp: save,
+        onPointerCancel: save,
         onKeyUp: later,
         onBlur: save
       })
@@ -3990,7 +3996,7 @@ function Studio({ ctx, net, news }) {
     net.video(reel.id, "base", wanted, setLoading, stop.signal).then((blob) => {
       if (stop.signal.aborted)
         return;
-      setVideo({ address, url: URL.createObjectURL(blob), blob, pieces: wanted.pieces, length: wanted.length, footage: wanted.footage });
+      setVideo({ address, url: URL.createObjectURL(blob), blob, pieces: wanted.pieces, shades: wanted.shades, length: wanted.length, footage: wanted.footage });
       setLoading(null);
     }, (error) => {
       if (stop.signal.aborted)

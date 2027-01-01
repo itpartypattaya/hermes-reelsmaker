@@ -246,9 +246,10 @@ export function moveOver(reel, item, frame) {
     if (start > most) start = fit(all.findLast(each => each.at <= most) ?? all[0], most) // too little is left there
     end = start + long
   }
-  const { at } = near([...reaches(reel, start, end)], each => Math.abs(each.end - end))
+  const { at, end: reached } = near([...reaches(reel, start, end)], each => Math.abs(each.end - end))
   const said = 'from' in at[0] ? all.flatMap(each => each.words).find(word => word.start === start).text : ''
-  const stays = item.at?.length === at.length && at.every((part, i) => Object.keys(part).every(key => item.at[i][key] === part[key]))
+  const same = start === item.start && reached === till // the agent may have written its address in another way
+  const stays = same || item.at?.length === at.length && at.every((part, i) => Object.keys(part).every(key => item.at[i][key] === part[key]))
   return { start, said, edit: stays ? null : { op: `change_${field}`, [field]: item.id, at: at.length > 1 ? at : at[0] } }
 }
 

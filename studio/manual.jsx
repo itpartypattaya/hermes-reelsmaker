@@ -248,6 +248,7 @@ function Knob({ name, said, min, max, value, editable, send }) {
   // the same number again as soon as the person presses anything else.
   const save = async () => {
     clearTimeout(timer.current)
+    timer.current = 0
     if (now === value || sent.current) return
     if (!editable) return setNow(value) // the agent has begun its work meanwhile
     sent.current = true
@@ -258,6 +259,7 @@ function Knob({ name, said, min, max, value, editable, send }) {
   const last = useRef(save)
   last.current = save
   const later = () => { clearTimeout(timer.current); timer.current = setTimeout(() => last.current(), 600) }
-  useEffect(() => () => clearTimeout(timer.current), [])
-  return <label>{name}: {said(now)}<input type="range" min={min} max={max} value={now} disabled={!editable && !sent.current} onChange={event => setNow(+event.target.value)} onPointerUp={save} onKeyUp={later} onBlur={save} /></label>
+  // Escape right after a key puts the knob away: what was set is saved all the same
+  useEffect(() => () => { if (timer.current) last.current() }, [])
+  return <label>{name}: {said(now)}<input type="range" min={min} max={max} value={now} disabled={!editable && !sent.current} onChange={event => setNow(+event.target.value)} onPointerUp={save} onPointerCancel={save} onKeyUp={later} onBlur={save} /></label>
 }

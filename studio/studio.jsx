@@ -117,7 +117,7 @@ export function Studio({ ctx, net, news }) {
     fail('video', false)
     net.video(reel.id, 'base', wanted, setLoading, stop.signal).then(blob => {
       if (stop.signal.aborted) return
-      setVideo({ address, url: URL.createObjectURL(blob), blob, pieces: wanted.pieces, length: wanted.length, footage: wanted.footage })
+      setVideo({ address, url: URL.createObjectURL(blob), blob, pieces: wanted.pieces, shades: wanted.shades, length: wanted.length, footage: wanted.footage })
       setLoading(null)
     }, error => {
       if (stop.signal.aborted) return

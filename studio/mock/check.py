@@ -644,6 +644,31 @@ def colour(bench: Bench) -> None:
     page.wait_for_timeout(600)
     ok("and is not when the mark is taken off", raw("color") is None, str(raw("color")))
 
+    place = bench.look(reel)["inserts"][0]
+    middle = (place["start"] + place["end"]) / 2 / bench.look(reel)["length"]
+    ruler = page.locator(".ruler").bounding_box()
+    page.click(".blk[data-id=i1]")
+    page.mouse.click(ruler["x"] + ruler["width"] * middle, ruler["y"] + 6)
+    page.wait_for_timeout(600)
+    before = page.evaluate(WARM)
+    ok("an insert is shown by the video too", before["seen"] == "VIDEO", str(before))
+    if not page.locator(".colour[open]").count():
+        page.click(".colour summary")
+    knob = page.locator(".colour[data-of=i1] input[type=range]").first
+    knob.focus()
+    for _ in range(4):
+        page.keyboard.press("PageUp")
+    page.wait_for_function(f"({WARM})().seen === 'IMG'", timeout=15000)
+    page.wait_for_timeout(1500)
+    now = page.evaluate(WARM)
+    ok("and its new colour on a pause", now["warm"] > before["warm"] + 10, f"{before} {now}")
+    rev = raw("rev")
+    knob.focus()
+    page.keyboard.press("PageDown")
+    page.keyboard.press("Escape")
+    page.wait_for_timeout(1000)
+    ok("what a key has set is saved though Escape follows", raw("rev") == rev + 1)
+
 
 def trouble(bench: Bench) -> None:
     no_files(bench)
