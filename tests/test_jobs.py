@@ -126,7 +126,8 @@ def test_a_work_that_keeps_dying_is_not_started_for_ever(slow):
     assert len(slow.started) == jobs.TRIES
 
 
-def test_a_work_that_said_why_it_died_is_not_blamed_on_the_memory(slow):
+def test_a_work_that_said_something_before_it_died_is_quoted_first(slow):
+    """Its words may be the reason, or a warning of a library: then the memory is still a hint."""
     folder = slow.project.folder / "jobs"
     folder.mkdir(exist_ok=True)
     (folder / "worker.log").write_text("OSError: No space left on device\n", encoding="utf-8")
@@ -135,7 +136,7 @@ def test_a_work_that_said_why_it_died_is_not_blamed_on_the_memory(slow):
     jobs._write(folder / "state.json", {**state, "tries": jobs.TRIES, "at": long_ago})
     answer = jobs.go_on(slow.project)
     assert answer["state"] == "failed"
-    assert "No space left" in answer["error"] and "memory" not in answer["error"]
+    assert 0 < answer["error"].index("No space left") < answer["error"].index("memory")
 
 
 def test_stop_stops_and_says_so(slow):

@@ -53,6 +53,9 @@ LAMPS = 3  # so many times brighter than the middle: lamps in the dark, and not 
 # Haze: the darkest places against the brightest, and how much colour there is. In the first range
 # it comes in, in the second it is over.
 VEIL, COLOUR = (0.2, 0.4), (0.15, 0.3)
+# A recording of a screen: so much of it is of one colour, to the FLAT of 255. Filmed pictures have
+# a fifth at the most, and that in the night.
+SCREEN, FLAT = 0.3, 3
 # The skin of all people lies on one line, whatever its depth: blue falls by about 0.6 of what red
 # rises. By less than this it is lilac.
 SKIN = 0.55
@@ -70,6 +73,7 @@ class Look(NamedTuple):
     people: float = 0.0  # the share of the picture that is of the colour of skin
     red: float | None = None  # of that skin, against its green, in powers of two
     blue: float | None = None
+    flat: float = 0.0  # the share of the picture that is of one colour
 
 
 SAME = (45, 45, 0.25)  # looks closer than this are of the same light
@@ -189,6 +193,11 @@ def look_at(picture: Any) -> Look:
     dark, level, top = (float(value) for value in np.quantile(luma, (0.05, 0.5, 0.95)))
     colour = (pixels.max(axis=1) - pixels.min(axis=1)) / (pixels.max(axis=1) + 0.02)
     about = {"lamps": top / (level + 0.004), "veil": dark / (top + 0.004)}
+    kinds, of_kind, many = np.unique(
+        (pixels * 31).astype(int), axis=0, return_inverse=True, return_counts=True
+    )
+    most = pixels[of_kind.reshape(-1) == many.argmax()].mean(axis=0)
+    about["flat"] = float((np.abs(pixels - most).max(axis=1) <= FLAT / 255).mean())
     about |= {"colour": float(np.mean(colour)), "people": float(skin.mean())}
     if about["people"] >= SEEN:  # a person before a dark wall is lit well enough
         level = max(level, float(np.median(luma[skin])))
@@ -266,8 +275,11 @@ def gathered(looks: list) -> tuple[list[int], list[Look]]:
 def correction(look: Look) -> dict:
     """What takes the picture back to the ordinary, within its limits.
 
-    A blue light is not corrected: a sky in the window looks the same, and turns beige.
+    A blue light is not corrected: a sky in the window looks the same, and turns beige. Neither is
+    a screen: a dark editor and a white page are meant so.
     """
+    if look.flat >= SCREEN:
+        return {}
     haze = _part(look.veil, *VEIL) * (1 - _part(look.colour, *COLOUR))
     warmth, tint = look.warmth or 0, look.tint or 0
     want = {"warmth": -max(0, warmth), "tint": -tint if abs(tint) >= FAINT else 0}
@@ -390,7 +402,8 @@ def find(project: Project, reel: Reel, say: Callable[..., None]) -> None:
 
 def measure(path: Path, photo: bool, say: Callable[..., None] = lambda **state: None) -> list[Look]:
     """One look for every second of a film, at its last whole picture: those are read without the
-    ones between them, an hour in seconds."""
+    ones between them, an hour in seconds. Where there are hardly any, as in what a messenger or a
+    browser has written, the film is read through."""
     import numpy as np
 
     from . import media, render
@@ -406,5 +419,7 @@ def measure(path: Path, photo: bool, say: Callable[..., None] = lambda **state: 
         way = ["-skip_frame", "nokey"]
     command = [*way, "-i", str(path), "-map", "0:V:0", "-vf", chain, "-f", "rawvideo", "pipe:1"]
     raw = render.run(command, 1800, "the light of the film", say).stdout
+    if way and 2 * len(raw) < 3 * SIDE * SIDE * video.frames / FPS:
+        raw = render.run(command[len(way) :], 1800, "the light of the film", say).stdout
     pictures = np.frombuffer(raw, np.uint8).reshape(-1, SIDE * SIDE, 3)
     return [look_at(picture) for picture in pictures]

@@ -395,9 +395,9 @@ def go_on(project: Project, python: str = sys.executable) -> dict:
         why += "again."
         log = _file(project, "worker.log")
         if log.exists() and log.stat().st_mtime >= state["at"]:
-            # A work killed for want of memory says nothing. This one did.
+            # Its last words may be the reason, and may be a warning that means nothing.
             said = log.read_text(encoding="utf-8", errors="replace").strip()[-300:]
-            why = f"The last it said: {said}" if said else why
+            why = f"The last it said: {said}\nIf that tells nothing: {why}" if said else why
         error = f"The work was cut off {TRIES} times in a row. {why}"
         return {**state, "state": "failed", "error": error}
     again = {"tries": tries, "rev": state["rev"], **state["options"]}

@@ -273,6 +273,25 @@ def test_the_brand_of_one_person_does_not_dress_the_reels_of_another(home):
     assert brand.default(home, "telegram:1") == "tea"
 
 
+def test_the_first_brand_a_person_saves_dresses_their_own_reels(home):
+    """It was saved beside the one of the owner of Hermes, and the reels went on wearing that."""
+    brand.save(home, "kettle", {"colors": GREEN})
+    shown = brand.save(home, "tea", {"colors": GREEN}, "telegram:1")
+    assert shown["default"] and brand.default(home, "telegram:1") == "tea"
+    assert brand.default(home) == "kettle"
+    brand.save(home, "cup", {"colors": GREEN}, "telegram:1")
+    assert brand.default(home, "telegram:1") == "tea", "a second one waits to be chosen"
+
+
+def test_the_owner_of_hermes_does_not_wear_the_brand_of_a_guest(home):
+    brand.save(home, "tea", {"colors": GREEN}, "telegram:1")
+    assert brand.default(home) == "tea", "one person, now in a messenger, now at the computer"
+    brand.save(home, "cup", {"colors": GREEN}, "telegram:2")
+    assert brand.default(home) == "", "which of the two is theirs nobody can tell"
+    brand.save(home, "kettle", {"colors": GREEN})
+    assert brand.default(home) == "kettle"
+
+
 def test_a_default_brand_of_the_alpha_is_still_the_default(home):
     brand.save(home, "kettle", {"colors": GREEN})
     (home / "brands" / "default").write_bytes(b"kettle")

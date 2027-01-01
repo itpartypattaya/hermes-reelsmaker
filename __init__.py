@@ -631,6 +631,7 @@ def _edit_now(ctx: ToolCall, project: Project, reel: Reel, page: int) -> dict:
             source = reel.sources[clip["src"]]
             seen = color.light(project, source, first, last)
             nothing = "nothing to correct" if seen else "measured with the next draft"
+            nothing = "could not be measured" if color.failed(project, source) else nothing
             row["auto_color"] = color.chosen(project, source, first, last) or nothing
         if "from" in clip:
             words, (lo, hi) = reel.words_of(clip), reel.units(clip)

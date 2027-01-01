@@ -1208,6 +1208,8 @@ def _signatures(reel: Reel) -> dict[str, Any]:
     signatures: dict[str, Any] = {name: data.get(name) for name in REEL_FIELDS}
     accent = schema.cover_accent(data)  # may come from the hook
     signatures["cover"] = [data.get("cover"), reel.cover_frame() is None, accent]
+    own = [item.get("color") for item in data["clips"] + data["inserts"]]
+    signatures["color"] = [data.get("color"), own]  # a clip may take away what the reel was given
     ids = [clip["id"] for clip in data["clips"]]
     over: dict[str, list] = {name: [] for name in ids}
     for element in data["scenes"] + data["inserts"]:

@@ -344,6 +344,31 @@ def test_a_grey_day_is_made_lighter_and_gets_no_colour_of_its_own():
         assert not {"warmth", "tint"} & set(tones)
 
 
+def screen(paper, ink, share: float = 0.3):
+    """A recording of a screen: most of it is of one colour, and lines of text stand on it."""
+    from scenes import SIDE
+
+    out = np.empty((SIDE, SIDE, 3))
+    out[:] = paper
+    dice = np.random.default_rng(3)
+    for row in range(8, SIDE - 8, 6):
+        out[row : row + 3, 6 : 6 + int(dice.uniform(0.3, 1.6) * share * SIDE)] = ink
+    return out
+
+
+@pytest.mark.parametrize(
+    ("paper", "ink"),
+    [((30, 30, 30), (200, 200, 190)), ((40, 42, 54), (120, 200, 140)), ((250,) * 3, (60, 90, 160))],
+    ids=["a dark editor", "a tinted one", "a white page"],
+)
+def test_a_screen_is_not_a_film_and_keeps_its_colours(paper, ink):
+    """A dark editor was called a dark picture, and the correction made it grey."""
+    for share in (0.05, 0.3):  # a few lines, and a screen full of them
+        small = screen(paper, ink, share).reshape(48, 2, 48, 2, 3).mean((1, 3))
+        look = color.look_at(small)
+        assert color.correction(look) == {} and color.told(look) == [], share
+
+
 def test_a_stage_in_the_dark_stays_dark_and_blue():
     from scenes import concert
 

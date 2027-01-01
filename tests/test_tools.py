@@ -79,6 +79,21 @@ def test_a_file_that_could_not_be_read_for_faces_is_not_one_that_waits(host, pho
     assert "cannot be read" in host.call_tool("reelsmaker_open", {})["sources"][0]["faces"]
 
 
+def test_a_colour_that_could_not_be_measured_is_not_promised_for_the_next_draft(host, photo):
+    opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
+    edits = [{"op": "add_clip", "src": "s1", "out": 90, "after": "end"}]
+    edits.append({"op": "set", "color": {"auto": True}})
+    host.call_tool("reelsmaker_edit", {"rev": opened["rev"], "edits": edits})
+    said = lambda: host.call_tool("reelsmaker_read", {})["phrases"][0]["auto_color"]  # noqa: E731
+    assert said() == "measured with the next draft"
+    (folder,) = (Path(host.services.data_dir) / "projects").glob("r-*")
+    reel = json.loads((folder / "reel.json").read_text(encoding="utf-8"))
+    note = {"sha256": reel["sources"][0]["sha256"], "failed": "it cannot be read to its end"}
+    (folder / "analysis").mkdir(exist_ok=True)
+    (folder / "analysis" / "s1-color.json").write_text(json.dumps(note), encoding="utf-8")
+    assert said() == "could not be measured"
+
+
 def test_an_outdated_edit_is_refused_in_words(host, photo):
     opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
     edits = [{"op": "add_clip", "src": "s1", "out": 90, "after": "end"}]

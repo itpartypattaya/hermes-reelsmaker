@@ -137,7 +137,9 @@ def default(home: Path, owner: str = "") -> str:
     chosen = _defaults(home)
     if owner:
         return chosen.get(owner) or chosen.get("", "")
-    return chosen.get("") or next(reversed(chosen.values()), "")
+    # One person writes from a phone and opens the Studio at the computer. Of two nobody can tell
+    # whose brand the one at the computer wants.
+    return chosen.get("") or (next(iter(chosen.values())) if len(chosen) == 1 else "")
 
 
 def rules(home: Path, slug: str, waiting: bool = False) -> str:
@@ -296,7 +298,7 @@ def save(home: Path, slug: str, fields: dict, owner: str = "") -> dict:
         raise BadBrand(f"{error}. The brand was not saved.") from error
     place.mkdir(parents=True, exist_ok=True)
     _write(place / "brand.json", data)
-    if not default(home, owner):
+    if owner not in _defaults(home):
         make_default(home, slug, owner)
     return show(home, slug, owner)
 
