@@ -838,6 +838,7 @@ def _names(project: Project, data: dict, words: list[str]) -> list[Found]:
         look.data.get("words"),
         look.data["name"],
         data["brief"]["text"],
+        data["captions"].get("meant"),
     )
 
 
@@ -985,7 +986,8 @@ def _set(draft: _Draft, args: dict) -> dict:
     fields = _without(args, "op")
     if not fields:
         raise Invalid("name at least one field to set")
-    fields.pop("names", None)
+    for name in ("names", "meant"):
+        fields.pop(name, None)
     if "style" in fields:
         draft.data["captions"] = _merged(draft.data["captions"], {"style": fields.pop("style")})
     if "highlight" in fields:  # null is the ordinary, and that is on
@@ -1014,7 +1016,14 @@ def _set(draft: _Draft, args: dict) -> dict:
     captions = draft.data["captions"]
     if "names" in args:
         captions["names"] = args["names"] or "official"
-    if {"names", "brand", "lang"} & set(args):  # all three have a say
+    if "meant" in args:
+        if strange := sorted(set(args["meant"] or {}) - spelling.known()):
+            raise Invalid(f"meant: {', '.join(strange)}: use a `name` of `names_to_ask` as it is")
+        said = _merged(captions.get("meant", {}), args["meant"]) if args["meant"] else {}
+        captions |= {"meant": said}
+        if not said:
+            del captions["meant"]
+    if {"names", "meant", "brand", "lang"} & set(args):  # all of them have a say
         before = [fix for fix in captions["edits"] if fix.get("auto")]
         captions["edits"] = [fix for fix in captions["edits"] if not fix.get("auto")]
         _write_names(draft, draft.order, before)
@@ -1275,6 +1284,7 @@ _MUSIC = schema.shape(
     },
 )
 _RECOLOUR = _or_null(schema.shape({}, {k: _or_null(v) for k, v in schema.COLOR.items()}))
+_ANSWERS = schema.each(_or_null(schema.flag))
 _STATE = schema.one_of("todo", "done", "failed")
 _TASK = {"state": _STATE, "by": schema.list_of(schema.name), "why": schema.text}
 
@@ -1394,6 +1404,7 @@ OPS: dict[str, tuple[Callable[[_Draft, dict], dict], Callable]] = {
                 "highlight": _or_null(schema.flag),
                 "accent": _or_null(schema.flag),
                 "names": _or_null(schema.one_of(*spelling.MODES)),
+                "meant": _or_null(_ANSWERS),
                 "cover": _or_null(
                     schema.shape({}, {k: _or_null(v) for k, v in _COVER_FIELDS.items()})
                 ),

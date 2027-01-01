@@ -1,6 +1,7 @@
 """Turning a file into words, with the recogniser replaced and everything around it real."""
 
 import sys
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -11,6 +12,7 @@ np = pytest.importorskip("numpy", reason="comes with faster-whisper")
 pytest.importorskip("faster_whisper", reason="the speech library is not installed")
 
 from reelsmaker import jobs, media, speech  # noqa: E402
+from reelsmaker.project import ProjectError  # noqa: E402
 
 pytestmark = needs_ffmpeg
 
@@ -239,3 +241,55 @@ def test_a_model_without_its_tokenizer_does_not_count(tmp_path, monkeypatch):
     assert speech.installed(tmp_path) == []
     (tmp_path / "tokenizer.json").touch()
     assert speech.installed(tmp_path) == list(speech.WHISPER)
+
+
+SLOWLY = """
+import os, time
+def download_model(name, **more):
+    if name == "small":
+        raise OSError("the disk is full")
+    for _ in range(60):
+        with open(os.environ["BLOBS"] + "/model.incomplete", "ab") as file:
+            file.write(bytes(100_000))
+        time.sleep(0.1)
+"""
+
+
+@pytest.fixture
+def hub(tmp_path, monkeypatch):
+    """The library that brings Whisper, in its place a slow one: 1 MB a second, for six seconds."""
+    utils = pytest.importorskip("faster_whisper.utils")
+    blobs, fake = tmp_path / "blobs", tmp_path / "path" / "faster_whisper"
+    blobs.mkdir()
+    fake.mkdir(parents=True)
+    (fake / "__init__.py").touch()
+    (fake / "utils.py").write_text(SLOWLY, encoding="utf-8")
+    monkeypatch.setenv("PYTHONPATH", str(fake.parent))
+    monkeypatch.setenv("BLOBS", str(blobs))
+    monkeypatch.setattr(speech, "_place", lambda name: blobs, raising=False)
+    here: dict = {}
+    exec(SLOWLY, here)
+    monkeypatch.setattr(utils, "download_model", here["download_model"])
+    return blobs
+
+
+def test_a_large_model_shows_how_far_it_is_and_can_be_stopped(hub, tmp_path):
+    """1.6 GB over half an hour: "Stop" did nothing, and the line stood at 0 %."""
+    seen = []
+
+    def tick(have: int) -> None:
+        seen.append(have)
+        if have > 300_000:
+            raise jobs.Stopped
+
+    with pytest.raises(jobs.Stopped):
+        speech.download("large-v3-turbo", tmp_path, tick)
+    assert seen == sorted(seen) and seen[0] < 300_000
+    came = (hub / "model.incomplete").stat().st_size
+    time.sleep(0.5)
+    assert (hub / "model.incomplete").stat().st_size == came, "it is stopped, what has come stays"
+
+
+def test_a_large_model_that_did_not_come_is_told_in_words(hub, tmp_path):
+    with pytest.raises(ProjectError, match="small did not come: .*the disk is full"):
+        speech.download("small", tmp_path)

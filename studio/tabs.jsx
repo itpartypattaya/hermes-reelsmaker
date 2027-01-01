@@ -1,7 +1,7 @@
 import { Fragment, useMemo, useRef, useState } from 'react'
 import { doneTasks, Gap, Score, Task } from './auto.jsx'
-import { Bar, cardOf, Icon, megabytes, nameOf } from './bits.jsx'
-import { allWords, clock as clockText, find, heard, plan, short, tenths, written } from './model.js'
+import { Bar, cardOf, Icon, linkSaid, megabytes, nameOf } from './bits.jsx'
+import { allWords, clock as clockText, find, heard, placesOf, plan, short, tenths, written } from './model.js'
 import { Player, useClock, useStill } from './player.jsx'
 
 export function Read({ studio, side, word, setWord, cuts = true, onCut, mark, edit }) {
@@ -24,8 +24,8 @@ export function Read({ studio, side, word, setWord, cuts = true, onCut, mark, ed
           onClick={() => { clock.seek(each.start); setWord?.(word === key ? '' : key) }} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); clock.seek(each.start); setWord?.(word === key ? '' : key) } }}>{each.text}</span></Fragment>
       })}</span>
       {gone(clip.at + clip.n)}</div>
-      {picked && !side && <div className="pop"><b>«{picked.text}»</b>{picked.heard && <span className="dim">{t('heardAs', picked.heard)}</span>}{picked.other ? <span className="dim">{t('otherwise', picked.other)}</span> : picked.doubt && <span className="dim">{t('unsure')}</span>}<div className="row">
-        <button className="btn sm" data-act="listen" disabled={!heard(spans, picked)} title={heard(spans, picked) ? undefined : t('listenLater')} onClick={() => { clock.seek(Math.max(0, picked.start - 15)); clock.play(true) }}><Icon name="play" />{t('listen')}</button><button className="btn sm" onClick={() => mark(picked.start, t('fixWord', picked.text), true)}>{t('fixInChat')}</button>{picked.other && edit && <button className="btn sm" data-act="takeOther" disabled={!editable} onClick={() => edit({ op: 'caption', clip: clip.clip, words: picked.other.words, text: picked.other.other })}>{t('takeOther')}</button>}{picked.heard && edit && <button className="btn sm" data-act="asHeard" disabled={!editable} onClick={() => edit({ op: 'caption', clip: clip.clip, words: picked.words, text: null })}>{t('asHeard')}</button>}</div></div>}</div>
+      {picked && !side && <div className="pop"><b>«{picked.text}»</b>{picked.heard && <span className="dim">{t('heardAs', picked.heard)}</span>}{picked.other ? <span className="dim">{t('otherwise', picked.other)}</span> : picked.doubt && !picked.maybe && <span className="dim">{t('unsure')}</span>}{picked.maybe && <span>{t('maybeName', picked.maybe, placesOf(reel, picked.maybe))}</span>}<div className="row">
+        <button className="btn sm" data-act="listen" disabled={!heard(spans, picked)} title={heard(spans, picked) ? undefined : t('listenLater')} onClick={() => { clock.seek(Math.max(0, picked.start - 15)); clock.play(true) }}><Icon name="play" />{t('listen')}</button>{picked.maybe && edit && [true, false].map(is => <button key={String(is)} className="btn sm" data-act={is ? 'isName' : 'isWord'} disabled={!editable} onClick={() => edit({ op: 'set', meant: { [picked.maybe]: is } })}>{t(is ? 'isName' : 'isWord', picked.maybe)}</button>)}<button className="btn sm" onClick={() => mark(picked.start, t('fixWord', picked.text), true)}>{t('fixInChat')}</button>{picked.other && edit && <button className="btn sm" data-act="takeOther" disabled={!editable} onClick={() => edit({ op: 'caption', clip: clip.clip, words: picked.other.words, text: picked.other.other })}>{t('takeOther')}</button>}{picked.heard && edit && <button className="btn sm" data-act="asHeard" disabled={!editable} onClick={() => edit({ op: 'caption', clip: clip.clip, words: picked.words, text: null })}>{t('asHeard')}</button>}</div></div>}</div>
   })}{card && <div className="par"><span className="mono">{clockText(card.start)}</span><div className="txt"><div className="onscr">{t('card')}: <b>{card.text.replace(/\n/g, ' ')}</b></div></div></div>}</div>
 }
 
@@ -79,9 +79,10 @@ export function Upload({ t, lang, each, control, install }) {
 }
 
 // A remote agent may still run an older plugin than this screen: it sends no names.
-export function FilesTab({ studio, uploads, control, onFiles, install }) {
+export function FilesTab({ studio, uploads, control, onFiles, install, closeLost }) {
   const { t, reel, lang } = studio
   return <div className="wrap"><Drop t={t} onFiles={onFiles}><span className="dim">{t('bigFiles')}</span></Drop><ul className="list files">{uploads.map(each => <Upload t={t} lang={lang} each={each} control={control} install={studio.phase === 'setup' ? null : install} key={each.key} />)}
+    {(reel.lost ?? []).map(each => <li className="bad" data-lost={each.id} key={each.id}><span className="mono" /><span className="th"><Icon name="warn" /></span><span className="t name" title={each.name}>{short(each.name)}</span><span className="why">{t('linkFailed')}. {linkSaid(t, each.code)}</span><div className="acts"><button className="btn sm" disabled={studio.offline || Boolean(studio.saving)} onClick={() => closeLost(each.id)}>{t('close')}</button></div></li>)}
     {reel.sources.map(source => <li key={source.id}><span className="mono">{source.number}</span><Thumb studio={studio} source={source} /><span className="t name" title={(source.names ?? []).join(' / ') || undefined}>{(source.names ?? []).map(short).join(' / ') || t(source.kind)}</span><span className="mono">{[source.frames && t('seconds', tenths(source.frames, lang)), source.size != null && t('mb', megabytes(source.size, lang))].filter(Boolean).join(' · ')}</span>{(source.said || source.heard) && <span className="why">{source.said ? `«${source.said}»` : t(`heard.${source.heard}`)}</span>}</li>)}</ul>
     {reel.sources.length > 0 && <p className="hint">{t('numbers')}</p>}</div>
 }

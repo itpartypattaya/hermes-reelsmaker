@@ -102,6 +102,22 @@ test('an upload outlives a connection that is away for long', () => hurried(asyn
   assert.ok(said.includes('broken') && !said.includes('stumbled'))
 }))
 
+test('what is asked again after a break is one choice, and a file chosen once more is another', () => hurried(async () => {
+  const choices = []
+  let lost = 2
+  const { go } = sending(1000, async (path, { choice }) => {
+    if (path.endsWith('/upload')) return { upload: 'u-1', have: 1000 }
+    choices.push(choice)
+    if (lost-- > 0) throw new Error('fetch failed')
+    return { have: 1000, source: 's1' }
+  })
+  await go()
+  await go()
+  assert.equal(choices.length, 4)
+  assert.ok(choices[0] && choices[0].length <= 40)
+  assert.deepEqual(choices.map(each => each === choices[0]), [true, true, true, false])
+}))
+
 test('a picture that did not come says whether it is worth asking again', async () => {
   let answer
   const net = connect({ rest: async () => { if (answer instanceof Error) throw answer; return answer } })

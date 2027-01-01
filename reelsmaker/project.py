@@ -726,7 +726,8 @@ class Project:
         `change` gets the current reel and returns the new data, a result to report and, for an
         undo, the number of the revision whose edit comes back. `request` is stored with the
         revision: when the same command arrives again because its answer was lost, the answer is
-        given once more and the edit is not applied twice.
+        given once more and the edit is not applied twice. `taken_back` in it says that somebody
+        has undone the edit since.
         """
         if by not in AUTHORS:
             raise ProjectError(f"The author must be one of {', '.join(AUTHORS)}.")
@@ -749,7 +750,9 @@ class Project:
     def _answer_again(self, base_rev: int, by: str, request: Any, rev: int) -> dict:
         since = [self.entry(number) for number in range(max(base_rev, 0) + 1, rev + 1)]
         if since and base_rev >= 1 and (since[0]["by"], since[0]["request"]) == (by, request):
-            return {**since[0]["result"], "repeated": True, "unchanged": False}
+            gone = self._taken_back(since)
+            again = {**since[0]["result"], "repeated": True, "unchanged": False}
+            return {**again, **({"taken_back": gone} if gone else {})}
         authors = ", ".join(f"{entry['rev']} by {entry['by']}" for entry in since)
         raise Conflict(
             f"Nothing was changed: the edit was made for revision {base_rev}, the project is at "
@@ -758,6 +761,21 @@ class Project:
             base_rev,
             rev,
         )
+
+    @staticmethod
+    def _taken_back(since: list[dict]) -> dict | None:
+        """Whether the edit of the first of these revisions is not in the last one any more: the
+        undo that took it back, {rev, by}."""
+        first = since[0]["rev"]
+        if since[0]["same_as"] != first:  # no undo takes the instruction back
+            return None
+        has, gone = {first: True}, None
+        for entry in since[1:]:
+            rev, same = entry["rev"], entry["same_as"]
+            has[rev] = has.get(rev - 1 if same == rev else same, False)
+            if has[rev - 1] and not has[rev]:
+                gone = {"rev": rev, "by": entry["by"]}
+        return None if has[since[-1]["rev"]] else gone
 
     def _write_revision(
         self, data: dict, by: str, request: Any, result: dict | None, same_as: int

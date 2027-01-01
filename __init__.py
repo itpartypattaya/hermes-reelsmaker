@@ -226,6 +226,8 @@ def reelsmaker_open(
                 inbox.remember(opened, Path(name))
             except ProjectError as error:
                 refused.append(str(error))
+                if Path(name).suffix.lower() not in fetch.KNOWN:  # never one of ours: named once
+                    inbox.remember(opened, Path(name))
             jobs.keep_waiting(opened, drop=[name])
         again = False
         if instruction.strip():
@@ -265,6 +267,7 @@ def _download(ctx: ToolCall, project: Project, links: list[str]) -> list[str]:
             found.append({**file, "at": time.time()})
         except ProjectError as error:
             refused.append(f"{link}: {error}")
+            jobs.lose(project, link, link, error.code)
             jobs.keep_waiting(project, drop=[link])
     if found:
         # Before the start: the worker may be quick and put a link back.
@@ -612,7 +615,14 @@ def _source(project: Project, reel: Reel, source_id: str, page: int) -> dict:
     for name, run in names_in(project, reel.data, words.words):
         said = letters.joined(word.text for word in run)
         row = {"words": [word.id for word in run], "heard": said}
-        names["names" if name.sure else "names_to_ask"].append({**row, "written": name.text})
+        if name.sure:
+            names["names"].append({**row, "written": name.text})
+            continue
+        # One question for a name, however often it is said.
+        about = next((each for each in names["names_to_ask"] if each["name"] == name.name), None)
+        if about is None:
+            names["names_to_ask"].append(about := {"name": name.name, "places": []})
+        about["places"].append(row)
     names["heard_otherwise"] = jobs.heard_otherwise(project, reel, source_id)
     out |= {kind: rows for kind, rows in names.items() if rows and page == 1}
     if page == 1:
@@ -728,6 +738,12 @@ def reelsmaker_edit(
         for name in ("before", "after"):
             answer["length"][name] = round(answer["length"][name] / FPS, 1)
         answer["length_seconds"] = answer.pop("length")
+        if gone := answer.pop("taken_back", None):
+            answer["not_there_now"] = (
+                f"This very edit was made before as revision {answer['rev']} and undone in "
+                f"revision {gone['rev']} by the {gone['by']}. It was not made again. Read the "
+                "reel, and do not say that it is done."
+            )
         state = jobs.status(opened) or {}
         if state.get("state") in jobs.BUSY:
             answer["during"] = f"The edit is saved. Meanwhile {_going(state)}"

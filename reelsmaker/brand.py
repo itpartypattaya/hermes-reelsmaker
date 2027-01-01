@@ -480,12 +480,14 @@ def take_folder(home: Path, source: Path, owner: str = "") -> dict:
         if words(given.get(name)):
             fields[name] = words(given[name])
     banned = given.get("forbidden_words")
-    fields["forbidden_words"] = [
-        w for w in map(words, banned if isinstance(banned, list) else []) if w
-    ]
     cta = given.get("cta") if isinstance(given.get("cta"), dict) else {}
-    fields["contacts"] = [words(cta[k]) for k in ("site", "handle") if words(cta.get(k))]
-    for name in ("contacts", "words"):  # those of our own form
+    for name, rows in (
+        ("forbidden_words", banned if isinstance(banned, list) else []),
+        ("contacts", [cta.get("site"), cta.get("handle")]),
+    ):
+        if said := [row for row in map(words, rows) if row]:  # or what is known already stays
+            fields[name] = said
+    for name in ("contacts", "words", "layout", "style"):  # those of our own form
         if name in given:
             try:
                 _WORDS[name](given[name], name)
@@ -494,9 +496,6 @@ def take_folder(home: Path, source: Path, owner: str = "") -> dict:
                 left.append(str(error))
     if words(cta.get("text")):
         fields["cta"] = {k: words(cta[k]) for k in ("text", "small") if words(cta.get(k))}
-    for name in ("layout", "style"):
-        if name in given:
-            fields[name] = given[name]
     fields["logos"] = {}
     logos = given.get("logos") if isinstance(given.get("logos"), dict) else {}
     for role in ("on_dark", "on_light"):

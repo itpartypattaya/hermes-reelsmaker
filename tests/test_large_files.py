@@ -185,6 +185,26 @@ def test_one_bad_link_does_not_stop_the_other_and_is_named(host, disk):
     assert "files_waiting" not in answer
 
 
+def test_a_link_that_gave_nothing_is_remembered_until_it_does(host, disk, ours):
+    """The Studio shows it: the agent names it once in the chat and goes on with the next work."""
+    jobs, _ = ours
+    bad, good = disk.data, LINK.replace("a.mov", "b.mov")
+    disk.data = b"not a picture" * 1000
+    forbidden = "https://cloud.mail.ru/public/Ab1/Cd2"
+    answer = ask(host, new=True, files=[LINK, forbidden])
+    until(host, "done")
+    project = jobs.Project(folder_of(host, answer))
+    lost = {row["name"]: row["code"] for row in jobs.lost(project)}
+    assert lost == {forbidden: "address", "Вывеска.png": "bad_file"}
+    disk.data = bad
+    ask(host, files=[good])
+    assert until(host, "done")["work"]["taken"] == ["s1"]
+    assert len(jobs.lost(project)) == 2, "another file has come, these have not"
+    ask(host, files=[LINK])
+    until(host, "done")
+    assert [row["name"] for row in jobs.lost(project)] == [forbidden]
+
+
 def test_a_file_that_came_and_cannot_be_opened_is_named_as_the_person_knows_it(host, disk):
     disk.data = b"not a picture" * 1000
     ask(host, new=True, files=[LINK])
@@ -272,6 +292,20 @@ def test_a_file_that_still_grows_is_left_for_later(host):
     assert answer["taken"] == ["s1"]
     assert "a.png is still being copied" in answer["refused_files"][0]
     assert ask(host, from_inbox=True)["taken"] == ["s2"]
+
+
+def test_what_is_no_film_in_the_folder_is_named_once(host):
+    """A camera writes small files of its own beside every film."""
+    place = Path(ask(host, new=True)["inbox"])
+    picture(place / "a.png", 10)
+    (place / "GX010042.THM").write_bytes(b"its own")
+    answer = ask(host, from_inbox=True)
+    assert answer["taken"] == ["s1"]
+    assert "GX010042.THM" in answer["refused_files"][0]
+    picture(place / "b.png", 90)
+    answer = ask(host, from_inbox=True)
+    assert answer["taken"] == ["s2"]
+    assert "refused_files" not in answer
 
 
 def test_a_file_whose_end_is_missing_is_refused_and_offered_again(host):

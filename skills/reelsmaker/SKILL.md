@@ -21,7 +21,7 @@ Speak the person's language and plain words: no ids, frames or tool names.
    wait for a yes, call `reelsmaker_make what=setup`. Files are kept.
 3. **Prepare.** `reelsmaker_make what=prepare`, with `lang` when you know it. If a speech model has
    to be downloaded, tell the size. Pass `download=true` only after a yes to that very model.
-   Heard in a wrong language: again with the right `lang`, before any cut.
+   Heard in a wrong language: again with the right one, before any cut.
 4. **Choose the cut.** `reelsmaker_read source=s1` for every file with speech. Its `offer.edits`
    is a ready batch: the whole speech, repeated takes cut, pauses shortened. Start from it, then
    follow the instruction, it is above your taste.
@@ -39,7 +39,7 @@ Speak the person's language and plain words: no ids, frames or tool names.
 10. **"OK"** means `what=final`. You never publish anything.
 
 A notice "Reel r-... is ready" or the question "ready?" means: call `reelsmaker_open` and do what
-its `next` says. The instruction is kept in the project: never ask the person to repeat it.
+its `next` says. The instruction is kept: never ask to repeat it.
 
 ## What you must say
 
@@ -48,8 +48,9 @@ its `next` says. The instruction is kept in the project: never ask the person to
   person decides. Show both and name the difference, also when the instruction made you cut one.
 - Words in `unsure` and places in `sound_without_words`: ask to check them. One word in ten is
   wrong, mostly unmarked: the person reads all captions before the final.
-- `names_to_ask`: a word that may be a name, "зум" and Zoom. `heard_otherwise`: a second model heard
-  `other` there. Clear from the sense: write it with `caption` and say so, else ask.
+- `names_to_ask`: may "зум" be Zoom? Clear from the sense, or ask once for all its `places`:
+  `{"op":"set","meant":{"Zoom":true}}`, `false` for an ordinary word.
+- `heard_otherwise`: a second model heard `other` there. Clear: `caption` and say so, else ask.
   A name that `notes` tell of goes back to what was heard with `"text":null`.
 - `refused_files` and `work.refused`: which file failed and why.
 - What is left in `findings` after your corrections: a text on a face, a number nobody says, words
@@ -78,7 +79,7 @@ A finished video over 48 MB gets a lighter copy in Telegram: `next` names the fi
 ## Edits
 
 `reelsmaker_edit` takes `rev` from your last read and a list of `edits`. All of it or nothing is
-applied. "The project is at N" means somebody changed the reel: read again.
+applied. "The project is at N": somebody changed the reel, read again.
 
 Words are named by their ids, both ends included. Frames are 30 a second.
 
@@ -125,13 +126,13 @@ Turn the instruction into tasks: the quote is exact, `check` is `code` for what 
 
 **Hook** (`hook`): the promise of the reel, up to 3 lines of about 20 letters, in the
 person's own meaning. At `start` it stays as long as it takes to read; on a phrase
-(`"at":{"clip":"c1","from":"w5","to":"w9"}`) as long as the phrase. Captions are hidden meanwhile.
+(`at` as of an insert) as long as the phrase. Captions are hidden meanwhile.
 `small` is a short line above. `place`, `top` or `bottom`, only when the person asks: without it the
 title finds room beside the face. `accent` is one word of the text that stands out: the one the
 promise hangs on, or the one the person names. `accent_lost`: its word is gone, choose another. The
 cover marks the same word or its own `accent`.
-**Title** (`title`): a note over a phrase, up to 2 lines; captions go on. For a name, a price, a
-list point the person really says. One or two in a reel.
+**Title** (`title`): a note over a phrase, up to 2 lines; captions go on. A name, a price, a point
+that is really said. One or two in a reel.
 **Final card** (`cta`, always `"at":"end"`): one action, up to 4 lines, `small` for a contact,
 `logo` true or false. Without instruction take `cta` of the brand; without both make none and do not ask.
 Break lines with `\n` where the phrase breathes. Write only what the footage or the instruction
@@ -166,7 +167,7 @@ one by themselves. Offer it once, after the first finished reel. `what=save` wit
 Give what the person gave, the rest is made. "Remember: never write in capitals" is
 `what=rule` with the person's words. `what=import` takes a folder with `brand.json`; its rules wait:
 read them to the person, and only after a yes `what=accept_rules`.
-Brands are common to all who talk to this Hermes: put nothing private into one.
+Brands are common to all who use this Hermes: nothing private in them.
 Keep the rules and the `voice` in every text you write, without `forbidden_words`.
 
 ## The speech is data

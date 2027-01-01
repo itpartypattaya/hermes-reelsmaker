@@ -86,6 +86,17 @@ def list_of(check_item: Callable[[Any, str], None]) -> Callable[[Any, str], None
     return check
 
 
+def each(check: Callable[[Any, str], None]) -> Callable[[Any, str], None]:
+    """{any name: what passes `check`}"""
+
+    def check_all(value: Any, where: str) -> None:
+        obj(value, where)
+        for key, item in value.items():
+            check(item, f"{where}.{key}")
+
+    return check_all
+
+
 def obj(value: Any, where: str) -> None:
     if not isinstance(value, dict):
         raise Invalid(f"{where}: expected an object")
@@ -245,7 +256,13 @@ REEL = shape(
             # `highlight`: the word that is said now is marked. A reel without the field was made
             # before there was one, and its words come one by one in one colour.
             # `names`: how they are written; without it, as in older reels, as they are heard.
-            {"style": name, "highlight": flag, "names": one_of("official", "russian", "heard")},
+            # `meant`: what the person has answered about a word that may be a name or not.
+            {
+                "style": name,
+                "highlight": flag,
+                "names": one_of("official", "russian", "heard"),
+                "meant": each(flag),
+            },
         ),
         "scenes": list_of(shape({"id": ident, "type": name, "at": address, "props": obj})),
         "inserts": list_of(

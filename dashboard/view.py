@@ -6,7 +6,7 @@ The Studio keeps no description of the edit. It draws this answer and sends edit
 from __future__ import annotations
 
 import contextlib
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from pathlib import Path
 from typing import Any
 
@@ -39,49 +39,67 @@ def describe(project: Project, engine: Engine, seen: dict) -> dict:
     # A file gets its name a moment after it is in the project, and that makes no revision.
     names = engine.names(project, reel)
     out["sources"] = [{**row, "names": names.get(row["id"], [])} for row in still["sources"]]
-    edit = project.origin(reel.rev)
-    bases, finals = engine.videos(project, "base"), engine.videos(project, "final")
-    out["video"] = _video(project, reel.rev, edit, bases, engine)
-    if out["video"] and out["video"]["current"] and engine.font_has_come(project, reel):
-        # A final has another name then, this one has not. Nothing was edited: the Studio says so.
+    out["lost"] = engine.lost(project)
+    made = _Made(project, reel, work, engine)
+    out["video"] = _video(project, reel.rev, made.edit, made.bases, engine)
+    if made.new_font:  # Nothing was edited: the Studio says so.
         out["video"] |= {"current": False, "font": True}
-    out["final"] = _video(project, reel.rev, edit, finals, engine)
+    out["final"] = _video(project, reel.rev, made.edit, made.finals, engine)
     out["work"] = _work(work)
     found = engine.found(project, reel, still["findings"])
     out["findings"] = found["findings"]
     cover = found.get("cover")
     out["cover"] = {"rev": reel.rev, "size": Path(cover).stat().st_size} if cover else None
-    # Its own video is there a moment before the work ends: that is not yet an update of a draft.
-    again = bool(bases)
-    if work and work["state"] in BUSY and work.get("rev", reel.rev + 1) <= reel.rev:
-        again = any(number != project.origin(work["rev"]) for number in bases)
-    out["phase"] = _phase(reel, work, out["video"], out["final"], again)
+    out["phase"] = made.phase
     return out
 
 
-def _phase(
-    reel: Reel, work: dict | None, video: dict | None, final: dict | None, again: bool
-) -> str:
-    state = work["state"] if work else ""
-    if state in BUSY:
-        if work["kind"] in ("setup", "font"):
-            return "setup"
-        if work["kind"] == "fetch":
-            return "fetch"
-        if work["kind"] == "prepare":
-            return "transcribe"
-        return "render" if work["kind"] == "final" or again else "work"
-    broken = state in ("failed", "cut_off")
-    if not reel.data["sources"]:  # the first thing that can go wrong is the setup or the link
-        first = broken and work["kind"] in ("setup", "fetch")
-        return "error" if first or _nothing_came(work) else "empty"
-    if broken:
-        return "error"
-    if final and final["current"]:
-        return "final"
-    if not reel.data["clips"] or not video:
-        return "waiting"
-    return "draft" if video["current"] else "stale"
+def in_short(project: Project, engine: Engine) -> dict:
+    """A reel as a row of the list. Nothing here goes through what is said in it: thirty reels are
+    asked for at once, and the Studio waits for the answer."""
+    work = engine.status(project)
+    reel = project.load()
+    for source in reel.sources:  # one that cannot be opened is not offered as a good one
+        engine.heard(project, source)
+    made = _Made(project, reel, work, engine)
+    return {"title": title(reel), "phase": made.phase, "rev": reel.rev}
+
+
+class _Made:
+    """What has been made of this edit, and the state of the reel that follows from it."""
+
+    def __init__(self, project: Project, reel: Reel, work: dict | None, engine: Engine):
+        self.edit = project.origin(reel.rev)
+        self.bases, self.finals = engine.videos(project, "base"), engine.videos(project, "final")
+        # A final has another name with another font, a base has not.
+        self.new_font = self.edit in self.bases and engine.font_has_come(project, reel)
+        # Its own video is there a moment before the work ends: not yet an update of a draft.
+        again = bool(self.bases)
+        if work and work["state"] in BUSY and work.get("rev", reel.rev + 1) <= reel.rev:
+            again = any(number != project.origin(work["rev"]) for number in self.bases)
+        self.phase = self._phase(reel, work, again)
+
+    def _phase(self, reel: Reel, work: dict | None, again: bool) -> str:
+        state = work["state"] if work else ""
+        if state in BUSY:
+            if work["kind"] in ("setup", "font"):
+                return "setup"
+            if work["kind"] == "fetch":
+                return "fetch"
+            if work["kind"] == "prepare":
+                return "transcribe"
+            return "render" if work["kind"] == "final" or again else "work"
+        broken = state in ("failed", "cut_off")
+        if not reel.data["sources"]:  # the first thing that can go wrong is the setup or the link
+            first = broken and work["kind"] in ("setup", "fetch")
+            return "error" if first or _nothing_came(work) else "empty"
+        if broken:
+            return "error"
+        if self.edit in self.finals:
+            return "final"
+        if not reel.data["clips"] or not self.bases:
+            return "waiting"
+        return "draft" if self.edit in self.bases and not self.new_font else "stale"
 
 
 def _nothing_came(work: dict | None) -> bool:
@@ -92,7 +110,7 @@ def _nothing_came(work: dict | None) -> bool:
 def _work(work: dict | None) -> dict | None:
     if work is None:
         return None
-    names = ("kind", "state", "step", "percent", "ready", "error", "code")
+    names = ("kind", "state", "step", "percent", "ready", "error", "code", "launch")
     out = {name: work[name] for name in names if name in work}
     if _nothing_came(work):
         out.setdefault("error", " ".join(work["refused"]))
@@ -187,12 +205,13 @@ def _text_of(scene: dict) -> str:
 def _clips(project: Project, reel: Reel, engine: Engine) -> list[dict]:
     doubts = {source: engine.doubts(project, source) for source in reel.sources}
     others = {source: engine.otherwise(project, reel, source) for source in reel.sources}
+    maybe = {source: engine.maybe(project, reel, source) for source in reel.sources}
     out = []
     for piece, clip in zip(_pieces(project, reel, engine), reel.data["clips"], strict=True):
         row = {**piece, "trim": clip["trim"], "color": clip.get("color", {})}
         # None: a photo stays for as long as one likes
         row["limit"] = reel.sources[clip["src"]].get("frames")
-        row["words"] = _words(reel, clip, piece["at"], doubts[clip["src"]])
+        row["words"] = _words(reel, clip, piece["at"], doubts[clip["src"]], maybe[clip["src"]])
         shown = {word["id"]: word for word in row["words"]}
         for other in others[clip["src"]]:
             if all(word in shown for word in other["words"]):  # not where the clip begins inside it
@@ -202,7 +221,9 @@ def _clips(project: Project, reel: Reel, engine: Engine) -> list[dict]:
     return out
 
 
-def _words(reel: Reel, clip: dict, at: int, doubts: set[str]) -> list[dict]:
+def _words(
+    reel: Reel, clip: dict, at: int, doubts: Iterable[str] = (), maybe: dict[str, str] | None = None
+) -> list[dict]:
     """The words as the captions show them; a fix that covers several is one entry."""
     if "from" not in clip:
         return []
@@ -233,6 +254,8 @@ def _words(reel: Reel, clip: dict, at: int, doubts: set[str]) -> list[dict]:
         # The lists change how a name is written and know nothing of how well it was heard.
         if (not fix or fix.get("auto")) and any(word.id in doubts for word in run):
             row["doubt"] = True
+        if not fix and (name := (maybe or {}).get(run[0].id)):
+            row |= {"doubt": True, "maybe": name}
         out.append(row)
     return out
 
@@ -420,8 +443,8 @@ def _change(args: dict, change: dict) -> dict:
     if args["op"] == "undo":
         return {"op": "undo", "to": change["to"]}
     if args["op"] == "set":
-        names = ("music", "layout", "style", "highlight", "accent", "names", "brand", "cover")
-        row["fields"] = {k: v for k, v in args.items() if k in (*names, "color")}
+        names = ("music", "color", "layout", "style", "highlight", "accent", "names", "meant")
+        row["fields"] = {k: v for k, v in args.items() if k in (*names, "brand", "cover")}
     elif "color" in args and args["op"] in ("look", "change_insert"):
         row["color"] = True
     if "“" in change["text"]:  # the words that were cut, returned or shown instead
@@ -461,7 +484,7 @@ def _frames(reel: Reel, pieces: list[dict]) -> list[tuple]:
         for i in range(place["start"], place["end"]):
             out[i].append((items[place["id"]]["type"], repr(items[place["id"]]["props"])))
     for clip in reel.data["clips"]:
-        for word in _words(reel, clip, reel.starts[clip["id"]], set()):
+        for word in _words(reel, clip, reel.starts[clip["id"]]):
             for i in range(word["start"], word["end"]):
                 out[i].append(word["text"])
     return [tuple(frame) for frame in out]

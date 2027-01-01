@@ -114,6 +114,22 @@ def test_repeated_command_is_answered_again_and_not_applied_twice(talk):
     assert files(talk.project.folder) == before
 
 
+def test_a_repeated_command_that_was_taken_back_meanwhile_is_not_called_done(talk):
+    """The answer was lost, the person has pressed "Undo", and the agent sends the same again."""
+    rev = talk.reel.rev
+    cut = [{"op": "cut", "clip": "c1", "from": "w3", "to": "w4"}]
+    edit(talk.project, rev, "agent", cut)
+    talk.edit({"op": "add_brief", "text": "Спасибо"})
+    assert "taken_back" not in edit(talk.project, rev, "agent", cut), "only a message came after it"
+    undone = talk.undo()["rev"]
+    before = files(talk.project.folder)
+    answer = edit(talk.project, rev, "agent", cut)
+    assert answer["taken_back"] == {"rev": undone, "by": "person"}
+    assert files(talk.project.folder) == before, "and it is not made again against their will"
+    talk.undo(to=rev + 1)
+    assert "taken_back" not in edit(talk.project, rev, "agent", cut), "the edit is there again"
+
+
 def test_edit_for_an_old_revision_is_refused_with_an_explanation(talk):
     rev = talk.reel.rev
     talk.edit({"op": "set", "brand": "school"}, by="person")

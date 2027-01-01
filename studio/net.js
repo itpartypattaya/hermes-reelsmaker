@@ -103,7 +103,9 @@ export function connect(ctx) {
     look: (reel, have) => ask(`/reel/${reel}${have ? `?have=${have}` : ''}`),
     edit: (reel, rev, edit) => post(`/reel/${reel}/edit`, { base_rev: rev, edits: [edit] }),
     make: (reel, what, rev) => post(`/reel/${reel}/make`, { what, rev }),
-    stop: reel => post(`/reel/${reel}/stop`),
+    // `launch` is the work on the screen: another one may have begun since.
+    stop: (reel, launch) => post(`/reel/${reel}/stop`, { launch: launch ?? '' }),
+    forgetLost: (reel, lost) => post(`/reel/${reel}/lost/${lost}/forget`),
     // A font has a name of its own content, so what was loaded once serves every reel.
     font(reel, name, load) {
       const bring = async () => {
@@ -157,6 +159,9 @@ export function connect(ctx) {
         if (at % (CHUNK * 32) === 0) say({ state: 'read', read: at })
       }
       const mark = [...(await digest(await new Blob(hashes).arrayBuffer()))].map(byte => byte.toString(16).padStart(2, '0')).join('')
+      // What is asked again after a break is the same choice: music that the person has taken out
+      // meanwhile stays out. The same file chosen once more is another one.
+      const choice = crypto.randomUUID()
       let upload = '', have = 0, started = null
       const begin = async () => {
         ({ upload, have } = await post(`/reel/${reel}/upload`, { name: file.name, size: file.size, mark }))
@@ -176,7 +181,7 @@ export function connect(ctx) {
             have = (await post(`/reel/${reel}/upload/${upload}`, { at: have, data: base64Of(piece) }, 120000)).have
           } else {
             say({ state: 'check', have })
-            const answer = await post(`/reel/${reel}/upload/${upload}/end`, {}, 1860000) // longer than TAKE_LIMIT in dashboard/engine.py
+            const answer = await post(`/reel/${reel}/upload/${upload}/end`, { choice }, 1860000) // longer than TAKE_LIMIT in dashboard/engine.py
             if (answer.source) return answer
             have = answer.have
           }

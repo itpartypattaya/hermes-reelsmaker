@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { describe, dropClip, heard, marks, moveOver, pictureAt, plan, sameColour, shiftClip, shiftMusic, short, shots, staleBy, standing, stepOver, textOf, toneOf, trimClip, withCard, written } from '../model.js'
+import { describe, dropClip, heard, marks, moveOver, pictureAt, placesOf, plan, sameColour, shiftClip, shiftMusic, short, shots, staleBy, standing, stepOver, textOf, toneOf, trimClip, withCard, written } from '../model.js'
 import { STRINGS } from '../strings.js'
 
 // c1: words w1..w4 of s1; c2: a silent shot; c3: words w9..w11 of s1. 10 frames a word.
@@ -292,6 +292,16 @@ test('captions that were hidden or given back are called so, not by empty quotes
     assert.equal(say({}), heard)
     assert.equal(say({ said: 'Кофе' }), fixed)
   }
+})
+
+test('one answer about a name says how many places it is for, and is named in the versions', () => {
+  const maybe = (n, name) => ({ ...word(n, n * 10), maybe: name })
+  const clips = [{ words: [maybe(1, 'Zoom'), word(2, 20), maybe(3, 'Zoom'), maybe(4, 'Canva')] }, { words: [maybe(5, 'Zoom'), maybe(6, 'App Store'), maybe(7, 'App Store')] }]
+  assert.deepEqual(['Zoom', 'Canva', 'App Store', 'Figma'].map(name => placesOf({ clips }, name)), [3, 1, 1, 0])
+  const say = meant => describe(speak('ru'), [{ op: 'set', fields: { meant } }])
+  assert.equal(say({ Zoom: true }), 'Решено: это название Zoom')
+  assert.equal(say({ Zoom: false }), 'Решено: обычное слово, а не Zoom')
+  assert.ok(say(null), 'the agent may take all the answers back')
 })
 
 test('a long name of a file keeps its end, where takes differ', () => {

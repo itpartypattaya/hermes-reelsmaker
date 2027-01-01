@@ -45,6 +45,7 @@ var short = (name) => {
   return letters.length > 60 ? `${letters.slice(0, 36).join("")}…${letters.slice(-20).join("")}` : name;
 };
 var allWords = (reel) => reel.clips.flatMap((clip) => clip.words.filter((word) => word.end > word.start).map((word) => ({ ...word, clip: clip.clip })));
+var placesOf = (reel, name) => reel.clips.reduce((sum, { words }) => sum + words.filter((word, i) => word.maybe === name && words[i - 1]?.maybe !== name).length, 0);
 var find = (reel, id) => {
   if (!id)
     return null;
@@ -291,6 +292,10 @@ function describe(t, changes) {
       return t(fields.accent === false ? "accentOff" : "accentOn");
     if ("names" in fields)
       return t(fields.names === "russian" ? "namesRussian" : fields.names === "heard" ? "namesHeard" : "namesOwn");
+    if ("meant" in fields) {
+      const [name, is] = Object.entries(fields.meant ?? {})[0] ?? [];
+      return t(is == null ? "namesAsked" : is ? "nameMeant" : "nameOrdinary", name);
+    }
     if ("highlight" in fields)
       return t(fields.highlight === false ? "markOff" : "markOn");
     if ("color" in fields)
@@ -471,6 +476,10 @@ var said = (t, group, word) => {
   const own = t(`${group}.${word}`);
   return own === `${group}.${word}` ? word : own;
 };
+var linkSaid = (t, code) => {
+  const own = t(`links.${code}`);
+  return own.startsWith("links.") ? "" : own;
+};
 function nameOf(t, item) {
   if (!item)
     return "";
@@ -601,7 +610,8 @@ function connect(ctx) {
     look: (reel, have) => ask(`/reel/${reel}${have ? `?have=${have}` : ""}`),
     edit: (reel, rev, edit) => post(`/reel/${reel}/edit`, { base_rev: rev, edits: [edit] }),
     make: (reel, what, rev) => post(`/reel/${reel}/make`, { what, rev }),
-    stop: (reel) => post(`/reel/${reel}/stop`),
+    stop: (reel, launch) => post(`/reel/${reel}/stop`, { launch: launch ?? "" }),
+    forgetLost: (reel, lost) => post(`/reel/${reel}/lost/${lost}/forget`),
     font(reel, name, load) {
       const bring = async () => {
         const address = `/reel/${reel}/font/${name}?at=`, first = await ask(`${address}0`, { timeoutMs: 120000 });
@@ -656,6 +666,7 @@ function connect(ctx) {
           say({ state: "read", read: at });
       }
       const mark = [...await digest(await new Blob(hashes).arrayBuffer())].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      const choice = crypto.randomUUID();
       let upload = "", have = 0, started = null;
       const begin = async () => {
         ({ upload, have } = await post(`/reel/${reel}/upload`, { name: file.name, size: file.size, mark }));
@@ -685,7 +696,7 @@ function connect(ctx) {
             have = (await post(`/reel/${reel}/upload/${upload}`, { at: have, data: base64Of(piece) }, 120000)).have;
           } else {
             say({ state: "check", have });
-            const answer = await post(`/reel/${reel}/upload/${upload}/end`, {}, 1860000);
+            const answer = await post(`/reel/${reel}/upload/${upload}/end`, { choice }, 1860000);
             if (answer.source)
               return answer;
             have = answer.have;
@@ -2638,9 +2649,12 @@ function Read({ studio, side, word, setWord, cuts = true, onCut, mark, edit }) {
                 picked.other ? /* @__PURE__ */ jsx4("span", {
                   className: "dim",
                   children: t("otherwise", picked.other)
-                }) : picked.doubt && /* @__PURE__ */ jsx4("span", {
+                }) : picked.doubt && !picked.maybe && /* @__PURE__ */ jsx4("span", {
                   className: "dim",
                   children: t("unsure")
+                }),
+                picked.maybe && /* @__PURE__ */ jsx4("span", {
+                  children: t("maybeName", picked.maybe, placesOf(reel, picked.maybe))
                 }),
                 /* @__PURE__ */ jsxs4("div", {
                   className: "row",
@@ -2661,6 +2675,13 @@ function Read({ studio, side, word, setWord, cuts = true, onCut, mark, edit }) {
                         t("listen")
                       ]
                     }),
+                    picked.maybe && edit && [true, false].map((is) => /* @__PURE__ */ jsx4("button", {
+                      className: "btn sm",
+                      "data-act": is ? "isName" : "isWord",
+                      disabled: !editable,
+                      onClick: () => edit({ op: "set", meant: { [picked.maybe]: is } }),
+                      children: t(is ? "isName" : "isWord", picked.maybe)
+                    }, String(is))),
                     /* @__PURE__ */ jsx4("button", {
                       className: "btn sm",
                       onClick: () => mark(picked.start, t("fixWord", picked.text), true),
@@ -2938,7 +2959,7 @@ function Upload({ t, lang, each, control, install }) {
     ]
   });
 }
-function FilesTab({ studio, uploads, control, onFiles, install }) {
+function FilesTab({ studio, uploads, control, onFiles, install, closeLost }) {
   const { t, reel, lang } = studio;
   return /* @__PURE__ */ jsxs4("div", {
     className: "wrap",
@@ -2961,6 +2982,43 @@ function FilesTab({ studio, uploads, control, onFiles, install }) {
             control,
             install: studio.phase === "setup" ? null : install
           }, each.key)),
+          (reel.lost ?? []).map((each) => /* @__PURE__ */ jsxs4("li", {
+            className: "bad",
+            "data-lost": each.id,
+            children: [
+              /* @__PURE__ */ jsx4("span", {
+                className: "mono"
+              }),
+              /* @__PURE__ */ jsx4("span", {
+                className: "th",
+                children: /* @__PURE__ */ jsx4(Icon, {
+                  name: "warn"
+                })
+              }),
+              /* @__PURE__ */ jsx4("span", {
+                className: "t name",
+                title: each.name,
+                children: short(each.name)
+              }),
+              /* @__PURE__ */ jsxs4("span", {
+                className: "why",
+                children: [
+                  t("linkFailed"),
+                  ". ",
+                  linkSaid(t, each.code)
+                ]
+              }),
+              /* @__PURE__ */ jsx4("div", {
+                className: "acts",
+                children: /* @__PURE__ */ jsx4("button", {
+                  className: "btn sm",
+                  disabled: studio.offline || Boolean(studio.saving),
+                  onClick: () => closeLost(each.id),
+                  children: t("close")
+                })
+              })
+            ]
+          }, each.id)),
           reel.sources.map((source) => /* @__PURE__ */ jsxs4("li", {
             children: [
               /* @__PURE__ */ jsx4("span", {
@@ -3860,13 +3918,13 @@ var coarse = typeof matchMedia === "function" ? matchMedia("(pointer: coarse)") 
 function Studio({ ctx, net, news }) {
   const t = usePluginI18n(ID), { locale } = useI18n(), lang = locale.startsWith("ru") ? "ru" : "en";
   const agentBusy = Boolean(useValue(host.state?.busy ?? never));
-  const [id, setId] = useState5(asked.reel || null), [list, setList] = useState5(null), [reel, setReel] = useState5(null), [work, setWork] = useState5(null), [failed, setFailed] = useState5({});
+  const [id, setId] = useState5(asked.reel || ctx.storage.get("reel", "") || null), [list, setList] = useState5(null), [reel, setReel] = useState5(null), [work, setWork] = useState5(null), [failed, setFailed] = useState5({});
   const [offline, setOffline] = useState5(false), [trouble, setTrouble] = useState5(""), [message, setMessage] = useState5(null);
   const [mode, setMode] = useState5(() => ctx.storage.get("mode", "auto")), [tab, setTab] = useState5("edit"), [menu, setMenu] = useState5(false);
   const [selected, select] = useState5(null), [word, setWord] = useState5(""), [zoom, setZoom] = useState5(1);
   const [video, setVideo] = useState5(null), [loading, setLoading] = useState5(null), [fontReady, setFontReady] = useState5(""), [attempt, setAttempt] = useState5(0), [fontTry, setFontTry] = useState5(0);
   const [saving, setSaving] = useState5(false), [saved, setSaved] = useState5(null), [uploads, setUploads] = useState5([]), [touch, setTouch] = useState5(Boolean(coarse?.matches));
-  const clock2 = useMemo5(() => new Clock, []), box = useRef4(null), opener = useRef4(null), body = useRef4(null), stamp = useRef4(""), look = useRef4(() => {}), marked = useRef4(""), controls = useRef4(new Map), leaving = useRef4([]), fontFails = useRef4(0);
+  const clock2 = useMemo5(() => new Clock, []), box = useRef4(null), opener = useRef4(null), body = useRef4(null), stamp = useRef4(""), look = useRef4(() => {}), marked = useRef4(""), controls = useRef4(new Map), leaving = useRef4([]), fontFails = useRef4(0), going = useRef4(null);
   const phase = reel?.phase ?? "empty", say = (text, tone, act) => setMessage({ text, tone, act });
   const fail = (what, is) => setFailed((old) => Boolean(old[what]) === is ? old : { ...old, [what]: is });
   const oops = (error) => error instanceof Refused ? refused(error) : say(t(serverBroke(error) ? "serverNote" : "offline"), "bad");
@@ -3946,6 +4004,8 @@ function Studio({ ctx, net, news }) {
         if (error instanceof Refused) {
           if (error.code === "not_found") {
             ctx.storage.remove("reel");
+            if (asked.reel !== id && latest.current.id !== id)
+              return setId(null);
             if (asked.reel === id)
               asked.reel = "";
             clock2.play(false);
@@ -3998,6 +4058,10 @@ function Studio({ ctx, net, news }) {
         say(t("otherReel", other.title || t("reel", other.id)), "", { label: t("show"), run: () => setId(other.id) });
     }, () => {});
   }), [id, net, t]);
+  useEffect4(() => {
+    if (reel && !list)
+      net.reels().then(setList, () => {});
+  }, [reel?.id]);
   const wanted = reel?.video, address = wanted ? `${reel.id}/${wanted.file}/${wanted.size}` : "";
   useEffect4(() => {
     if (!address)
@@ -4064,10 +4128,10 @@ function Studio({ ctx, net, news }) {
     if (reel && selected && !find(reel, selected))
       select(null);
   }, [reel]);
-  const refused = (error) => say(t(`refused.${{ no_libraries: 1, conflict: 1, working: 1, other_work: 1, busy: 1, no_space: 1, bad_file: 1, gone: 1, refused: 1 }[error.code] ? error.code : "other"}`, error.rev), "bad", error.code === "no_libraries" ? { label: t("install"), run: install } : null);
-  const act = async (job) => {
+  const refused = (error) => say(t(`refused.${{ no_libraries: 1, conflict: 1, working: 1, other_work: 1, not_that: 1, busy: 1, no_space: 1, bad_file: 1, gone: 1, refused: 1 }[error.code] ? error.code : "other"}`, error.rev), "bad", error.code === "no_libraries" ? { label: t("install"), run: install } : null);
+  const act = async (job, kind = "work") => {
     const about = here.current;
-    setSaving(true);
+    setSaving(kind);
     setMessage(null);
     try {
       asking.current++;
@@ -4088,9 +4152,10 @@ function Studio({ ctx, net, news }) {
       setSaving(false);
     }
   };
-  const edit = async (change) => {
+  const edit = async (change, rev = reel.rev) => {
     clock2.play(false);
-    const answer = await act(() => net.edit(reel.id, reel.rev, change));
+    going.current = act(() => net.edit(reel.id, rev, change), change.op === "undo" ? "undo" : "edit");
+    const answer = await going.current;
     if (!answer)
       return;
     setSaved(answer.rev);
@@ -4101,6 +4166,12 @@ function Studio({ ctx, net, news }) {
       say(notes);
     return true;
   };
+  const undo = async () => {
+    const last = saving === "edit" ? await going.current : reel;
+    if (last)
+      edit({ op: "undo" }, last.rev);
+  };
+  const closeLost = (lost) => act(() => net.forgetLost(reel.id, lost));
   const make = (what) => act(() => net.make(reel.id, what, reel.rev));
   const install = () => act(async () => {
     const to = here.current;
@@ -4185,7 +4256,7 @@ function Studio({ ctx, net, news }) {
         controls.current.delete(row.key);
     }
   };
-  const editable = Boolean(reel?.clips.length) && !offline && !agentBusy && !saving && !BUSY.includes(phase);
+  const open = Boolean(reel?.clips.length) && !offline && !agentBusy && !BUSY.includes(phase), editable = open && !saving;
   const title = reel ? reel.title || t("reel", reel.id) : t("studio");
   const studio = { t, lang, reel, work, phase, net, clock: clock2, video: video?.address.startsWith(`${id}/`) ? video : null, loading, fontReady: Boolean(fonts) && fontReady === fonts, editable, offline, agentBusy, saving };
   const turn = (value) => {
@@ -4193,7 +4264,7 @@ function Studio({ ctx, net, news }) {
     ctx.storage.set("mode", value);
     setTab("edit");
   };
-  const open = (value) => {
+  const turnTo = (value) => {
     setTab(value);
     if (value === "brief" || value === "files")
       clock2.play(false);
@@ -4299,7 +4370,8 @@ function Studio({ ctx, net, news }) {
       uploads: uploads.filter((each) => each.reel === reel.id),
       control,
       onFiles,
-      install
+      install,
+      closeLost
     });
   else if (mode === "manual")
     content = /* @__PURE__ */ jsx6(Manual, {
@@ -4333,15 +4405,15 @@ function Studio({ ctx, net, news }) {
   const foot = !reel || phase === "empty" ? null : working || phase === "setup" || phase === "render" ? /* @__PURE__ */ jsx6("button", {
     className: "btn grow",
     disabled: offline || saving,
-    onClick: () => act(() => net.stop(reel.id)),
+    onClick: () => act(() => net.stop(reel.id, work?.launch)),
     children: t(phase === "render" ? "cancel" : "stop")
   }) : !reel.clips.length ? null : /* @__PURE__ */ jsxs6(Fragment6, {
     children: [
       /* @__PURE__ */ jsx6("button", {
         className: "btn",
         "data-act": "undo",
-        disabled: !editable || !reel.can_undo,
-        onClick: () => edit({ op: "undo" }),
+        disabled: !(saving === "edit" ? open : editable && reel.can_undo),
+        onClick: undo,
         children: t(phase === "final" ? "undoEdit" : "undo")
       }),
       phase === "final" ? /* @__PURE__ */ jsx6("button", {
@@ -4372,7 +4444,7 @@ function Studio({ ctx, net, news }) {
       return;
     event.preventDefault();
     const at = tabs.findIndex((each) => each[0] === tab), next = tabs[(at + step + tabs.length) % tabs.length][0];
-    open(next);
+    turnTo(next);
     event.currentTarget.querySelector(`[data-tab="${next}"]`)?.focus();
   };
   const close = () => {
@@ -4472,7 +4544,7 @@ function Studio({ ctx, net, news }) {
             "data-tab": name,
             "aria-selected": tab === name,
             tabIndex: tab === name ? 0 : -1,
-            onClick: () => open(name),
+            onClick: () => turnTo(name),
             children: [
               label,
               count && /* @__PURE__ */ jsx6("span", {
@@ -4505,6 +4577,22 @@ function Studio({ ctx, net, news }) {
               children: /* @__PURE__ */ jsx6(Icon, {
                 name: "x"
               })
+            })
+          ]
+        }),
+        reel?.lost?.length > 0 && reel.sources.length > 0 && tab === "edit" && /* @__PURE__ */ jsxs6("div", {
+          className: "say",
+          role: "status",
+          "data-tone": "bad",
+          "data-lost": "",
+          children: [
+            /* @__PURE__ */ jsx6("span", {
+              children: t("linksLost", reel.lost.length)
+            }),
+            /* @__PURE__ */ jsx6("button", {
+              className: "link",
+              onClick: () => turnTo("files"),
+              children: t("show")
             })
           ]
         }),
@@ -4588,10 +4676,7 @@ var errorOf = (t, code) => {
   const own = t(`errors.${code}`);
   return own === `errors.${code}` ? t("error") : own;
 };
-var reasonOf = (t, work) => {
-  const own = work.kind === "fetch" ? t(`links.${work.code}`) : "";
-  return own.startsWith("links.") ? "" : own;
-};
+var reasonOf = (t, work) => work.kind === "fetch" ? linkSaid(t, work.code) : "";
 var headOf = (t, work) => work.kind === "fetch" ? t("linkFailed") : errorOf(t, work.code);
 function status(t, { reel, work, phase, offline, trouble, agentBusy, list }) {
   const blue = "var(--portal-text-brand)", green = "var(--portal-status-online)", amber = "var(--portal-status-attention)", red = "var(--portal-text-danger)", grey = "var(--portal-text-quaternary)";
@@ -5060,6 +5145,7 @@ var STRINGS = {
       conflict: (rev) => `The reel has changed meanwhile, here is version ${rev}. Your edit was not made: repeat it if it still makes sense.`,
       working: () => "Work on the reel is going on, the edit was not made.",
       other_work: () => "Other work on this reel has just begun. Press once more when it is over.",
+      not_that: () => "That work has just ended, and another one has begun. Press once more to stop that one too.",
       busy: () => "The reel is being saved by someone else, try once more.",
       no_libraries: () => "Video needs its libraries, about 450 MB from pypi.org, and two models: one turns Russian and English speech into words, 40 MB from raw.githubusercontent.com, the other finds faces, 0.2 MB from media.githubusercontent.com. All once.",
       no_space: () => "There is not enough free space where the agent works.",
@@ -5071,6 +5157,7 @@ var STRINGS = {
       refused: () => "The edit cannot be made there. The reel is as it was.",
       other: () => "It did not work. The reel is as it was."
     },
+    linksLost: (n) => `Files that did not download by their links: ${n}.`,
     linkFailed: "The file did not download",
     linkNext: "Send another link in the chat, or add the file here.",
     noLibrariesNext: "Files can be added right away: they wait for the libraries.",
@@ -5111,6 +5198,12 @@ var STRINGS = {
     nextDoubt: "Show the next one",
     hideCuts: "Hide what was cut",
     showCuts: "Show what was cut",
+    maybeName: (name, n) => `Is this the name ${name}?${n > 1 ? ` The answer is for all ${n} places.` : ""}`,
+    isName: (name) => `Yes, ${name}`,
+    isWord: "No, an ordinary word",
+    namesAsked: "Words that may be names are asked about again",
+    nameMeant: (name) => `Settled: this is the name ${name}`,
+    nameOrdinary: (name) => `Settled: an ordinary word and not ${name}`,
     unsure: "This may be another word. Listen to it.",
     otherwise: (said) => `Instead of “${said.heard}” a second model heard “${said.other}”. Listen who is right.`,
     takeOther: "Take the second one",
@@ -5381,6 +5474,7 @@ var STRINGS = {
       conflict: (rev) => `Ролик успел измениться, показываю версию ${rev}. Твоя правка не сделана: повтори её, если она ещё нужна.`,
       working: () => "Идёт работа над роликом, правка не сделана.",
       other_work: () => "Над роликом только что началась другая работа. Нажми ещё раз, когда она закончится.",
+      not_that: () => "Та работа как раз закончилась, и началась другая. Нажми ещё раз, если остановить и её.",
       busy: () => "Ролик сейчас сохраняет кто-то ещё, попробуй ещё раз.",
       no_libraries: () => "Сначала нужны библиотеки для видео, около 450 МБ с pypi.org, и две модели: одна превращает русскую и английскую речь в текст, 40 МБ с raw.githubusercontent.com, другая находит лица, 0,2 МБ с media.githubusercontent.com. Всё это один раз.",
       no_space: () => "Там, где работает агент, не хватает места на диске.",
@@ -5392,6 +5486,7 @@ var STRINGS = {
       refused: () => "Сюда так не поставить. Ролик остался как был.",
       other: () => "Не получилось. Ролик остался как был."
     },
+    linksLost: (n) => `По ссылкам не скачалось файлов: ${n}.`,
     linkFailed: "Файл по ссылке не скачался",
     linkNext: "Пришли в чат другую ссылку или добавь файл здесь.",
     noLibrariesNext: "Файлы можно добавить сразу: они подождут библиотеки.",
@@ -5432,6 +5527,12 @@ var STRINGS = {
     nextDoubt: "Показать следующее",
     hideCuts: "Скрыть вырезанное",
     showCuts: "Показать вырезанное",
+    maybeName: (name, n) => `Это название ${name}?${n > 1 ? ` Ответ сразу для всех мест, их ${n}.` : ""}`,
+    isName: (name) => `Да, ${name}`,
+    isWord: "Нет, обычное слово",
+    namesAsked: "Слова, похожие на названия, снова под вопросом",
+    nameMeant: (name) => `Решено: это название ${name}`,
+    nameOrdinary: (name) => `Решено: обычное слово, а не ${name}`,
     unsure: "Возможно, здесь другое слово. Послушай.",
     otherwise: (said) => `Вместо «${said.heard}» вторая модель услышала «${said.other}». Послушай, кто прав.`,
     takeOther: "Взять второе",
