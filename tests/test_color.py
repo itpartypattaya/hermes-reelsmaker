@@ -396,6 +396,19 @@ def test_a_screen_is_not_a_film_and_keeps_its_colours(paper, ink):
         assert color.correction(look) == {} and color.told(look) == [], share
 
 
+def test_a_person_before_a_burnt_out_wall_is_not_a_screen():
+    """The wall is of one white to the last pixel, as a page is."""
+    from scenes import X, Y, talk
+
+    picture = talk() * 0.4  # too dark for all but the window
+    picture[~((abs(X - 0.48) < 0.25) & (Y > 0.15))] = 255
+    small = picture.reshape(48, 2, 48, 2, 3).mean((1, 3))
+    look = color.look_at(small)
+    assert look.people >= color.SEEN and look.flat < color.SCREEN
+    empty = np.where((np.abs(small - 255) < 1).all(2, keepdims=True), 255.0, 30.0)
+    assert color.look_at(empty).flat >= color.SCREEN, "without a person it is a page"
+
+
 def test_a_stage_in_the_dark_stays_dark_and_blue():
     from scenes import concert
 

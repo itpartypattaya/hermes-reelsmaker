@@ -96,6 +96,25 @@ def test_a_short_piece_without_a_face_keeps_the_camera_where_it_was(talk):
     assert aim(4 * step, 28 * step)["aim"] == [0.5, 0.5], "a long shot of something else"
 
 
+def test_a_camera_that_waits_for_the_face_to_come_back_is_not_called_lost(talk):
+    """ "The camera moves to the middle there" was not true any more."""
+    here, size = [box(0.2, 0.4, wide=0.08)], (1920, 1080)
+    talk.edit({"op": "look", "clip": "c1", "camera": {"zoom": [1, 1.1]}})
+    talk.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w16"})
+    first, last = talk.reel.span(talk.reel.data["clips"][0])
+    assert last - first <= framing.SHORT
+
+    def lost(seen: int) -> bool:
+        """Whether the face is called lost; it is seen until `seen` frames before the clip."""
+        saw(talk, "s1", [here] * 30, size=size)
+        step = faces.known(talk.project, talk.reel.sources["s1"])["step"]
+        saw(talk, "s1", [here if i * step < first - seen else [] for i in range(30)], size=size)
+        return "no_face" in [each["code"] for each in checks.written(talk.project, talk.reel)]
+
+    assert not lost(0)
+    assert lost(framing.NEAR + 60), "it is far away: the camera does go to the middle"
+
+
 def test_the_zoom_brings_the_face_to_the_middle_as_far_as_the_picture_reaches(talk):
     saw(talk, "s1", [[box(0.3, 0.55)]] * 30)
     clip = {**talk.reel.data["clips"][0], "camera": {"zoom": [1.0, 1.25], "focus": "face"}}

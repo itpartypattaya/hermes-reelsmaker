@@ -204,7 +204,8 @@ def test_what_is_not_shown_asks_for_no_font(root):
 
 def test_a_small_line_of_a_cover_without_a_title_asks_for_no_font(talk):
     """The renderer draws a cover only when it has its large text."""
-    talk.edit({"op": "set", "cover": {"small": "中文"}})
+    talk.edit({"op": "set", "cover": {"small": "中文", "text": "Чай"}})
+    talk.edit({"op": "set", "cover": {"text": None}})
     assert codes(checks.written(talk.project, talk.reel)) == []
     talk.edit({"op": "set", "cover": {"small": "中文", "text": "Чай"}})
     assert codes(checks.written(talk.project, talk.reel)) == ["other_writing"]

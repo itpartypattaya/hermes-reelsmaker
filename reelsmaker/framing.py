@@ -34,7 +34,8 @@ def shot(project: Project, reel: Reel, item: dict, first: int, last: int, layout
 
     `first`, `last`: the frames of the source it shows. Whatever is not measured stays in the
     middle. `who` tells how many people were found, None for nobody, and `only`, when they do not
-    fit into the window together, which of them is shown.
+    fit into the window together, which of them is shown. `near`: nobody in these frames, but
+    somebody right before or after them, and the camera stays there.
     """
     source = reel.sources[item["src"]]
     note = faces.known(project, source)
@@ -52,6 +53,7 @@ def shot(project: Project, reel: Reel, item: dict, first: int, last: int, layout
             # in the middle of a wide film there may be a wall.
             seen = (max(0, first - NEAR), last + NEAR)
             who = faces.subject(note, *seen)
+            out["near"] = who is not None
         if who and who.people > 1:
             if focus in SIDES:
                 out["only"] = focus

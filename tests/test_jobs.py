@@ -267,6 +267,15 @@ def test_listening_that_goes_on_does_not_begin_with_other_files(talk, monkeypatc
     assert not jobs._prepare(talk.project, state, say).get("refused"), (
         "s2 is done, and s1 was not meant"
     )
+
+    def refusal(*_):
+        raise jobs.CannotHear("s1 cannot be heard anew")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs, "to_hear", refusal)
+        jobs._prepare(talk.project, state, say)  # s1 is cut from, and was not meant either
+        with pytest.raises(jobs.CannotHear):
+            jobs._prepare(talk.project, {"kind": "prepare", "options": {"lang": "ru"}}, say)
     fresh = {"kind": "prepare", "options": {"lang": "ru"}}
     assert len(jobs._prepare(talk.project, fresh, say)["refused"]) == 1
 
@@ -288,6 +297,25 @@ def test_a_light_that_could_not_be_measured_is_tried_again_an_hour_later(talk, m
     long_ago = time.time() - color.AGAIN - 60
     os.utime(note, (long_ago, long_ago))
     assert not jobs._is_whole(talk.project, talk.reel)
+    jobs._write(note, {**failed, "times": 2})
+    os.utime(note, (long_ago, long_ago))
+    assert jobs._is_whole(talk.project, talk.reel), "a film that never opens is not drawn for ever"
     talk.edit({"op": "set", "color": None})
     jobs.result_path(talk.project, "base", talk.reel).write_bytes(b"film")
     assert jobs._is_whole(talk.project, talk.reel), "nobody asks for it here"
+
+
+def test_links_of_a_download_that_was_cut_off_outlive_a_video_that_is_ready(talk, monkeypatch):
+    """ "Just give me the draft" was answered at once, and the files on their way were forgotten."""
+    folder = talk.project.folder / "jobs"
+    folder.mkdir(exist_ok=True)
+    options = {"links": [{"link": "https://disk.example/a", "size": 5}]}
+    state = {"kind": "fetch", "state": "run", "rev": 1, "options": options, "launch": "x"}
+    jobs._write(folder / "state.json", {**state, "at": time.time() - 600})
+    monkeypatch.setattr(jobs, "_is_whole", lambda *_: True)
+    for kind in ("draft", "base"):
+        ready = jobs.result_path(talk.project, kind, talk.reel)
+        ready.parent.mkdir(exist_ok=True)
+        ready.write_bytes(b"film")
+    assert jobs.start(talk.project, "draft", wait=0)["state"] == "done"
+    assert jobs.waiting(talk.project) == ["https://disk.example/a"]

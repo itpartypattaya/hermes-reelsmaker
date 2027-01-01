@@ -379,6 +379,8 @@ def test_a_small_line_of_the_cover_does_not_vanish_without_its_title(talk):
         talk.edit({"op": "set", "cover": {"small": "12 января"}})
     talk.edit({"op": "set", "cover": {"text": "Открытие", "small": "12 января"}})
     talk.edit({"op": "set", "cover": {"small": "13 января"}})
+    talk.edit({"op": "set", "cover": {"text": None}})  # asked for in words, and no riddle back
+    talk.edit({"op": "set", "cover": {"at": {"clip": "c1", "frame": 10}}})
 
 
 # --- checks that no test held ---

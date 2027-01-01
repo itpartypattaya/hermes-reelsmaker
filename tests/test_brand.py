@@ -283,6 +283,14 @@ def test_the_first_brand_a_person_saves_dresses_their_own_reels(home):
     assert brand.default(home, "telegram:1") == "tea", "a second one waits to be chosen"
 
 
+def test_a_change_of_a_brand_does_not_choose_it(home):
+    """One colour of the brand of a client was put right from a phone, and all reels wore it."""
+    brand.save(home, "kettle", {"colors": GREEN})
+    brand.save(home, "client", {"colors": GREEN})
+    brand.save(home, "client", {"contacts": ["Garden Street, 5"]}, "telegram:1")
+    assert brand.default(home, "telegram:1") == brand.default(home) == "kettle"
+
+
 def test_the_owner_of_hermes_does_not_wear_the_brand_of_a_guest(home):
     brand.save(home, "tea", {"colors": GREEN}, "telegram:1")
     assert brand.default(home) == "tea", "one person, now in a messenger, now at the computer"

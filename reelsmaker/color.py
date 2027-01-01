@@ -202,6 +202,7 @@ def look_at(picture: Any) -> Look:
     about["flat"] = float((np.abs(pixels - most).max(axis=1) <= FLAT / 255).mean())
     about |= {"colour": float(np.mean(colour)), "people": float(skin.mean())}
     if about["people"] >= SEEN:  # a person before a dark wall is lit well enough
+        about["flat"] = 0.0  # and before one that is burnt out is no page
         level = max(level, float(np.median(luma[skin])))
         about["red"], about["blue"] = (float(np.median(each[skin])) for each in (red, blue))
     about = {name: round(value, 3) for name, value in about.items()}
@@ -395,15 +396,18 @@ def seen(project: Project, reel: Reel) -> list[str]:
 
 
 def due(project: Project, reel: Reel) -> bool:
-    """One of them could not be measured, and it is time to try again."""
-    return any(_to_measure(project, reel.sources[name], False) for name in _corrected(reel))
+    """One of them could not be measured, and it is time to try again. Once: a film that never opens
+    must not have the reel drawn anew every hour."""
+    sources = [reel.sources[name] for name in _corrected(reel)]
+    once = [source for source in sources if _note(project, source).get("times", 1) == 1]
+    return any(_note(project, each) and _to_measure(project, each) for each in once)
 
 
-def _to_measure(project: Project, source: dict, new: bool = True) -> bool:
+def _to_measure(project: Project, source: dict) -> bool:
     """A film that could not be read is tried again after a while: the machine may have been
-    busy. `new`: whether one that nobody has looked at yet counts."""
+    busy."""
     if not (note := _note(project, source)):
-        return new
+        return True
     age = time.time() - _note_path(project, source["id"]).stat().st_mtime
     return "lights" not in note and age >= AGAIN
 
@@ -418,11 +422,12 @@ def find(project: Project, reel: Reel, say: Callable[..., None]) -> None:
         if not _to_measure(project, source):
             continue
         path = _note_path(project, source["id"])
+        times = _note(project, source).get("times", 1) + 1 if failed(project, source) else 1
         try:
             looks = measure(project.folder / source["file"], source["kind"] == "photo", say)
-            note = {"looks": looks} if looks else {"failed": "no pictures"}
+            note = {"looks": looks} if looks else {"failed": "no pictures", "times": times}
         except (BadFile, RenderError) as error:
-            note = {"failed": str(error)}
+            note = {"failed": str(error), "times": times}
         path.parent.mkdir(exist_ok=True)
         _write(path, {"sha256": source["sha256"], **note})
 

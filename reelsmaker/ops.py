@@ -1000,7 +1000,7 @@ def _set(draft: _Draft, args: dict) -> dict:
             if name == "cover":
                 _drop_accent(fields[name], args[name])
                 schema.accented(fields[name], name)
-                if fields[name].get("small") and not fields[name].get("text"):
+                if (args[name] or {}).get("small") and not fields[name].get("text"):
                     raise Invalid("the small line of a cover stands under its title: give `text`")
     if "color" in fields:
         _recolour(draft.data, fields)

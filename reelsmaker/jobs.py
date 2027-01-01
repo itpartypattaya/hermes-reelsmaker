@@ -195,6 +195,9 @@ def start(
             return now
         reel = project.load() if rev is None else project.revision(rev)
         rev = reel.rev
+        if fresh and now and now["state"] == "cut_off":  # nobody will go on with it after this
+            brought = _links({"options": options})
+            keep_waiting(project, add=[link for link in _links(now) if link not in brought])
         if kind in ("draft", "final"):
             ready = result_path(project, kind, reel)
             copied = not options.get("telegram") or not _too_large(ready) or light(ready).exists()
@@ -209,9 +212,6 @@ def start(
                 _forget(project, call)
                 return state
         _file(project, "stop").unlink(missing_ok=True)
-        if fresh and now and now["state"] == "cut_off":  # nobody will go on with it after this
-            brought = _links({"options": options})
-            keep_waiting(project, add=[link for link in _links(now) if link not in brought])
         state = {"kind": kind, "rev": rev, "options": options, "state": "start", "percent": 0}
         state["tries"] = tries
         state["launch"] = secrets.token_hex(4)
@@ -693,9 +693,14 @@ def _prepare(project: Project, state: dict, say: _Reporter) -> dict:
 
     options = state["options"]
     home = project.folder.parent.parent
-    waiting = to_hear(project, options)
     # Another worker may have to finish this. Asked anew, it would take files nobody has meant: when
-    # the new ones have their words, a named language corrects the old ones.
+    # the new ones have their words, a named language corrects the old ones, or refuses to.
+    try:
+        waiting = to_hear(project, options)
+    except CannotHear:
+        if "meant" not in options:
+            raise
+        waiting = []
     meant = options.setdefault("meant", [source["id"] for source in waiting])
     waiting = [source for source in waiting if source["id"] in meant]
     seconds = sum(source["frames"] for source in waiting) / FPS

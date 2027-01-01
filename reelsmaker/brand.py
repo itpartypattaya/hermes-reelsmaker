@@ -279,7 +279,8 @@ def save(home: Path, slug: str, fields: dict, owner: str = "") -> dict:
     """Make a brand or change it. null removes a field; a font or a logo is given by its path."""
     files_in(fields)
     place = folder(home, slug)
-    data = load(home, slug) if (place / "brand.json").exists() else {"name": slug, "colors": {}}
+    new = not (place / "brand.json").exists()
+    data = {"name": slug, "colors": {}} if new else load(home, slug)
     fields = json.loads(json.dumps(fields))
     for kind, allowed in (("fonts", FONTS), ("logos", LOGOS)):
         for role, path in (fields.get(kind) or {}).items():
@@ -298,7 +299,7 @@ def save(home: Path, slug: str, fields: dict, owner: str = "") -> dict:
         raise BadBrand(f"{error}. The brand was not saved.") from error
     place.mkdir(parents=True, exist_ok=True)
     _write(place / "brand.json", data)
-    if owner not in _defaults(home):
+    if not default(home, owner) or (new and owner not in _defaults(home)):
         make_default(home, slug, owner)
     return show(home, slug, owner)
 

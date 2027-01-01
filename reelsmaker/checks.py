@@ -248,7 +248,7 @@ def _people(project: Project, reel: Reel, layout: str) -> list[dict]:
         at, who = reel.starts[clip["id"]], shown["who"]
         if shown["only"]:
             beside.append((at, clip["id"]))
-        elif "zoom" not in camera:
+        elif "zoom" not in camera or shown.get("near"):
             continue
         elif who is None:
             text = f"No face was found at {_clock(at)}: the camera moves to the middle there."
