@@ -342,9 +342,9 @@ class Panel:
                 settles = any("meant" in each for each in body.edits)
                 asked = {
                     name
-                    for source in now.sources
+                    for clip in now.data["clips"]
                     if settles
-                    for name in engine().maybe(project, now, source).values()
+                    for name in engine().maybe(project, now, clip).values()
                 }
                 _check_by_hand(body.edits, others, asked)
                 music = now.data.get("music")
@@ -614,9 +614,9 @@ class Panel:
                     path, facts = upload(project, number)
                     if source := finished(project, facts):
                         # Music that was there already: the person may have taken it out since.
-                        if not body.choice or facts.get("played") != body.choice:
+                        if not body.choice or body.choice not in facts.get("played", []):
                             play(project, source)
-                            note(path, {**facts, "played": body.choice})
+                            note(path, {**facts, "played": [*facts.get("played", []), body.choice]})
                         return taken(project, source, new=False)
                     have = path.stat().st_size if path.exists() else 0
                     if have < facts["size"]:
@@ -645,7 +645,7 @@ class Panel:
                     finally:  # taken or refused, this copy is not needed
                         named.unlink(missing_ok=True)
                     play(project, source["id"])
-                    note(path, {**facts, "played": body.choice})
+                    note(path, {**facts, "played": [body.choice]})
                 return taken(project, source["id"], source["new"])
 
             return answer(act)

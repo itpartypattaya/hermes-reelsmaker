@@ -1017,6 +1017,8 @@ def _set(draft: _Draft, args: dict) -> dict:
     if "names" in args:
         captions["names"] = args["names"] or "official"
     if "meant" in args:
+        if args["meant"] == {}:
+            raise Invalid("meant: no name is given; null takes all the answers back")
         if strange := sorted(set(args["meant"] or {}) - spelling.known()):
             raise Invalid(f"meant: {', '.join(strange)}: use a `name` of `names_to_ask` as it is")
         said = _merged(captions.get("meant", {}), args["meant"]) if args["meant"] else {}

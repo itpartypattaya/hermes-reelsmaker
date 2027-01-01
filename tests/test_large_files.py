@@ -205,6 +205,15 @@ def test_a_link_that_gave_nothing_is_remembered_until_it_does(host, disk, ours):
     assert [row["name"] for row in jobs.lost(project)] == [forbidden]
 
 
+def test_a_link_that_gave_nothing_is_kept_without_its_keys(host, ours):
+    """Everybody who uses this agent sees the Studio."""
+    jobs, _ = ours
+    link = "https://guest:pass-1@cloud.mail.ru/public/Ab1/Cd2?sign=pass-2#pass-3"
+    project = jobs.Project(folder_of(host, ask(host, new=True, files=[link])))
+    assert [row["name"] for row in jobs.lost(project)] == ["https://cloud.mail.ru/public/Ab1/Cd2"]
+    assert "pass-" not in (project.folder / "jobs" / "lost.json").read_text("utf-8")
+
+
 def test_a_file_that_came_and_cannot_be_opened_is_named_as_the_person_knows_it(host, disk):
     disk.data = b"not a picture" * 1000
     ask(host, new=True, files=[LINK])

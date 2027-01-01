@@ -108,8 +108,9 @@ export function Studio({ ctx, net, news }) {
     net.reels().then(found => { setList(found); const other = found.find(each => each.id === facts.project); if (other && id) say(t('otherReel', other.title || t('reel', other.id)), '', { label: t('show'), run: () => setId(other.id) }) }, () => {})
   }), [id, net, t])
 
-  // The reel does not wait for the list of the others, that one is for the menu.
-  useEffect(() => { if (reel && !list) net.reels().then(setList, () => {}) }, [reel?.id])
+  // The reel does not wait for the list of the others, that one is for the menu. One that cannot be
+  // opened needs it all the more: the way out of it is another reel.
+  useEffect(() => { if ((reel || trouble) && !list) net.reels().then(setList, () => {}) }, [reel?.id, trouble])
 
   // --- the video under the graphics
   const wanted = reel?.video, address = wanted ? `${reel.id}/${wanted.file}/${wanted.size}` : ''
@@ -179,8 +180,8 @@ export function Studio({ ctx, net, news }) {
   // edit came is refused, not laid over it.
   const edit = async (change, rev = reel.rev) => {
     clock.play(false)
-    going.current = act(() => net.edit(reel.id, rev, change), change.op === 'undo' ? 'undo' : 'edit')
-    const answer = await going.current
+    going.current = { reel: reel.id, answer: act(() => net.edit(reel.id, rev, change), change.op === 'undo' ? 'undo' : 'edit') }
+    const answer = await going.current.answer
     if (!answer) return
     setSaved(answer.rev)
     if (change.op === 'restore' || change.op === 'cut') select(null)
@@ -189,9 +190,10 @@ export function Studio({ ctx, net, news }) {
     return true
   }
   // The press takes the hand off a slider, and its last move is only being saved then: that move is
-  // what the person wants back, not the edit before it.
+  // what the person wants back, not the edit before it. An edit of a reel that was left is not.
+  const beingSaved = saving === 'edit' && going.current.reel === id
   const undo = async () => {
-    const last = saving === 'edit' ? await going.current : reel
+    const last = beingSaved ? await going.current.answer : reel
     if (last) edit({ op: 'undo' }, last.rev)
   }
   const closeLost = lost => act(() => net.forgetLost(reel.id, lost))
@@ -280,7 +282,7 @@ export function Studio({ ctx, net, news }) {
   const working = phase === 'fetch' || phase === 'transcribe' || phase === 'work'
   const foot = !reel || phase === 'empty' ? null
     : working || phase === 'setup' || phase === 'render' ? <button className="btn grow" disabled={offline || saving} onClick={() => act(() => net.stop(reel.id, work?.launch))}>{t(phase === 'render' ? 'cancel' : 'stop')}</button>
-      : !reel.clips.length ? null : <><button className="btn" data-act="undo" disabled={!(saving === 'edit' ? open : editable && reel.can_undo)} onClick={undo}>{t(phase === 'final' ? 'undoEdit' : 'undo')}</button>
+      : !reel.clips.length ? null : <><button className="btn" data-act="undo" disabled={!(beingSaved ? open : editable && reel.can_undo)} onClick={undo}>{t(phase === 'final' ? 'undoEdit' : 'undo')}</button>
         {phase === 'final' ? <button className="btn pri" data-act="download" disabled={offline || Boolean(saved?.percent != null)} onClick={download}>{saved?.percent != null ? t('downloading', saved.percent) : t('download')}</button>
           : !reel.video ? <button className="btn pri" data-act="draft" disabled={!editable} onClick={() => make('draft')}>{t('makeDraft')}</button>
             : <button className="btn pri" data-act="final" disabled={!editable} onClick={() => make('final')}>{t('makeFinal')}</button>}</>

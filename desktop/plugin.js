@@ -4059,9 +4059,9 @@ function Studio({ ctx, net, news }) {
     }, () => {});
   }), [id, net, t]);
   useEffect4(() => {
-    if (reel && !list)
+    if ((reel || trouble) && !list)
       net.reels().then(setList, () => {});
-  }, [reel?.id]);
+  }, [reel?.id, trouble]);
   const wanted = reel?.video, address = wanted ? `${reel.id}/${wanted.file}/${wanted.size}` : "";
   useEffect4(() => {
     if (!address)
@@ -4154,8 +4154,8 @@ function Studio({ ctx, net, news }) {
   };
   const edit = async (change, rev = reel.rev) => {
     clock2.play(false);
-    going.current = act(() => net.edit(reel.id, rev, change), change.op === "undo" ? "undo" : "edit");
-    const answer = await going.current;
+    going.current = { reel: reel.id, answer: act(() => net.edit(reel.id, rev, change), change.op === "undo" ? "undo" : "edit") };
+    const answer = await going.current.answer;
     if (!answer)
       return;
     setSaved(answer.rev);
@@ -4166,8 +4166,9 @@ function Studio({ ctx, net, news }) {
       say(notes);
     return true;
   };
+  const beingSaved = saving === "edit" && going.current.reel === id;
   const undo = async () => {
-    const last = saving === "edit" ? await going.current : reel;
+    const last = beingSaved ? await going.current.answer : reel;
     if (last)
       edit({ op: "undo" }, last.rev);
   };
@@ -4412,7 +4413,7 @@ function Studio({ ctx, net, news }) {
       /* @__PURE__ */ jsx6("button", {
         className: "btn",
         "data-act": "undo",
-        disabled: !(saving === "edit" ? open : editable && reel.can_undo),
+        disabled: !(beingSaved ? open : editable && reel.can_undo),
         onClick: undo,
         children: t(phase === "final" ? "undoEdit" : "undo")
       }),

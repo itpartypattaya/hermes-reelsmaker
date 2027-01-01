@@ -90,7 +90,16 @@ class Bench:
     def look(self, reel: str) -> dict:
         return self.ask(f"/api/plugins/hermes-reelsmaker/reel/{reel}")["reel"]
 
-    def page(self, reel: str = "", view="panel", size=(1304, 825), more="", touch=False, held=""):
+    def page(
+        self,
+        reel: str = "",
+        view="panel",
+        size=(1304, 825),
+        more="",
+        touch=False,
+        held="",
+        seen=True,
+    ):
         """`held`: what comes only after eight seconds."""
         context = self.browser.new_context(
             viewport={"width": size[0], "height": size[1]}, has_touch=touch, is_mobile=touch
@@ -106,7 +115,8 @@ class Bench:
         page.set_default_timeout(5000)
         page.on("pageerror", lambda error: self.errors.append(str(error)[:300]))
         page.goto(f"{self.address}/?view={view}&reel={reel}{more}")
-        page.wait_for_selector(".reel-studio")
+        if seen:
+            page.wait_for_selector(".reel-studio")
         return page
 
     def shot(self, page, name: str) -> None:
@@ -1087,7 +1097,14 @@ def deleted(bench: Bench) -> None:
 
 
 def settle(bench: Bench) -> None:
-    for act in (names, lost_links, undo_of_a_slider, stop_of_another, first_look):
+    for act in (
+        names,
+        lost_links,
+        undo_of_a_slider,
+        undo_in_another_reel,
+        stop_of_another,
+        first_look,
+    ):
         try:
             act(bench)
         except Late as error:
@@ -1174,6 +1191,33 @@ def undo_of_a_slider(bench: Bench) -> None:
     page.wait_for_timeout(2600)
     trim = next(clip["trim"] for clip in raw("clips") if clip["id"] == "c3")
     ok("a move that was refused does not take back the edit of the agent", trim == [0, -50])
+    now = (raw("music")["level"], raw("rev"))
+    ok("and is not made by itself on top of it", now == (before, rev + 3), str(now))
+    page.context.close()
+
+
+def undo_in_another_reel(bench: Bench) -> None:
+    """The slider of one reel is still being saved, and "Undo" is pressed in another one."""
+    first, second = bench.reel(), bench.reel()
+    raw = lambda reel, name: bench.ask(f"/mock/file/{reel}/{name}")  # noqa: E731
+    bench.ask(f"/mock/agent/{second}", [{"op": "trim", "clip": "c3", "trim": [0, -50]}])
+    level, rev = raw(first, "music")["level"], raw(second, "rev")
+    page = bench.page(first, "page", (1440, 900))
+    page.click("[data-mode=manual]")
+    page.locator(".blk[data-id=music]").click(position={"x": 20, "y": 10})
+    page.evaluate("void (mock.late = path => path.endsWith('/edit') && 4000)")
+    page.locator(".insp input[type=range]").focus()
+    page.keyboard.press("ArrowLeft")
+    page.wait_for_timeout(1000)  # it is made, and only the answer is on its way
+    open_reel(bench, page, second)
+    page.wait_for_selector(f".st-status:has-text('проект {rev}')")
+    page.evaluate("document.querySelector('[data-act=undo]').click()")
+    page.wait_for_timeout(5500)
+    ok("the slider of the first reel is saved", raw(first, "music")["level"] != level)
+    ok('"Undo" does not reach into the other reel', raw(second, "rev") == rev)
+    page.click("[data-act=undo]")
+    page.wait_for_timeout(5000)
+    ok("there it works for its own edit", raw(second, "rev") == rev + 1)
     page.context.close()
 
 
@@ -1209,6 +1253,17 @@ def first_look(bench: Bench) -> None:
     page = bench.page("r-dead", "panel")
     page.wait_for_selector(".st-foot")
     ok("a remembered reel that was deleted gives way to another", True)
+    page.context.close()
+
+    page = bench.page(reel, "panel", more="&open=0", seen=False)
+    broken = "({ refused: { code: 'unknown_schema', text: '' } })"
+    page.evaluate(f"void (mock.give = path => path.startsWith('/reel/{reel}') && {broken})")
+    page.evaluate("mock.item('palette').data.run()")
+    page.wait_for_selector(".empty .btn")
+    page.click(".st-title")
+    page.locator(".menu button:not([aria-current])").first.click()
+    page.wait_for_selector(".reel-studio[data-phase] .st-foot")
+    ok("a remembered reel that cannot be opened does not shut the others", True)
     page.context.close()
 
 

@@ -70,7 +70,7 @@ def make(view, tempo: float = 0.4):
         def stop(self, project, launch=""):
             state = self.status(project)
             if launch and state and launch != state.get("launch"):
-                raise real.jobs.Told("Another work is going on.", "not_that")
+                raise real.jobs.Told("Another work has begun since.", "not_that")
             self.stopped.add(project.id)
             if state and state["state"] in view.BUSY:
                 self.write(project, kind=state["kind"], state="stopped")

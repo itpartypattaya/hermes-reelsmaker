@@ -47,5 +47,6 @@ globalThis.mock = Object.assign(mock, {
   card: props => cards.render(mock.item('transcript.toolMedia').data.render(props))
 })
 if (query.get('reel')) ctx.storage.set('reel', query.get('reel'))
+if (query.get('none')) ctx.storage.remove('reel') // nor is one remembered from the last time
 plugin.register(ctx)
 if (query.get('open') !== '0') root.dataset.view === 'page' || root.dataset.view === 'phone' ? screen.render(mock.item('routes').render()) : mock.item('palette').data.run()

@@ -186,6 +186,13 @@ def test_an_answer_about_a_name_that_is_in_no_list_is_refused(asked):
         asked.edit({"op": "set", "meant": {"Zum": True}})
 
 
+def test_an_answer_with_no_name_in_it_does_not_take_the_others_back(asked):
+    asked.edit({"op": "set", "meant": {"Zoom": True}})
+    with pytest.raises(EditRefused, match="null"):
+        asked.edit({"op": "set", "meant": {}})
+    assert asked.reel.data["captions"]["meant"] == {"Zoom": True}
+
+
 def test_the_words_of_the_person_are_kept_with_the_brand(named):
     home = named.project.folder.parent.parent
     brand.save(home, "kettle", {"name": "Чайник", "words": {"Телега": ["телеграм"]}})

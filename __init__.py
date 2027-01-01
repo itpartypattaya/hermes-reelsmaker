@@ -746,7 +746,8 @@ def reelsmaker_edit(
             )
         state = jobs.status(opened) or {}
         if state.get("state") in jobs.BUSY:
-            answer["during"] = f"The edit is saved. Meanwhile {_going(state)}"
+            saved = "" if gone else "The edit is saved. Meanwhile "
+            answer["during"] = f"{saved}{_going(state)}"
             if state["kind"] in ("draft", "final") and not jobs.shows_now(opened, state):
                 answer["during"] += (
                     " of the reel as it was before this edit. Tell the person. When it has ended, "

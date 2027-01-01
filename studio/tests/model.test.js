@@ -301,7 +301,7 @@ test('one answer about a name says how many places it is for, and is named in th
   const say = meant => describe(speak('ru'), [{ op: 'set', fields: { meant } }])
   assert.equal(say({ Zoom: true }), 'Решено: это название Zoom')
   assert.equal(say({ Zoom: false }), 'Решено: обычное слово, а не Zoom')
-  assert.ok(say(null), 'the agent may take all the answers back')
+  assert.equal(say(null), 'Слова, похожие на названия, снова под вопросом')
 })
 
 test('a long name of a file keeps its end, where takes differ', () => {

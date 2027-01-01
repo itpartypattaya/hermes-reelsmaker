@@ -416,15 +416,16 @@ def test_the_list_and_the_open_reel_say_the_same(screen, talk):
 
 
 def test_windows_that_ask_for_the_list_together_share_one_answer_and_no_old_one(screen, talk):
-    real, begun, go_on, asked = screen.engine.status, threading.Event(), threading.Event(), []
+    real, begun, go_on, asked = screen.engine.videos, threading.Event(), threading.Event(), []
 
-    def status(project):
-        asked.append(project.id)
+    def videos(project, kind):  # the edit has been read by now
+        if kind == "base":
+            asked.append(project.id)
         begun.set()
         assert go_on.wait(10)
-        return real(project)
+        return real(project, kind)
 
-    screen.engine.status = status
+    screen.engine.videos = videos
     rev = talk.reel.rev
     with ThreadPoolExecutor(5) as pool:
         first = pool.submit(screen.get, "/reels")
@@ -433,7 +434,7 @@ def test_windows_that_ask_for_the_list_together_share_one_answer_and_no_old_one(
         time.sleep(0.3)  # all of them are waiting
         talk.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w2"})
         go_on.set()
-        assert first.result()["reels"]
+        assert first.result()["reels"][0]["rev"] == rev, "it was read before the edit"
         late = screen.get("/reels")["reels"][0]
         assert [row.result()["reels"][0]["rev"] for row in rows] == [rev + 1] * 4
     assert late["rev"] == rev + 1
@@ -1083,6 +1084,10 @@ def test_music_taken_out_does_not_return_when_the_answer_was_lost(screen, talk):
     assert "music" not in talk.reel.data
     sent(screen, talk, song, "song.mp3", "second")
     assert "music" in talk.reel.data, "the person has dropped the same song once more"
+    talk.edit({"op": "set", "music": None}, by="person")
+    for choice in ("first", "second"):  # two windows, and neither has heard its answer
+        screen.post(end, {"choice": choice})
+        assert "music" not in talk.reel.data, choice
 
 
 def test_a_file_is_not_sent_again_when_hermes_was_closed_while_taking_it_in(screen, stock):
@@ -1248,6 +1253,29 @@ def test_a_name_is_settled_in_the_studio_once_for_all_its_places(screen, empty):
     assert [word["text"] for word in shown if word["text"].startswith("Zoom")] == ["Zoom.", "Zoom."]
     assert not any(word.get("maybe") or word.get("doubt") for word in shown)
     assert reel["last"]["changes"] == [{"op": "set", "fields": {"meant": {"Zoom": True}}}]
+
+
+def test_the_studio_asks_about_every_word_that_the_answer_will_change(screen, empty):
+    """The word that told of a lens was cut out: the captions no longer know that it was one."""
+    said = "Нужен зум. Это зум объектива".split()
+    words = [(text, i * 0.4, i * 0.4 + 0.3) for i, text in enumerate(said)]
+    file = {"file": "sources/s1.mp4", "sha256": "a" * 64, "kind": "video", "frames": 90}
+    empty.edit(
+        {"op": "set", "lang": "ru"},
+        {"op": "add_source", **file, "transcript": empty.project.write_transcript(words)},
+        {"op": "add_clip", "src": "s1", "from": "w1", "to": "w5", "after": "end"},
+    )
+
+    def asked():
+        shown = look(screen, empty)["clips"][0]["words"]
+        return {word["id"] for word in shown if word.get("maybe")}
+
+    assert asked() == {"w2"}, "a lens is no question"
+    empty.edit({"op": "cut", "clip": "c1", "from": "w5", "to": "w5"})
+    told = asked()
+    empty.edit({"op": "set", "meant": {"Zoom": True}})
+    fixes = empty.reel.data["captions"]["edits"]
+    assert told == {word for fix in fixes for word in fix["words"]}
 
 
 def test_the_words_of_a_second_model_are_shown_and_taken_by_hand(screen, talk):

@@ -325,7 +325,7 @@ def lost(project: Project) -> list[dict]:
 
 
 def lose(project: Project, link: str, name: str, code: str) -> None:
-    row = {"id": _of_link(link), "name": name, "code": code}
+    row = {"id": _of_link(link), "name": fetch.shown(name), "code": code}
     with hold(_file(project, "waiting.lock"), wait=10):
         rest = [old for old in lost(project) if old["id"] != row["id"]]
         _write(_file(project, "lost.json"), {"files": [*rest, row]})
@@ -514,8 +514,8 @@ def stop(project: Project, wait: float = 10.0, launch: str = "") -> dict | None:
     # Nothing begins between the look and the stop.
     with hold(_file(project, "start.lock"), wait=10):
         state = status(project)
-        if launch and state and state["state"] in BUSY and state.get("launch") != launch:
-            raise Told("That work has ended, and another one is going on.", "not_that")
+        if launch and state and state.get("launch") != launch:
+            raise Told("That work has ended, and another one has begun since.", "not_that")
         with hold(_file(project, "waiting.lock"), wait=10):
             if asked(project):
                 _write(_file(project, "asked.json"), {"calls": []})

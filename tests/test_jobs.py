@@ -168,6 +168,18 @@ def test_a_stop_of_a_work_that_has_just_ended_does_not_stop_the_next_one(slow):
     assert jobs.stop(slow.project, launch=going["launch"])["state"] == "stopped"
 
 
+def test_a_late_stop_leaves_what_was_asked_for_after_another_work(slow):
+    """The press was long on its way: the next work has begun meanwhile, a final was asked for
+    during it, and it has ended too."""
+    first = jobs.start(slow.project, "prepare", wait=15, steps=2)
+    assert jobs.start(slow.project, "prepare", wait=15, steps=3)["state"] == "done"
+    jobs.ask_later(slow.project, {"what": "final"})
+    with pytest.raises(jobs.Told) as refused:
+        jobs.stop(slow.project, launch=first["launch"])
+    assert refused.value.code == "not_that"
+    assert jobs.asked(slow.project) == [{"what": "final"}]
+
+
 def test_a_state_that_is_being_replaced_is_not_a_missing_one(empty):
     """Now and then Windows takes the old file away some 20 to 40 ms before it puts the new one in
     its place. A stop then said nothing, and a second start could write over the work going on."""

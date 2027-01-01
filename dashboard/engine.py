@@ -95,15 +95,14 @@ class Engine:
         known = jobs.analysis(project, source_id) or {}
         return {word for word, _ in known.get("unsure", [])}
 
-    def maybe(self, project: Project, reel: Reel, source_id: str) -> dict[str, str]:
-        """Words that may be a name or not: {the word: the name}."""
-        out = {}
-        if transcript := reel.sources[source_id].get("transcript"):
-            words = project.transcript(transcript).words
-            for name, run in names_in(project, reel.data, words):
-                if not name.sure:
-                    out |= {word.id: name.name for word in run}
-        return out
+    def maybe(self, project: Project, reel: Reel, clip: dict) -> dict[str, str]:
+        """Words of a clip that may be a name or not: {the word: the name}. Within the clip, as
+        the captions are written: what was cut out of it says nothing there."""
+        if "from" not in clip:
+            return {}
+        lo, hi = reel.units(clip)
+        found = names_in(project, reel.data, reel.words_of(clip).words[lo:hi])
+        return {word.id: name.name for name, run in found if not name.sure for word in run}
 
     def otherwise(self, project: Project, reel: Reel, source_id: str) -> list[dict]:
         """Where a second model has heard other words: {words, heard, other}."""
@@ -199,11 +198,8 @@ class Engine:
         return out
 
     def lost(self, project: Project) -> list[dict]:
-        """Files that did not come by their links. An address without its key: nobody reads it."""
-        return [
-            {**row, "name": row["name"].partition("?")[0] if is_link(row["name"]) else row["name"]}
-            for row in jobs.lost(project)
-        ]
+        """Files that did not come by their links."""
+        return jobs.lost(project)
 
     def forget_lost(self, project: Project, lost_id: str) -> None:
         jobs.found_again(project, lost_id)
