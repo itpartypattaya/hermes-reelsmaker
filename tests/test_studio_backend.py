@@ -1441,6 +1441,18 @@ def test_uploads_nobody_came_back_to_are_taken_away(screen, stock):
     assert send(screen, stock, content)["started"] == 0, "it can be sent from its beginning"
 
 
+def test_what_was_sent_to_the_alpha_is_still_known(screen, stock):
+    """Its records have no sum of the file."""
+    content = b"0123456789" * 30_000
+    done = send(screen, stock, content)
+    (record,) = (stock.project.folder / "inbox").glob("u-*.json")
+    facts = json.loads(record.read_text(encoding="utf-8"))
+    del facts["sha256"]
+    record.write_text(json.dumps(facts), encoding="utf-8")
+    again = send(screen, stock, content)
+    assert (again["started"], again["source"]) == (len(content), done["source"])
+
+
 def test_a_file_that_stands_under_an_old_number_is_not_taken_for_the_one_sent(screen, stock):
     """After a recovery the number of a source that was lost goes to the next file."""
     content = b"0123456789" * 30_000

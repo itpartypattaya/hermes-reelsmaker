@@ -481,7 +481,8 @@ class Panel:
         def finished(project: Any, facts: dict) -> str:
             """The source that this upload has become, unless a recovery has taken it back."""
             known = project.load().sources.get(facts.get("source", ""))
-            return known["id"] if known and known["sha256"] == facts["sha256"] else ""
+            same = known and facts.get("sha256", known["sha256"]) == known["sha256"]
+            return known["id"] if same else ""
 
         def note(path: Path, facts: dict) -> None:
             draft = path.with_suffix(".part")
