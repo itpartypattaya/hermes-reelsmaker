@@ -134,6 +134,8 @@ def result_path(project: Project, kind: str, reel: Reel, look: Look | None = Non
         for source in (reel.sources[name] for name in sorted(used))
     ]
     shown.append(measured)  # a title stands elsewhere once the faces are known
+    if corrected := color.seen(project, reel):  # without a light the auto colour changes nothing
+        shown.append({"light": corrected})
     talk = [wordless_talk(project, reel, clip) for clip in reel.data["clips"]]
     if any(talk):  # and such a clip sounds otherwise once somebody has listened to it
         shown.append(talk)

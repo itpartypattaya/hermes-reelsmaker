@@ -2,7 +2,7 @@
 
 import pytest
 
-from reelsmaker import color
+from reelsmaker import color, jobs
 from reelsmaker.ops import EditRefused
 from reelsmaker.project import _write
 
@@ -161,6 +161,25 @@ def test_a_damaged_measurement_is_none_and_does_not_break_the_reel(talk):
         color._note_path(talk.project, "s1").write_bytes(wrong)
         assert of(talk) == {}
         assert not color.failed(talk.project, talk.reel.sources["s1"])
+
+
+def test_a_reel_made_while_the_light_was_unknown_is_made_again_once_it_is_known(talk):
+    """The measuring breaks once, the draft comes without the correction, and the next work of
+    another kind measures the film: that draft is no longer what the reel looks like."""
+
+    def drafts():
+        return jobs.result_path(talk.project, "draft", talk.reel)
+
+    for edit, again in ((set_reel(warmth=10), False), (set_reel(warmth=None, auto=True), True)):
+        talk.edit(edit)
+        filmed(talk)  # it could not be read
+        before = drafts()
+        filmed(talk, *[(20, 0, 0.45)] * 10)
+        assert (drafts() != before) is again
+    talk.edit({"op": "look", "clip": "c1", "color": {"auto": False}})
+    known = drafts()
+    filmed(talk)
+    assert drafts() == known, "nothing of this reel is corrected by itself"
 
 
 def test_auto_has_limits(talk):

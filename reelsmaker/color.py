@@ -367,6 +367,14 @@ def failed(project: Project, source: dict) -> bool:
     return "failed" in _note(project, source)
 
 
+def seen(project: Project, reel: Reel) -> list[str]:
+    """The films that auto corrects in this reel and whose light is known: once another one is, the
+    reel looks otherwise."""
+    items = reel.data["clips"] + reel.data["inserts"]
+    asked = {item["src"] for item in items if wanted(reel, item).get("auto")}
+    return sorted(name for name in asked if "lights" in _note(project, reel.sources[name]))
+
+
 def find(project: Project, reel: Reel, say: Callable[..., None]) -> None:
     """Measure the films and photos of the reel that were not measured yet. A film that could not
     be read is tried again after a while: the machine may have been busy."""
