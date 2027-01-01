@@ -1094,14 +1094,25 @@ def _check_quote(draft: _Draft, quote: str) -> None:
 
 def _only_known(draft: _Draft, args: dict) -> tuple[dict, str]:
     """The edit without the names in `by` that do not exist, and what to say about them. A source,
-    say, is no part of the reel, and one such name would refuse the marks of all the points."""
+    say, is no part of the reel, and one such name would refuse the marks of all the points. The
+    music is: it has no name but that of its file, and a mark that points at nothing would be
+    checked again after every edit."""
+    if "by" not in args:
+        return args, ""
     known = {*REEL_FIELDS, *(clip["id"] for clip in draft.order)}
     known.update(item["id"] for item in draft.data["scenes"] + draft.data["inserts"])
-    lost = [name for name in args.get("by", []) if name not in known]
+    playing = draft.data.get("music", {}).get("file")
+    seen = {clip["src"] for clip in draft.order if clip["id"] not in draft.off}
+    for insert in draft.data["inserts"]:
+        if any(part["clip"] not in draft.off for part in parts_of(insert["at"])):
+            seen.add(insert["src"])
+    songs = {s["id"] for s in draft.data["sources"] if s["file"] == playing} - seen
+    by = list(dict.fromkeys("music" if name in songs else name for name in args["by"]))
+    lost = [name for name in by if name not in known]
+    args = {**args, "by": [name for name in by if name in known]}
     if not lost:
         return args, ""
-    by = [name for name in args["by"] if name in known]
-    return {**args, "by": by}, f"; left out of `by`, no such part of the reel: {', '.join(lost)}"
+    return args, f"; left out of `by`, no such part of the reel: {', '.join(lost)}"
 
 
 def _add_task(draft: _Draft, args: dict) -> dict:

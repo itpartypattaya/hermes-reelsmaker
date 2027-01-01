@@ -173,6 +173,55 @@ def test_a_name_that_does_not_exist_is_left_out_and_the_marks_stay(talk):
     assert "s2, c77" in answer["changes"][0]["text"]
 
 
+def test_the_music_named_by_its_file_is_the_music_of_the_reel(talk):
+    """An agent pointed at "s4", as it names every file, and the mark pointed at nothing then: any
+    cut sent the point about the music back for a look."""
+    song = {"op": "add_source", "kind": "music", "file": "sources/a.mp3", "sha256": "d" * 64}
+    talk.edit(
+        {**song, "frames": 900},
+        {**song, "file": "sources/b.mp3", "sha256": "e" * 64, "frames": 900},
+        {"op": "set", "music": {"src": "s4"}},
+        {"op": "add_brief", "text": "Тихая музыка"},
+        task("Тихая музыка", by=["s4"], state="done"),
+    )
+    assert talk.reel.data["brief"]["tasks"][0]["by"] == ["music"]
+    cut = {"op": "cut", "clip": "c1", "from": "w1", "to": "w2"}
+    assert "b1" not in talk.edit(cut).get("recheck", []), "a cut does not touch the music"
+    assert "b1" in talk.edit({"op": "set", "music": {"src": "s5"}})["recheck"]
+    mark = {"op": "change_task", "task": "b1", "state": "done", "by": ["s4"]}
+    assert "s4" in talk.edit(mark)["changes"][0]["text"], "another song plays now"
+    assert talk.reel.data["brief"]["tasks"][0]["by"] == []
+
+
+def test_a_film_whose_sound_is_the_music_is_the_music_only_while_nobody_sees_it(talk):
+    talk.edit(
+        {"op": "set", "music": {"src": "s2"}},
+        {"op": "add_brief", "text": "Тихая музыка"},
+        task("Тихая музыка", by=["s2"], state="done"),
+    )
+    assert talk.reel.data["brief"]["tasks"][0]["by"] == ["music"]
+    talk.edit({"op": "add_clip", "src": "s2", "in": 0, "out": 60, "after": "start"})
+    talk.edit({"op": "change_task", "task": "b1", "state": "done", "by": ["s2"]})
+    assert talk.reel.data["brief"]["tasks"][0]["by"] == [], "the picture or the sound?"
+    (seen,) = [each["id"] for each in talk.reel.data["clips"] if each["src"] == "s2"]
+    mark = {"op": "change_task", "task": "b1", "state": "done", "by": ["s2"]}
+    talk.edit({"op": "cut", "clip": seen}, mark)
+    assert talk.reel.data["brief"]["tasks"][0]["by"] == ["music"], "its picture is cut out"
+
+
+def test_a_film_seen_only_over_words_that_are_cut_out_is_the_music_again(talk):
+    talk.edit(
+        {"op": "set", "music": {"src": "s2"}},
+        {"op": "add_insert", "src": "s2", "in": 0, "out": 30, "at": words("c1", 8, 10)},
+        {"op": "add_brief", "text": "Тихая музыка"},
+        task("Тихая музыка", by=["s2"], state="done"),
+    )
+    assert talk.reel.data["brief"]["tasks"][0]["by"] == [], "the picture or the sound?"
+    talk.edit({"op": "cut", "clip": "c1", "from": "w8", "to": "w10"})
+    talk.edit({"op": "change_task", "task": "b1", "state": "done", "by": ["s2"]})
+    assert talk.reel.data["brief"]["tasks"][0]["by"] == ["music"]
+
+
 def test_failed_task_needs_a_reason_and_a_task_points_at_real_things(talk):
     talk.edit({"op": "add_brief", "text": TEXT}, task("В начале фото вывески"))
     with pytest.raises(EditRefused, match="reason"):
