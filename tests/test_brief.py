@@ -203,6 +203,23 @@ def test_a_film_whose_sound_is_the_music_is_the_music_only_while_nobody_sees_it(
     talk.edit({"op": "add_clip", "src": "s2", "in": 0, "out": 60, "after": "start"})
     talk.edit({"op": "change_task", "task": "b1", "state": "done", "by": ["s2"]})
     assert talk.reel.data["brief"]["tasks"][0]["by"] == [], "the picture or the sound?"
+    (seen,) = [each["id"] for each in talk.reel.data["clips"] if each["src"] == "s2"]
+    mark = {"op": "change_task", "task": "b1", "state": "done", "by": ["s2"]}
+    talk.edit({"op": "cut", "clip": seen}, mark)
+    assert talk.reel.data["brief"]["tasks"][0]["by"] == ["music"], "its picture is cut out"
+
+
+def test_a_film_seen_only_over_words_that_are_cut_out_is_the_music_again(talk):
+    talk.edit(
+        {"op": "set", "music": {"src": "s2"}},
+        {"op": "add_insert", "src": "s2", "in": 0, "out": 30, "at": words("c1", 8, 10)},
+        {"op": "add_brief", "text": "Тихая музыка"},
+        task("Тихая музыка", by=["s2"], state="done"),
+    )
+    assert talk.reel.data["brief"]["tasks"][0]["by"] == [], "the picture or the sound?"
+    talk.edit({"op": "cut", "clip": "c1", "from": "w8", "to": "w10"})
+    talk.edit({"op": "change_task", "task": "b1", "state": "done", "by": ["s2"]})
+    assert talk.reel.data["brief"]["tasks"][0]["by"] == ["music"]
 
 
 def test_failed_task_needs_a_reason_and_a_task_points_at_real_things(talk):

@@ -1102,7 +1102,10 @@ def _only_known(draft: _Draft, args: dict) -> tuple[dict, str]:
     known = {*REEL_FIELDS, *(clip["id"] for clip in draft.order)}
     known.update(item["id"] for item in draft.data["scenes"] + draft.data["inserts"])
     playing = draft.data.get("music", {}).get("file")
-    seen = {item["src"] for item in draft.order + draft.data["inserts"]}
+    seen = {clip["src"] for clip in draft.order if clip["id"] not in draft.off}
+    for insert in draft.data["inserts"]:
+        if any(part["clip"] not in draft.off for part in parts_of(insert["at"])):
+            seen.add(insert["src"])
     songs = {s["id"] for s in draft.data["sources"] if s["file"] == playing} - seen
     by = list(dict.fromkeys("music" if name in songs else name for name in args["by"]))
     lost = [name for name in by if name not in known]
