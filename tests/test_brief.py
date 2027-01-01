@@ -287,3 +287,29 @@ def test_task_checked_in_the_same_batch_after_the_edit_stays_checked(briefed):
     assert states(briefed)["b3"] == "done"
     assert states(briefed)["b2"] == "recheck"
     assert answer["recheck"] == ["b2", "b4"]
+
+
+def test_what_the_person_has_agreed_to_is_not_checked_again(briefed):
+    done = {"op": "change_task", "task": "b1", "state": "done", "by": []}
+    briefed.edit({**done, "agreed": True}, {**done, "task": "b2"})
+    briefed.edit({"op": "cut", "clip": "c1", "from": "w6", "to": "w9"})
+    assert (states(briefed)["b1"], states(briefed)["b2"]) == ("done", "recheck")
+    briefed.edit({"op": "undo"})
+    assert states(briefed)["b1"] == "done"
+
+
+def test_a_yes_goes_with_the_mark_it_was_given_to(briefed):
+    """The agent has marked the point anew since: the person has not seen that."""
+    done = {"op": "change_task", "task": "b1", "state": "done", "by": []}
+    briefed.edit({**done, "agreed": True})
+    briefed.edit(done)
+    briefed.edit({"op": "cut", "clip": "c1", "from": "w6", "to": "w9"})
+    assert states(briefed)["b1"] == "recheck"
+
+
+def test_a_point_that_is_not_needed_any_more_is_no_gap_and_no_work(briefed):
+    gaps = briefed.reel.brief_gaps()
+    briefed.edit({"op": "change_task", "task": "b1", "state": "skipped"})
+    briefed.edit({"op": "cut", "clip": "c1", "from": "w6", "to": "w9"})
+    assert states(briefed)["b1"] == "skipped"
+    assert briefed.reel.brief_gaps() == gaps

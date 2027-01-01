@@ -24,13 +24,20 @@ export const translate = (key, ...args) => {
 export const usePluginI18n = () => { useValue(lang); return React.useCallback(translate, [lang.get()]) }
 export const useI18n = () => ({ locale: useValue(lang) })
 
-const box = () => document.getElementById('composer')
-const seen = () => box()?.offsetParent != null
+// The chats of the page: one is on the screen, or none. `given` is what each of them has got.
+export const chats = { known: ['first'], seen: 'first', draft: '', given: [], opened: [], slow: 0, drafts: 0 }
+const wait = ms => new Promise(done => setTimeout(done, ms))
+const shown = id => (id === 'new' ? chats.seen === '' : chats.seen != null && (id == null || id === chats.seen))
 export const composer = {
-  getDraft: async () => (seen() ? box().value || null : null),
-  setDraft: async (_, text) => { if (!seen()) return false; box().value = text; return true },
-  // the ends are cut, as in Hermes
-  insertText: async (_, text, { mode } = {}) => { if (!seen()) return false; text = text.trim(); box().value = mode === 'prefix' ? text + box().value : box().value + text; return true },
-  focus: () => box().focus()
+  submit: (id, text) => { if (!shown(id) || !text.trim()) return false; chats.given.push([chats.seen, text]); return true },
+  focus: id => { chats.focused = id }
 }
-export const host = { state: { busy }, composer, openWorkspace: (id, options) => globalThis.openStudio(options.render) }
+const showChat = async id => { chats.seen = null; await wait(chats.slow); chats.seen = id; globalThis.leavePage?.() }
+export const host = {
+  state: { busy, profile: atom('default'), gatewayProfile: atom('default'), focusedStoredSessionId: atom(null) },
+  composer,
+  notify: said => { chats.notice = said.message },
+  openSession: async (id, options) => { chats.opened.push([id, options]); if (!chats.known.includes(id)) throw new Error(`Timed out loading default's session history.`); await showChat(id) },
+  newChat: async () => { if (chats.broken) throw new Error('no connection'); chats.drafts++; await showChat('') },
+  openWorkspace: (id, options) => globalThis.openStudio(options.render)
+}

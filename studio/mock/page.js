@@ -1,7 +1,7 @@
 // Runs the shipped plugin the way Hermes does and keeps the handles for the checks in `mock`.
 import plugin from '/desktop/plugin.js'
 import { createRoot } from '/vendor.js'
-import { busy, lang, register, translate } from '/sdk.js'
+import { busy, chats, lang, register, translate } from '/sdk.js'
 
 const query = new URLSearchParams(location.search), root = document.documentElement
 root.dataset.view = query.get('view') ?? 'panel'
@@ -9,7 +9,7 @@ root.dataset.theme = query.get('theme') ?? 'light' // of the file given with --t
 root.classList.toggle('dark', query.get('theme') === 'dark')
 if (query.get('shell') === 'classic') delete root.dataset.shell
 
-const mock = { asked: [], items: [], broken: false, slow: 0, events: {}, leave: [], busy, lang }
+const mock = { asked: [], items: [], broken: false, slow: 0, events: {}, leave: [], busy, lang, chats }
 const rest = async (path, options = {}) => {
   mock.asked.push(`${options.method ?? 'GET'} ${path}`)
   // ?none=1: the first visit, before there is any reel

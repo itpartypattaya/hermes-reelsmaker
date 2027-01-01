@@ -63,6 +63,8 @@ const lum=()=>[...x.getImageData(0,0,1,1).data].slice(0,3).map(v=>(v/=255)<=.040
 const put=c=>{x.fillStyle=c;x.fillRect(0,0,1,1)};['white',...all].forEach(put);const back=lum();put(text);const front=lum()
 return (Math.max(back,front)+.05)/(Math.min(back,front)+.05)}"""
 
+ASK = ".ask textarea"
+
 failed: list[str] = []
 
 
@@ -371,7 +373,7 @@ def hand(bench: Bench) -> None:
     ok("the chosen word is readable", contrast > 4.5, f"{contrast:.1f}")
     page.click(".note .btn")
     ok("the next doubtful word is shown", page.locator(".w[data-sel][data-doubt]").count() == 1)
-    page.click(".pop .btn")
+    page.click(".pop [data-act=listen]")
     page.wait_for_timeout(1200)
     at = page.evaluate("[...document.querySelectorAll('video')].map(v=>[v.paused,v.currentTime])")
     ok("the word can be listened to", at and not at[0][0] and at[0][1] > 0.5, str(at))
@@ -454,12 +456,16 @@ def hand(bench: Bench) -> None:
     ok("before and after show one moment", old in titles[0] and new in titles[1], str(titles))
     page.locator(".shot").nth(1).click()
     page.wait_for_timeout(200)
-    mark = page.input_value("#composer")
-    page.locator("#composer").press_sequentially("короче")
+    mark = page.input_value(ASK)
+    page.keyboard.type("короче")
     page.locator(".shot").nth(2).click()
     page.wait_for_timeout(200)
-    second = page.input_value("#composer")
-    ok("a press on a frame puts its mark into the chat", mark[:2] == "0:" and mark[-1] == " ", mark)
+    second = page.input_value(ASK)
+    ok(
+        "a press on a frame puts its mark into the line to the agent",
+        mark[:2] == "0:" and mark[-1] == " ",
+        mark,
+    )
     ok(
         "the next mark replaces the first, the words stay",
         second.endswith("короче") and mark not in second,
@@ -472,6 +478,132 @@ def hand(bench: Bench) -> None:
     page.click(".rcard .btn")
     page.wait_for_selector(".reel-studio[data-phase=waiting]")
     ok("the card in the chat opens its own reel", True)
+    page.context.close()
+
+
+def talk(bench: Bench) -> None:
+    """What is done without leaving the Studio: points, words of the captions, words to the agent."""
+    reel = bench.reel()
+    agent = lambda *edits: bench.ask(f"/mock/agent/{reel}", list(edits))  # noqa: E731
+    agent({"op": "add_brief", "text": "Хук покороче. Музыка потише. Логотип в конце. До 40 секунд"})
+    agent(
+        {"op": "add_task", "quote": "Хук покороче", "check": "look"},
+        {"op": "add_task", "quote": "Музыка потише", "check": "look", "state": "done"},
+        {"op": "add_task", "quote": "Логотип в конце", "check": "look"},
+        {"op": "add_task", "quote": "До 40 секунд", "check": "code", "state": "done"},
+    )
+    before = [task["id"] for task in bench.look(reel)["brief"]["tasks"][:-4]]
+    agent(*({"op": "change_task", "task": name, "state": "skipped"} for name in before))
+    b1, b2, b3, _ = (task["id"] for task in bench.look(reel)["brief"]["tasks"][-4:])
+    page = bench.page(reel, "panel")
+    points = lambda: bench.look(reel)["brief"]["tasks"][-4:]  # noqa: E731
+    given = lambda: page.evaluate("mock.chats.given")  # noqa: E731
+    row = lambda name: page.locator(f".list [data-task={name}]")  # noqa: E731
+    score = lambda: page.locator("[data-tab=brief] .n").inner_text()  # noqa: E731
+
+    def press(where, act: str) -> None:
+        rev = bench.look(reel)["rev"]
+        where.locator(f"[data-act={act}]").click()
+        page.wait_for_function(
+            "rev=>document.querySelector('.st-status').innerText.includes(`проект ${rev}`)",
+            arg=rev + 1,
+        )
+
+    page.wait_for_selector("[data-act=points]")
+    ok("the score counts the points", score() == "2/4", score())
+    ok("a point without a mark is told so", "Агент не отметил" in row(b1).inner_text())
+    page.click("[data-act=points]")
+    page.wait_for_selector("[data-act=pointSkip]")
+    bench.shot(page, "talk-points")
+    press(row(b1), "pointDone")
+    press(row(b2), "pointDone")
+    press(row(b3), "pointSkip")
+    told = [(task["state"], task.get("agreed")) for task in points()]
+    ok(
+        "the person marks the points",
+        told == [("done", True), ("done", True), ("skipped", None), ("done", None)],
+        str(told),
+    )
+    ok("what is not needed is not counted", score() == "3/3", score())
+    ok("nothing is left to finish", not page.locator("[data-act=finishAll]").count())
+    bench.shot(page, "talk-closed")
+    press(row(b3), "pointBack")
+    ok("a point can be opened again", points()[2]["state"] == "todo")
+
+    row(b3).locator("[data-act=finish]").click()
+    page.wait_for_function("mock.chats.given.length==1")
+    page.click("[data-act=finishAll]")
+    page.wait_for_function("mock.chats.given.length==2")
+    first, second = (text for _, text in given())
+    ok("the agent hears which point of which reel", reel in first and "«Логотип" in first, first)
+    ok("and that all the open ones are meant", reel in second and "ещё не закрыты" in second)
+
+    page.click("[data-tab=text]")
+    word = page.locator(".read .w").nth(1)
+    old, key = word.inner_text(), word.get_attribute("data-word")
+    word.click()
+    page.fill(".fix input", "«Эспрессо»,")
+    bench.shot(page, "talk-word")
+    press(page.locator(".pop"), "saveWord")
+    now = page.locator(f"[data-word='{key}']").inner_text()
+    ok("a word is written anew in its place", now == "«Эспрессо»,", f"{old} > {now}")
+    press(page.locator(".pop"), "hideWord")
+    ok("and taken off the screen", not page.locator(f"[data-word='{key}']").count())
+    page.click("[data-act=undo]")
+    page.wait_for_selector(f"[data-word='{key}']")
+    page.click("[data-act=undo]")
+    page.wait_for_function(
+        "([k,w])=>document.querySelector(`[data-word='${k}']`)?.innerText===w", arg=[key, old]
+    )
+    ok("two undos bring the word back", True)
+
+    page.fill(ASK, "сделай музыку тише")
+    page.press(ASK, "Shift+Enter")
+    page.keyboard.type("и хук короче")
+    ok("Shift and Enter begin a new line", len(given()) == 2)
+    page.press(ASK, "Enter")
+    page.wait_for_function("mock.chats.given.length==3")
+    chat, text = given()[-1]
+    ok(
+        "a line goes to the chat beside, with the reel named",
+        chat == "first" and text == f"Ролик {reel}: сделай музыку тише\nи хук короче",
+        text,
+    )
+    page.wait_for_function(f"document.querySelector('{ASK}').value===''")
+    said = page.locator(".say").inner_text()
+    ok("it is told that it was sent", "Отправлено" in said, said)
+
+    page.evaluate("Object.assign(mock.chats,{seen:null,broken:true})")
+    page.fill(ASK, "громче")
+    page.press(ASK, "Enter")
+    page.wait_for_selector(".say[data-tone=bad]")
+    ok("what was not sent stays in the line", page.input_value(ASK) == "громче")
+    page.evaluate("Object.assign(mock.chats,{broken:false})")
+    page.press(ASK, "Enter")
+    page.wait_for_function("mock.chats.given.length==4")
+    ok("without a chat on the screen a new one is begun", given()[-1][0] == "", str(given()[-1]))
+
+    other = bench.reel()
+    page.fill(ASK, "недописано")
+    open_reel(bench, page, other)
+    page.wait_for_function(f"document.querySelector('{ASK}')?.value===''")
+    open_reel(bench, page, reel)
+    page.wait_for_function(f"document.querySelector('{ASK}')?.value==='недописано'")
+    ok("every reel keeps its own unsent line", True)
+    page.evaluate("mock.busy.set(true)")
+    page.press(ASK, "Enter")
+    page.wait_for_function("mock.chats.given.length==5")
+    ok("the agent at work hears it too", given()[-1][1].endswith("недописано"))
+    page.context.close()
+
+    page = bench.page(reel, "page", (1440, 900))
+    page.evaluate("Object.assign(mock.chats,{seen:null})")
+    page.evaluate("window.leavePage=()=>{document.documentElement.dataset.view='panel'}")
+    page.fill(ASK, "с отдельной страницы")
+    page.press(ASK, "Enter")
+    page.wait_for_function("mock.chats.given.length==1")
+    page.wait_for_function(f"document.querySelector('{ASK}')?.value===''")
+    ok("from the page of the Studio it goes on beside the chat", "с отдельной" in given()[0][1])
     page.context.close()
 
 
@@ -1465,7 +1597,8 @@ def main() -> None:
     options = argparse.ArgumentParser()
     options.add_argument("address")
     options.add_argument(
-        "what", choices=("light", "dark", "hand", "colour", "trouble", "calm", "settle", "life")
+        "what",
+        choices=("light", "dark", "hand", "colour", "trouble", "calm", "settle", "life", "talk"),
     )
     options.add_argument("--shots", type=Path)
     given = options.parse_args()
@@ -1477,7 +1610,7 @@ def main() -> None:
             layout(bench, given.what)
         else:
             parts = {"hand": hand, "colour": colour, "trouble": trouble, "calm": calm, "life": life}
-            parts["settle"] = settle
+            parts |= {"settle": settle, "talk": talk}
             parts[given.what](bench)
         ok("no errors on the page", not bench.errors, str(bench.errors[:3]))
         browser.close()

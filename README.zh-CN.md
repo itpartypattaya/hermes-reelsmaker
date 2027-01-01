@@ -105,6 +105,8 @@ ffmpeg 和 Chromium 直接使用 Hermes 自带的。装好音视频库之后，�
 | Make the draft、Update the draft | 生成草稿、更新草稿 |
 | Make the final | 生成成片 |
 | Download the reel、Download the cover | 下载视频、下载封面 |
+| What to change?、Chat | 想改什么？、打开聊天 |
+| Finish、Done、Not needed | 让智能体完成、已完成、不需要 |
 
 **Auto（自动）** 显示智能体正在做什么：当前步骤、陆续完成的画面、修改前后的对比。
 
@@ -113,6 +115,12 @@ ffmpeg 和 Chromium 直接使用 Hermes 自带的。装好音视频库之后，�
 *Auto 模式：左上方是字幕由“color”改为“colour”的前后对比，下面是封面，右边是全部画面。*
 
 **By hand（手动）** 让你自己动手：片段、标题、插入画面和音乐都在轨道上，可以拖动；片段还可以裁剪两端。剪掉的内容都能找回来。**Colour**（颜色）里有五个滑块和 Auto（自动），可以只调一段，也可以调整整条视频；画面暂停时会立即显示新的颜色。修改会立即保存，点击 **Update the draft**（更新草稿）才会重新生成视频，这一步不经过模型。智能体看得到你的修改，你们双方都可以撤销。
+
+**不用离开 Studio 也能修改。**
+
+- 底部的 **What to change?**：写下想改的地方，这句话会发到这个视频的聊天里，智能体也在那里回答。**Chat** 会在 Studio 旁边打开聊天。先点一下某个画面，它的时间就会写在你的话前面。
+- **Captions（字幕）**：点一个词，改成屏幕上应该显示的样子，也可以把它隐藏。声音不会变。
+- **Instruction（说明）**：每一条都可以用 **Finish** 交回给智能体，也可以自己标记为 **Done**（已完成）或 **Not needed**（不需要）。**Finish everything** 针对所有还没完成的条目。“The agent has not marked whether it is done” 只表示智能体没有标记：先看看视频，也许已经做好了。
 
 **把文件拖进 Studio 之前，请先看清打开的是哪个视频项目。** 文件会进入当前打开的项目，而 Studio 会自动打开上一次的项目。新视频请在聊天里开始。
 

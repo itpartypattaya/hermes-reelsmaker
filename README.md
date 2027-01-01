@@ -97,6 +97,12 @@ Open it from the side menu, by "Reel Studio" in the command search, or from the 
 
 **By hand** is for moving things yourself: clips, titles, inserts and music on tracks. Clips can be trimmed at the edges, whatever was cut can be put back. Under **Colour** are five sliders and Auto, for one clip or for the whole reel; on a pause the frame shows the new colour at once. An edit is saved at once; **Update the draft** renders it, without the model. The agent sees your edits, and either of you can undo.
 
+**To change something, stay where you are.**
+
+- **What to change?** at the bottom takes your words to the agent: they go into the chat of this reel, and the answer comes there. **Chat** opens it beside the Studio. Press a frame first, and its time stands in front of your words.
+- **Captions.** Press a word, write it as it should stand on the screen, or hide it. What is said does not change.
+- **Instruction.** Each point can be sent back to the agent by **Finish**, or closed by you: **Done** or **Not needed**. **Finish everything** is about all the open ones. "The agent has not marked whether it is done" means just that: look at the reel, it may well be there.
+
 **Look which reel is open before you drop files into the Studio.** They go into that one, and it opens the last one by itself. A new reel is begun in the chat.
 
 ![The Studio by hand: a player, the colour sliders, the text and tracks for clips, titles, inserts, captions, sound and music](docs/img/studio-by-hand.png)

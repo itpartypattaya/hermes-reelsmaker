@@ -219,7 +219,8 @@ LOOK = {
 CLIP = {"id": ident, "src": ident, "in": frame, "out": frame, "trim": pair_of(whole)}
 CLIP_OPTIONAL = {"from": ident, "to": ident, **LOOK}
 TASK_CHECKS = one_of("code", "look", "person")
-TASK_STATES = one_of("todo", "done", "failed", "recheck")
+# `skipped`: the person does not need it any more.
+TASK_STATES = one_of("todo", "done", "failed", "recheck", "skipped")
 # `accent`: the word of its own text that stands out, see `accent_at`.
 COVER = shape({}, {"at": POINT, "text": text, "small": text, "accent": text})
 # `at`: the frame of the reel where the music comes in. `skip`: how much of the track goes by
@@ -283,7 +284,8 @@ REEL = shape(
                             "state": TASK_STATES,
                             "by": list_of(name),
                         },
-                        {"why": text},
+                        # `agreed`: the person has said that it is done, so no edit sends it back.
+                        {"why": text, "agreed": flag},
                     )
                 ),
             }

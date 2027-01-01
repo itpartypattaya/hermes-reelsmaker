@@ -40,6 +40,7 @@ def describe(project: Project, engine: Engine, seen: dict) -> dict:
     names = engine.names(project, reel)
     out["sources"] = [{**row, "names": names.get(row["id"], [])} for row in still["sources"]]
     out["lost"] = engine.lost(project)
+    out["chat"] = _chat(project)
     made = _Made(project, reel, work, engine)
     out["video"] = _video(project, reel.rev, made.edit, made.bases, engine)
     if made.new_font:  # Nothing was edited: the Studio says so.
@@ -52,6 +53,14 @@ def describe(project: Project, engine: Engine, seen: dict) -> dict:
     out["cover"] = {"rev": reel.rev, "size": Path(cover).stat().st_size} if cover else None
     out["phase"] = made.phase
     return out
+
+
+def _chat(project: Project) -> str:
+    """The chat of Hermes Desktop where this reel was talked about last, "" when there was none."""
+    try:
+        return (project.folder / "chat").read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return ""
 
 
 def in_short(project: Project, engine: Engine) -> dict:
@@ -333,7 +342,9 @@ def _brief(reel: Reel, layout: dict) -> dict:
     tasks = []
     for task in reel.data["brief"]["tasks"]:
         row = {
-            name: task[name] for name in ("id", "quote", "state", "check", "why") if name in task
+            name: task[name]
+            for name in ("id", "quote", "state", "check", "why", "agreed")
+            if name in task
         }
         places = [where[name] for name in task["by"] if name in where]
         if places:

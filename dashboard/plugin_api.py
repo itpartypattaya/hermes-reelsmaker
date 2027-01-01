@@ -71,8 +71,11 @@ BY_HAND = {
     "look": {"clip", "color"},
     "change_insert": {"insert", "at", "color"},
     "set": {"music", "color", "meant"},
+    "change_task": {"task", "state", "agreed"},
     "undo": set(),
 }
+CAPTION = 120  # letters that a hand puts in the place of a word
+BREAKS = re.compile(r"[\x00-\x1f\x7f-\x9f\u2028\u2029]")
 LEVEL = (-60, 0)  # dB
 # A frame of a source, and the five numbers of its colour when it has one.
 PLACE = re.compile(r"(\d{1,9})(:-?(?:100|\d\d?)(?:\.-?(?:100|\d\d?)){4})?")
@@ -114,19 +117,21 @@ class Refused(ProjectError):
         self.code = code
 
 
-def _check_by_hand(edits: list[dict], offered: dict[str, list[dict]], asked: set[str]) -> None:
-    """`offered` is what a second model has heard in each clip: the only words that a hand may put
-    into captions here. `asked` are the names that may stand there or not."""
+def _check_by_hand(edits: list[dict], asked: set[str]) -> None:
+    """`asked` are the names that may stand in the captions or not."""
     for each in edits:
         allowed = BY_HAND.get(str(each.get("op")))
         if allowed is None or not set(each) <= allowed | {"op"}:
             raise Refused("refused", "The Studio cannot make this edit, write it in the chat.")
-        if each["op"] == "caption" and each.get("text", "") is not None:
-            told = [
-                (other["words"], other["other"]) for other in offered.get(str(each.get("clip")), [])
-            ]
-            if (each.get("words"), each.get("text")) not in told:
-                raise Refused("refused", "Here a caption only goes back to what was heard.")
+        if each["op"] == "caption" and each.get("text", 0) is not None:
+            text = each.get("text")  # null is what was heard, "" takes the word off the screen
+            line = isinstance(text, str) and len(text) <= CAPTION and not BREAKS.search(text)
+            if not line or (text and not text.strip()):
+                raise Refused("refused", f"A caption is one line of up to {CAPTION} letters.")
+        if each["op"] == "change_task":
+            said = (each.get("state"), each.get("agreed", False))
+            if said not in (("done", True), ("skipped", False), ("todo", False)):
+                raise Refused("refused", "Here a point is done, not needed or not done yet.")
         if each["op"] == "trim":
             trim = each.get("trim")
             if isinstance(trim, list) and any(isinstance(v, int) and abs(v) > SHIFT for v in trim):
@@ -316,6 +321,7 @@ class Panel:
                 ) as error:  # a version is lost, or a note is half written
                     raise Refused("broken", str(error)) from error
                 names = ("rev", "phase", "video", "final", "findings", "cover", "written", "lost")
+                names += ("chat",)
                 # How far a work has come is no news about the reel: it goes by itself.
                 work = now["work"] or {}
                 facts = [now[name] for name in names]
@@ -333,12 +339,6 @@ class Panel:
             def act() -> dict:
                 project = opened(reel)
                 now = project.load()
-                fixed = {str(each.get("clip")) for each in body.edits if each.get("text")}
-                others = {
-                    clip["id"]: engine().otherwise(project, now, clip["src"])
-                    for clip in now.data["clips"]
-                    if clip["id"] in fixed
-                }
                 settles = any("meant" in each for each in body.edits)
                 asked = {
                     name
@@ -346,7 +346,7 @@ class Panel:
                     if settles
                     for name in engine().maybe(project, now, clip).values()
                 }
-                _check_by_hand(body.edits, others, asked)
+                _check_by_hand(body.edits, asked)
                 music = now.data.get("music")
                 for each in body.edits:
                     if each["op"] == "set" and "music" in each:

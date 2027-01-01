@@ -282,6 +282,15 @@ export function stepOver(reel, item, step) {
 
 export const restoring = cut => (cut.clip ? { op: 'join', clip: cut.clip } : { op: 'restore', piece: cut.id })
 
+// --- the points of the instruction -----------------------------------------------------------------
+
+// Nobody has to come back to these: code has checked it, the person has said yes, or it is not needed.
+export const isClosed = task => task.state === 'skipped' || (task.state === 'done' && (task.check === 'code' || Boolean(task.agreed)))
+// The agent has something to do about these.
+export const isOpen = task => ['todo', 'failed', 'recheck'].includes(task.state)
+// [done, of how many]. What the person does not need is neither.
+export const scoreOf = tasks => [tasks.filter(task => task.state === 'done').length, tasks.filter(task => task.state !== 'skipped').length]
+
 // Marks for the ruler: round steps, about `most` of them at the largest, and the end.
 export function marks(length, most) {
   const step = [1, 2, 4, 5, 10, 15, 30, 60, 120, 300].find(each => length / FPS / each <= most) ?? 600

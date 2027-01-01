@@ -8,7 +8,8 @@ const P = {
   film: <><rect x="3" y="4.5" width="18" height="15" rx="1.5" /><path d="M7.5 4.5v15M16.5 4.5v15M3 9.5h4.5M3 14.5h4.5M16.5 9.5H21M16.5 14.5H21" /></>, layers: <><path d="m12 4 9 4.6-9 4.6-9-4.6z" /><path d="m3 13.4 9 4.6 9-4.6" /></>,
   image: <><rect x="3" y="4.5" width="18" height="15" rx="1.5" /><circle cx="9" cy="10" r="1.7" /><path d="m4 18 5.5-5 3.5 3 3-2.6 4.5 4" /></>, text: <path d="M5 7V5h14v2M12 5v14M9 19h6" />,
   voice: <path d="M4 10v4M8 7v10M12 4v16M16 8v8M20 10.5v3" />, music: <><circle cx="7" cy="17.5" r="2.7" /><circle cx="17" cy="15.5" r="2.7" /><path d="M9.7 17.5V6l10-2v11.5" /></>,
-  plus: <path d="M12 5v14M5 12h14" />, minus: <path d="M5 12h14" />, up: <path d="M12 16V4.5M7.5 9 12 4.5 16.5 9M4 16v3.5h16V16" />, x: <path d="m6 6 12 12M18 6 6 18" />
+  plus: <path d="M12 5v14M5 12h14" />, minus: <path d="M5 12h14" />, up: <path d="M12 16V4.5M7.5 9 12 4.5 16.5 9M4 16v3.5h16V16" />, x: <path d="m6 6 12 12M18 6 6 18" />,
+  send: <path d="M12 20V5M5.5 11.5 12 5l6.5 6.5" />, chat: <path d="M4 5h16v11.5H11L6.5 20v-3.5H4z" />
 }
 export const Icon = ({ name, className = '' }) => <svg className={`i ${className}`} viewBox="0 0 24 24" aria-hidden="true">{P[name]}</svg>
 export const Bar = ({ value }) => <div className="bar" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(value)}><i style={{ width: `${value}%` }} /></div>

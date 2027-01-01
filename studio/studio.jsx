@@ -1,9 +1,11 @@
 import { host, usePluginI18n, useI18n, useValue } from '@hermes/plugin-sdk'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Auto } from './auto.jsx'
+import { bring, send } from './chat.js'
 import { Bar, Icon, linkSaid, megabytes, nameOf, notesOf } from './bits.jsx'
 import { Manual, Strip, Transport } from './manual.jsx'
-import { clock as clockText, find, staleBy } from './model.js'
+import { Line, lines, useLine, withMark } from './line.jsx'
+import { clock as clockText, find, scoreOf, staleBy } from './model.js'
 import { notThere, Refused, serverBroke } from './net.js'
 import { Clock } from './player.jsx'
 import { loadFont } from '../stage/stage.ts'
@@ -20,7 +22,7 @@ export function show(reel) { asked.reel = reel; for (const listener of asked.hea
 const never = { get: () => false, listen: () => () => {}, subscribe: () => () => {} }
 const coarse = typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)') : null
 
-export function Studio({ ctx, net, news }) {
+export function Studio({ ctx, net, news, aside }) {
   const t = usePluginI18n(ID), { locale } = useI18n(), lang = locale.startsWith('ru') ? 'ru' : 'en'
   const agentBusy = Boolean(useValue(host.state?.busy ?? never))
   const [id, setId] = useState(asked.reel || ctx.storage.get('reel', '') || null), [list, setList] = useState(null), [reel, setReel] = useState(null), [work, setWork] = useState(null), [failed, setFailed] = useState({}) // what is not asked for by itself any more
@@ -29,7 +31,8 @@ export function Studio({ ctx, net, news }) {
   const [selected, select] = useState(null), [word, setWord] = useState(''), [zoom, setZoom] = useState(1)
   const [video, setVideo] = useState(null), [loading, setLoading] = useState(null), [fontReady, setFontReady] = useState(''), [attempt, setAttempt] = useState(0), [fontTry, setFontTry] = useState(0)
   const [saving, setSaving] = useState(false), [saved, setSaved] = useState(null), [uploads, setUploads] = useState([]), [touch, setTouch] = useState(Boolean(coarse?.matches))
-  const clock = useMemo(() => new Clock(), []), box = useRef(null), opener = useRef(null), body = useRef(null), stamp = useRef(''), look = useRef(() => {}), marked = useRef(''), controls = useRef(new Map()), leaving = useRef([]), fontFails = useRef(0), going = useRef(null)
+  const line = useLine(id), [telling, setTelling] = useState(false), [pointed, setPointed] = useState(0)
+  const clock = useMemo(() => new Clock(), []), box = useRef(null), opener = useRef(null), body = useRef(null), stamp = useRef(''), look = useRef(() => {}), controls = useRef(new Map()), leaving = useRef([]), fontFails = useRef(0), going = useRef(null)
   const phase = reel?.phase ?? 'empty', say = (text, tone, act) => setMessage({ text, tone, act })
   const fail = (what, is) => setFailed(old => (Boolean(old[what]) === is ? old : { ...old, [what]: is }))
   const oops = error => (error instanceof Refused ? refused(error) : say(t(serverBroke(error) ? 'serverNote' : 'offline'), 'bad'))
@@ -102,7 +105,7 @@ export function Studio({ ctx, net, news }) {
     ask()
     return () => { live = false; clearTimeout(timer) }
   }, [id, every, net, take])
-  useEffect(() => { stamp.current = ''; setTrouble(''); setFailed({}); setReel(null); select(null); setWord(''); setMessage(null); setVideo(null); clock.play(false); clock.seek(0); if (id) ctx.storage.set('reel', id) }, [id])
+  useEffect(() => { stamp.current = ''; setTrouble(''); setFailed({}); setReel(null); select(null); setWord(''); setMessage(null); setVideo(null); setPointed(0); lines.mark = ''; clock.play(false); clock.seek(0); if (id) ctx.storage.set('reel', id) }, [id])
   useEffect(() => news(facts => {
     if (!facts?.project || facts.project === id) return look.current()
     net.reels().then(found => { setList(found); const other = found.find(each => each.id === facts.project); if (other && id) say(t('otherReel', other.title || t('reel', other.id)), '', { label: t('show'), run: () => setId(other.id) }) }, () => {})
@@ -183,7 +186,7 @@ export function Studio({ ctx, net, news }) {
     going.current = { reel: reel.id, answer: act(() => net.edit(reel.id, rev, change), change.op === 'undo' ? 'undo' : 'edit') }
     const answer = await going.current.answer
     if (!answer) return
-    setSaved(answer.rev)
+    if (change.op !== 'change_task') setSaved(answer.rev) // a mark changes nothing in the reel
     if (change.op === 'restore' || change.op === 'cut') select(null)
     const notes = notesOf(t, answer.notes)
     if (notes) say(notes)
@@ -200,15 +203,36 @@ export function Studio({ ctx, net, news }) {
   const make = what => act(() => net.make(reel.id, what, reel.rev))
   // The press is the person's yes to a large download: it stands beside its size, never by itself.
   const install = () => act(async () => { const to = here.current; return net.make(to, 'setup', (await net.look(to)).reel.rev) })
-  const mark = async (frame, text, tell) => {
-    const next = `${clockText(frame)} ${text}`, draft = (await host.composer?.getDraft(null)) ?? '', before = marked.current.trimEnd()
-    // The mark of the last press gives its place to the new one, what was typed stays. The whole
-    // draft is set: `insertText` of Hermes cuts the space off the end of a mark.
-    const typed = before && draft.startsWith(before) ? draft.slice(before.length).trimStart() : draft
-    const done = await host.composer?.setDraft(null, next + typed)
-    if (done) marked.current = next
-    else if (tell) say(t('noChat'))
-    if (done) host.composer.focus(null)
+  const mark = (frame, text, tell) => {
+    const next = `${clockText(frame)} ${text}`
+    lines.set(id, withMark(lines.all[id] ?? '', lines.mark, next))
+    lines.mark = next
+    if (tell || !touch) setPointed(count => count + 1) // on a phone the keyboard would hide the frame
+  }
+  // The page gives its place to the chat: this Studio is gone then, and only Hermes can say it.
+  const toChat = async act => {
+    setTelling(true)
+    setMessage(null)
+    const done = await act()
+    setTelling(false)
+    if (!done) mounted.current ? say(t('notSent'), 'bad') : host.notify?.({ kind: 'error', message: t('notSent') })
+    return done
+  }
+  const openChat = () => toChat(async () => {
+    aside?.(id)
+    try { host.composer.focus(await bring(host, reel?.chat || host.state.focusedStoredSessionId?.get())); return true } catch { return false }
+  })
+  const tell = text => toChat(async () => {
+    aside?.(id)
+    const done = await send(host, reel?.chat, t('toAgent', id, text))
+    if (done) say(t('sent'), '', { label: t('openChat'), run: openChat })
+    return done
+  })
+  const sendLine = async text => {
+    const about = id
+    if (!(await tell(text)) || lines.all[about]?.trim() !== text) return // it stays where it was written
+    lines.set(about, '')
+    lines.mark = ''
   }
   const download = async () => {
     const stop = new AbortController()
@@ -256,7 +280,7 @@ export function Studio({ ctx, net, news }) {
 
   const open = Boolean(reel?.clips.length) && !offline && !agentBusy && !BUSY.includes(phase), editable = open && !saving
   const title = reel ? reel.title || t('reel', reel.id) : t('studio')
-  const studio = { t, lang, reel, work, phase, net, clock, video: video?.address.startsWith(`${id}/`) ? video : null, loading, fontReady: Boolean(fonts) && fontReady === fonts, editable, offline, agentBusy, saving }
+  const studio = { t, lang, reel, work, phase, net, clock, video: video?.address.startsWith(`${id}/`) ? video : null, loading, fontReady: Boolean(fonts) && fontReady === fonts, editable, offline, agentBusy, saving, tell, telling }
   const turn = value => { setMode(value); ctx.storage.set('mode', value); setTab('edit') }
   const turnTo = value => { setTab(value); if (value === 'brief' || value === 'files') clock.play(false); if (body.current) body.current.scrollTop = 0 }
 
@@ -273,11 +297,11 @@ export function Studio({ ctx, net, news }) {
   else if (!id || (reel && phase === 'empty' && tab !== 'files')) content = <div className="empty"><h2>{t('emptyTitle')}</h2><p>{t('emptyText')}</p><Drop t={t} onFiles={onFiles} first /><p className="small">{t('emptyPrivacy')}</p></div>
   else if (!reel) content = <p className="hint">{t('loading')}</p>
   else if (!reel.sources.length && phase === 'error' && tab === 'edit') content = <div className="wrap">{note}<Drop t={t} onFiles={onFiles} first /><p className="hint">{t(work.kind === 'fetch' ? 'linkNext' : 'noLibrariesNext')}</p></div>
-  else if (tab === 'text') content = <TextTab studio={studio} edit={edit} word={word} setWord={setWord} mark={mark} onCut={cut => { turn('manual'); select(cut); clock.seek(find(reel, cut).start) }} />
-  else if (tab === 'brief') content = <BriefTab studio={studio} />
+  else if (tab === 'text') content = <TextTab studio={studio} edit={edit} word={word} setWord={setWord} onCut={cut => { turn('manual'); select(cut); clock.seek(find(reel, cut).start) }} />
+  else if (tab === 'brief') content = <BriefTab studio={studio} edit={edit} />
   else if (tab === 'files') content = <FilesTab studio={studio} uploads={uploads.filter(each => each.reel === reel.id)} control={control} onFiles={onFiles} install={install} closeLost={closeLost} />
   else if (mode === 'manual') content = <Manual studio={studio} note={note} selected={selected} select={select} zoom={zoom} setZoom={setZoom} edit={edit} mark={mark} dirty={saved === reel.rev || staleBy(reel) === 'edits'} goText={clip => { const word = clip.words.find(each => each.text.trim()), key = `${clip.clip}/${word.id}`; setTab('text'); setWord(key); clock.seek(word.start); requestAnimationFrame(() => box.current?.querySelector(`[data-word="${key}"]`)?.scrollIntoView({ block: 'center' })) }} />
-  else content = <Auto studio={studio} note={note} onPick={shot => { select(shot.id); mark(shot.start, `${nameOf(t, find(reel, shot.id))}: `) }} />
+  else content = <Auto studio={studio} note={note} toBrief={() => turnTo('brief')} onPick={shot => { select(shot.id); mark(shot.start, `${nameOf(t, find(reel, shot.id))}: `) }} />
 
   const working = phase === 'fetch' || phase === 'transcribe' || phase === 'work'
   const foot = !reel || phase === 'empty' ? null
@@ -286,7 +310,7 @@ export function Studio({ ctx, net, news }) {
         {phase === 'final' ? <button className="btn pri" data-act="download" disabled={offline || Boolean(saved?.percent != null)} onClick={download}>{saved?.percent != null ? t('downloading', saved.percent) : t('download')}</button>
           : !reel.video ? <button className="btn pri" data-act="draft" disabled={!editable} onClick={() => make('draft')}>{t('makeDraft')}</button>
             : <button className="btn pri" data-act="final" disabled={!editable} onClick={() => make('final')}>{t('makeFinal')}</button>}</>
-  const tabs = [['edit', t(mode === 'auto' ? 'tabEdit' : 'tabTracks')], ['text', t('tabText')], ['brief', t('tabBrief'), reel?.brief.tasks.length ? `${reel.brief.tasks.filter(task => task.state === 'done').length}/${reel.brief.tasks.length}` : ''], ['files', t('tabFiles'), reel ? String(reel.sources.length) : '']]
+  const tabs = [['edit', t(mode === 'auto' ? 'tabEdit' : 'tabTracks')], ['text', t('tabText')], ['brief', t('tabBrief'), reel?.brief.tasks.length ? scoreOf(reel.brief.tasks).join('/') : ''], ['files', t('tabFiles'), reel ? String(reel.sources.length) : '']]
   const arrows = event => { const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key]; if (!step) return; event.preventDefault(); const at = tabs.findIndex(each => each[0] === tab), next = tabs[(at + step + tabs.length) % tabs.length][0]; turnTo(next); event.currentTarget.querySelector(`[data-tab="${next}"]`)?.focus() }
   const close = () => { setMenu(false); opener.current?.focus() }
   const walk = event => {
@@ -309,6 +333,7 @@ export function Studio({ ctx, net, news }) {
     {[['video', setAttempt], ['fonts', setFontTry]].map(([what, retry]) => reel && failed[what] && <div className="say" role="alert" data-tone="bad" data-failed={what} key={what}><span>{t(`${what}Failed`)}</span><button className="link" onClick={() => retry(count => count + 1)}>{t('again')}</button></div>)}
     <div className="st-body" ref={body} data-tab={tab}>{content}</div>
     {reel?.clips.length > 0 && !working && phase !== 'setup' && !manual && (tab === 'edit' || tab === 'text') && <div className="trans"><Transport studio={studio} /><Strip studio={studio} /></div>}
+    {reel && phase !== 'empty' && <Line t={t} text={line} onText={text => lines.set(id, text)} onSend={sendLine} onChat={openChat} off={offline || telling} touch={touch} focus={pointed} />}
     {foot && <footer className="st-foot">{foot}</footer>}
     {menu && list && <><div className="veil" onClick={close} /><div className="menu" role="menu" ref={into => { if (into && !into.contains(document.activeElement)) (into.querySelector('[aria-current]') ?? into.firstChild)?.focus() }} onKeyDown={walk}>{list.map(each => <button role="menuitem" key={each.id} aria-current={each.id === id || undefined} onClick={() => { setId(each.id); close() }}><span className="cut">{each.title || t('reel', each.id)}</span><span className="mono">{t(`phases.${each.phase}`)}</span></button>)}</div></>}
   </div></section>
