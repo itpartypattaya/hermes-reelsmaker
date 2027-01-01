@@ -42,7 +42,7 @@ export const composer = {
   },
   focus: id => { chats.focused = id }
 }
-const showChat = async id => { await wait(chats.slow); if (chats.broken) throw new Error("Timed out loading default's session history."); globalThis.leavePage(); seen.set(id); chats.deaf = false }
+const showChat = async id => { await wait(chats.slow); if (chats.broken) throw new Error("Timed out loading default's session history."); globalThis.leavePage(); if (seen.get() !== id) { seen.set(id); chats.deaf = false } }
 export const host = {
   state: { busy, profile: atom('default'), gatewayProfile: atom('default'), focusedStoredSessionId: { get: () => seen.get() || null, listen: seen.listen } },
   composer,
@@ -50,7 +50,9 @@ export const host = {
   // as in Hermes: the agent is bound soon, what was said comes later, and the field listens after both
   openSession: async (id, options) => {
     chats.opened.push([id, options])
-    if (seen.get() !== id) { await showChat(id); chats.deaf = true; chats.read = wait(600).then(() => { chats.deaf = false }) }
+    const open = seen.get() === id
+    await showChat(id)
+    if (!open) { chats.deaf = true; chats.read = wait(600).then(() => { chats.deaf = false }) }
     if (options.expectHistory) await chats.read
   },
   newChat: () => showChat(''),
