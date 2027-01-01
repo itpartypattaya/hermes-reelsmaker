@@ -149,6 +149,15 @@ def akin(a: str, b: str) -> bool:
 
 
 def compare(earlier: str, later: str, lang: str | None = None) -> tuple[str, list]:
+    codes = [re.findall(r"(?<!\d)0\d+", text) for text in (earlier, later)]
+    how, changes = _compare(earlier, later, lang)
+    if how == "repeat" and codes[0] != codes[1][: len(codes[0])]:  # 0123 and 123 are two codes
+        digits = [" ".join(re.findall(r"\d+", text)) for text in (earlier, later)]
+        return "ask", [(digits[0], digits[1])]
+    return how, changes
+
+
+def _compare(earlier: str, later: str, lang: str | None) -> tuple[str, list]:
     a, b = ([word for word in tokens(text) if word not in FILLERS] for text in (earlier, later))
     turns = TURNS.get(lang or "")
     more = b[len(a) :]

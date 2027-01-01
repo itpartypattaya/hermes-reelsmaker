@@ -27,6 +27,7 @@ MIN_SPEECH = 1.0  # s of speech in a piece; less is too little to measure, take 
 LOCAL, LOCAL_MIN = 1.5, 0.6  # s: half the window of the local level, and the speech it needs
 LOCAL_MAX = 4.0  # dB the local level may correct inside a piece
 MAX_GAIN = 8.0  # dB either way
+GOES_ON = 150  # frames of a source left out between two clips of one take: a pause, a slip
 HOLD = 0.3  # s without speech: a pause, the gain holds
 SMOOTH = 0.4  # s: half the window that smooths the gain
 SLEW = 3.0  # dB a second inside a piece
@@ -212,6 +213,7 @@ def spoken(job: dict, work: Path) -> tuple[Any, list[tuple[str, float, float]]]:
     }
     fade = np.linspace(0, 1, RATE // 200, dtype=np.float32)[:, None]  # 5 ms against clicks
     speech, start = [], 0
+    before = ("", 0, 0)  # the last speech: its source, where that was left, and where in the reel
     for clip in job["clips"]:
         frames = clip["out"] - clip["in"]
         if clip["sound"]:
@@ -224,7 +226,15 @@ def spoken(job: dict, work: Path) -> tuple[Any, list[tuple[str, float, float]]]:
             piece[len(piece) - ends :] *= fade[:ends][::-1]
             voice[start * PER_FRAME : start * PER_FRAME + len(piece)] = piece
             if clip["speech"]:
-                speech.append((clip["src"], start / FPS, frames / FPS))
+                src, out, end = before
+                if (src, end) == (clip["src"], start) and 0 <= clip["in"] - out <= GOES_ON:
+                    # A pause was taken out of one take. Levelled phrase by phrase it would lose
+                    # what the speaker stresses, and the noise of the room would jump at each cut.
+                    name, since, long = speech[-1]
+                    speech[-1] = (name, since, long + frames / FPS)
+                else:
+                    speech.append((clip["src"], start / FPS, frames / FPS))
+                before = (clip["src"], clip["out"], start + frames)
         start += frames
     return voice, speech
 

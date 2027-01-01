@@ -223,6 +223,13 @@ def test_edit_sends_the_tasks_it_touches_back_for_a_check(briefed, change, again
     assert sorted(answer["recheck"]) == again
 
 
+def test_a_task_about_the_colour_is_checked_again_when_one_clip_goes_its_own_way(briefed):
+    done = {"op": "change_task", "task": "b1", "state": "done", "by": ["color"]}
+    briefed.edit({"op": "set", "color": {"warmth": 20}}, done)
+    answer = briefed.edit({"op": "look", "clip": "c1", "color": {"warmth": 0}})
+    assert "b1" in answer["recheck"], "the warmth that was asked for is gone there"
+
+
 def test_task_checked_in_the_same_batch_after_the_edit_stays_checked(briefed):
     answer = briefed.edit(
         {"op": "cut", "clip": "c1", "from": "w8", "to": "w9"},

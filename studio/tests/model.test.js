@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { describe, dropClip, marks, moveOver, pictureAt, plan, sameColour, shiftClip, shiftMusic, short, shots, standing, stepOver, textOf, toneOf, trimClip, withCard, written } from '../model.js'
+import { describe, dropClip, heard, marks, moveOver, pictureAt, plan, sameColour, shiftClip, shiftMusic, short, shots, staleBy, standing, stepOver, textOf, toneOf, trimClip, withCard, written } from '../model.js'
 import { STRINGS } from '../strings.js'
 
 // c1: words w1..w4 of s1; c2: a silent shot; c3: words w9..w11 of s1. 10 frames a word.
@@ -139,6 +139,8 @@ test('an insert put back on its own word makes no revision', () => {
 
 test('over a silent shot an insert holds on to frames of the source', () => {
   assert.deepEqual(moveOver(reel(), insert, 50).edit.at, { clip: 'c2', frame: 30, to_frame: 48 })
+  const short = { ...insert, start: 50, end: 68, at: [{ clip: 'c2', frame: 30 }] }
+  assert.equal(moveOver(reel(), short, 50).edit, null, 'the agent has named no end, and the place is the same')
 })
 
 test('the keys take an insert word by word', () => {
@@ -164,6 +166,14 @@ test('a word that a trim has taken away holds nothing', () => {
   const edit = reel()
   edit.clips[2].words[2].end = edit.clips[2].words[2].start
   assert.deepEqual(moveOver(edit, insert, 125).edit.at, { clip: 'c3', from: 'w9', to: 'w10' })
+})
+
+test('a clip whose words are all trimmed away is stepped over', () => {
+  const clip = (name, at, n, words) => ({ clip: name, at, n, first: 0, words })
+  const edit = { length: 138, footage: 138, scenes: [], inserts: [], cuts: [], clips: [clip('c1', 0, 61, []), clip('c2', 61, 58, [{ id: 'w1', to: 'w1', text: 'да', start: 119, end: 119 }]), clip('c3', 119, 19, [])] }
+  const item = { type: 'insert', id: 'i1', start: 0, end: 20, at: [{ clip: 'c1', frame: 0, to_frame: 20 }] }
+  assert.deepEqual(moveOver(edit, item, 130).edit.at, { clip: 'c1', frame: 41, to_frame: 61 })
+  assert.ok(stepOver(edit, item, 1))
 })
 
 test('a fix of two words is left whole by a move', () => {
@@ -306,6 +316,13 @@ test('hidden captions are one place to give back, with all their words', () => {
   assert.deepEqual(written(words.slice(1, 3)).map(each => each.hidden), [['w2', 'w3', 'w4']])
 })
 
+test('a draft that waits only for its font is not said to wait for edits', () => {
+  assert.equal(staleBy({ phase: 'stale', video: { current: false, font: true } }), 'font')
+  assert.equal(staleBy({ phase: 'stale', video: { current: false } }), 'edits')
+  assert.equal(staleBy({ phase: 'draft', video: { current: true } }), null)
+  assert.equal(staleBy(null), null, 'no reel is open yet')
+})
+
 test('a still picture is shown while the video has another colour', () => {
   const clip = { clip: 'c1', src: 's1', first: 10, at: 0, n: 60, shade: '20.0.0.0.0' }
   const reel = { clips: [clip], inserts: [{ id: 'i1', start: 30, end: 40, shade: '' }] }
@@ -324,6 +341,34 @@ test('a zero is sent only where it takes away what the reel has', () => {
   assert.equal(toneOf(0, 20), 0)
   assert.equal(toneOf(-15, undefined), -15)
   assert.equal(toneOf(false, true), false)
+})
+
+test('of two inserts at one moment the later one is seen, as in the finished reel', () => {
+  const edit = reel({ inserts: [{ id: 'i1', src: 's3', in: 0, start: 10, end: 60, kind: 'photo' }, { id: 'i2', src: 's4', in: 0, start: 20, end: 40, kind: 'photo' }] })
+  assert.deepEqual([15, 30, 50].map(frame => pictureAt(edit, frame).src), ['s3', 's4', 's3'])
+  const colours = { ...edit, inserts: edit.inserts.map((each, i) => ({ ...each, shade: i ? '5.0.0.0.0' : '' })) }
+  assert.ok(!sameColour(colours, { pieces: edit.clips, shades: { i1: '', i2: '' } }, 30))
+})
+
+test('a new insert with a colour of its own is not taken for one the video has', () => {
+  const clip = { clip: 'c1', src: 's1', first: 0, at: 0, n: 60, shade: '' }
+  const now = shade => ({ clips: [clip], inserts: [{ id: 'i2', start: 30, end: 40, shade }] })
+  const video = { pieces: [clip], shades: {} }
+  assert.ok(!sameColour(now('20.0.0.0.0'), video, 35))
+  assert.ok(sameColour(now(''), video, 35), 'without a colour it waits for the update, as the note says')
+})
+
+test('a word that a trim has taken out is neither said nor shown', () => {
+  const words = [word(1, 0), { ...word(2, 10), end: 10 }, word(3, 20)]
+  assert.deepEqual(written(words).map(each => each.id), ['w1', 'w3'])
+})
+
+test('what is listened to has to be in the video', () => {
+  const edit = reel(), all = plan(edit.clips, edit.clips.map(each => ({ ...each })))
+  assert.ok(heard(all, edit.clips[0].words[1]))
+  const old = plan(edit.clips, edit.clips.filter(each => each.clip !== 'c3').map(each => ({ ...each })))
+  assert.ok(!heard(old, edit.clips[2].words[1]), 'the phrase has come back after the draft')
+  assert.ok(!heard([], edit.clips[0].words[1]), 'there is no video yet')
 })
 
 test('an edit of the colour is told in words', () => {

@@ -55,9 +55,14 @@ class Engine:
         """`rev` is the version the person was looking at when they pressed the button."""
         if kind == "setup":  # it is what brings the libraries, so it runs without them
             home = str(self.services.data_dir)
-            jobs.start(project, kind, sys.executable, wait=0, home=home)
+            work = jobs.start(project, kind, sys.executable, wait=0, home=home)
         else:
-            jobs.start(project, kind, self.python(), wait=0, rev=rev)
+            work = jobs.start(project, kind, self.python(), wait=0, rev=rev)
+        if work.get("already") and (kind, rev) != (
+            work.get("kind"),
+            work.get("rev") if rev else rev,
+        ):
+            raise jobs.Told("Other work on this reel is going on.", "other_work")
 
     def stop(self, project: Project) -> None:
         jobs.stop(project)

@@ -43,7 +43,8 @@ def describe(project: Project, engine: Engine, seen: dict) -> dict:
     bases, finals = engine.videos(project, "base"), engine.videos(project, "final")
     out["video"] = _video(project, reel.rev, edit, bases, engine)
     if out["video"] and out["video"]["current"] and engine.font_has_come(project, reel):
-        out["video"]["current"] = False  # a final has another name then, this one has not
+        # A final has another name then, this one has not. Nothing was edited: the Studio says so.
+        out["video"] |= {"current": False, "font": True}
     out["final"] = _video(project, reel.rev, edit, finals, engine)
     out["work"] = _work(work)
     found = engine.found(project, reel, still["findings"])
@@ -149,6 +150,7 @@ def _still_part(project: Project, reel: Reel, engine: Engine) -> dict:
         "inserts": _over(project, reel, "inserts", layout, engine),
         "music": _music(reel, engine),
         "color": reel.data.get("color", {}),
+        "captions": reel.data["captions"].get("style") != "none",
         "findings": engine.written(project, reel),
         "brief": _brief(reel, layout),
         "sources": _sources(project, reel, engine),

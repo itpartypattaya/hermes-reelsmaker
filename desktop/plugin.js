@@ -29,6 +29,8 @@ function written(words) {
   const out = [];
   for (const word of words) {
     const last = out[out.length - 1];
+    if (word.end <= word.start)
+      continue;
     if (word.text.trim())
       out.push(word);
     else if (last?.hidden)
@@ -92,7 +94,7 @@ function shots(reel) {
   return out;
 }
 function pictureAt(edit, frame) {
-  const insert = edit.inserts.find((each) => frame >= each.start && frame < each.end);
+  const insert = edit.inserts.findLast((each) => frame >= each.start && frame < each.end);
   const shown = (from, at) => ({ src: from.src, frame: from.kind === "photo" ? 0 : at, fit: from.fit, aim: from.aim, ...from.shade && { shade: from.shade } });
   if (insert)
     return shown(insert, insert.in + frame - insert.start);
@@ -129,9 +131,9 @@ function plan(clips, pieces) {
   return out;
 }
 function sameColour(reel, video, frame) {
-  const insert = reel.inserts.find((each) => frame >= each.start && frame < each.end);
+  const insert = reel.inserts.findLast((each) => frame >= each.start && frame < each.end);
   if (insert)
-    return (video.shades?.[insert.id] ?? insert.shade) === insert.shade;
+    return !video.shades || (video.shades[insert.id] ?? "") === (insert.shade ?? "");
   const clip = reel.clips.find((each) => frame >= each.at && frame < each.at + each.n);
   const source = clip && clip.first + frame - clip.at;
   const pieces = clip ? video.pieces.filter((each) => each.src === clip.src && source >= each.first && source < each.first + each.n) : [];
@@ -151,6 +153,7 @@ var standing = (place, stage) => {
   return { left: part(x, 1080), top: part(y, 1920), width: part(w, 1080), height: part(h, 1920), objectFit: place?.fit ?? "cover", objectPosition: `${across * 100}% ${down * 100}%` };
 };
 var spanAt = (spans, frame) => spans.find((span) => frame >= span.at && frame < span.at + span.n) ?? null;
+var heard = (spans, word) => spanAt(spans, word.start)?.from != null;
 function dropClip(reel, id, middle) {
   const others = reel.clips.filter((clip) => clip.clip !== id);
   let place = others.findIndex((clip) => middle < clip.at + clip.n / 2);
@@ -232,13 +235,16 @@ function moveOver(reel, item, frame) {
   } else {
     const most = Math.max(0, all[all.length - 1].end - long), fit = (each, limit) => each.spoken ? nearest([each.words[0], ...each.words.filter((word) => word.start <= limit)]).start : clamp(Math.round(frame), each.at, Math.max(each.at, limit));
     start = fit(place, place.end - long);
-    if (start > most)
-      start = fit(all.findLast((each) => each.at <= most) ?? all[0], most);
+    if (start > most) {
+      const before = all.findLast((each) => each.at <= most) ?? all[0];
+      start = fit(before, most < before.end ? most : before.end - long);
+    }
     end = start + long;
   }
-  const { at } = near([...reaches(reel, start, end)], (each) => Math.abs(each.end - end));
+  const { at, end: reached } = near([...reaches(reel, start, end)], (each) => Math.abs(each.end - end));
   const said = "from" in at[0] ? all.flatMap((each) => each.words).find((word) => word.start === start).text : "";
-  const stays = item.at?.length === at.length && at.every((part, i) => Object.keys(part).every((key) => item.at[i][key] === part[key]));
+  const same = start === item.start && reached === till;
+  const stays = same || item.at?.length === at.length && at.every((part, i) => Object.keys(part).every((key) => item.at[i][key] === part[key]));
   return { start, said, edit: stays ? null : { op: `change_${field}`, [field]: item.id, at: at.length > 1 ? at : at[0] } };
 }
 function stepOver(reel, item, step) {
@@ -267,6 +273,7 @@ function marks(length, most) {
     out.push(at);
   return [...out, length];
 }
+var staleBy = (reel) => reel?.phase !== "stale" ? null : reel.video?.font ? "font" : "edits";
 function describe(t, changes) {
   const lines = changes.map((change) => {
     const fields = change.fields ?? {};
@@ -488,6 +495,235 @@ var notesOf = (t, notes) => [...new Set(notes.map((note) => {
   return text.startsWith("notes.") ? "" : text;
 }).filter(Boolean))].join(" ");
 var cardOf = (reel) => hasCard(reel) ? reel.scenes.find((scene) => scene.fixed === "end") : null;
+
+// studio/net.js
+class Refused extends Error {
+  constructor({ code, text, rev }) {
+    super(text);
+    this.code = code;
+    this.rev = rev;
+  }
+}
+var wait = (ms) => new Promise((done) => setTimeout(done, ms));
+var statusOf = (error) => error instanceof Refused ? 0 : Number(/(?:^|: )([45]\d\d): /.exec(String(error?.message))?.[1] ?? 0);
+var forGood = (error) => statusOf(error) >= 400 && statusOf(error) < 500 && ![408, 429].includes(statusOf(error));
+var notThere = (error) => [404, 409].includes(statusOf(error));
+var serverBroke = (error) => statusOf(error) >= 500 && ![502, 503, 504].includes(statusOf(error)) && !(statusOf(error) >= 520 && statusOf(error) < 530);
+var STUMBLES = 5;
+var bytesOf = (base64) => {
+  const text = atob(base64), out = new Uint8Array(text.length);
+  for (let i = 0;i < text.length; i++)
+    out[i] = text.charCodeAt(i);
+  return out;
+};
+var base64Of = (bytes) => {
+  let text = "";
+  for (let at = 0;at < bytes.length; at += 32768)
+    text += String.fromCharCode(...bytes.subarray(at, at + 32768));
+  return btoa(text);
+};
+var CHUNK = 1 << 20;
+function connect(ctx) {
+  const ask = async (path, options) => {
+    const answer = await ctx.rest(path, options);
+    if (answer.refused)
+      throw new Refused(answer.refused);
+    return answer;
+  };
+  const post = (path, body, timeoutMs) => ask(path, { method: "POST", body: body ?? {}, ...timeoutMs ? { timeoutMs } : {} });
+  const pieces = async (address, from, size, say, signal, parts = []) => {
+    let next = from, got = parts.reduce((sum, part) => sum + part.length, 0), over = false;
+    if (got)
+      say?.(Math.round(100 * got / size));
+    await Promise.all([0, 1, 2, 3].map(async () => {
+      while (next < size && !over) {
+        const at = next;
+        next += CHUNK;
+        if (parts[(at - from) / CHUNK])
+          continue;
+        for (let tries = 0;; tries++) {
+          if (signal?.aborted)
+            throw signal.reason;
+          if (over)
+            return;
+          try {
+            const piece = bytesOf((await ask(address + at, { timeoutMs: 120000 })).data);
+            parts[(at - from) / CHUNK] = piece;
+            got += piece.length;
+            break;
+          } catch (error) {
+            if (error instanceof Refused || tries >= 4) {
+              over = true;
+              throw error;
+            }
+            await wait(700 * (tries + 1));
+          }
+        }
+        if (!over && !signal?.aborted)
+          say?.(Math.round(100 * got / size));
+      }
+    }));
+    return parts;
+  };
+  const pictures = new Map, wanted = [];
+  const fonts = new Map;
+  let half = { name: "", parts: [] };
+  let drawing = false;
+  const draw = async () => {
+    if (drawing || !wanted.length)
+      return;
+    drawing = true;
+    await wait(30);
+    const { reel } = wanted[wanted.length - 1], batch = [];
+    for (let i = wanted.length - 1;i >= 0 && batch.length < 8; i--)
+      if (wanted[i].reel === reel)
+        batch.push(...wanted.splice(i, 1));
+    try {
+      const answer = await ask(`/reel/${reel}/stills?want=${batch.map((each) => each.name).join()}`, { timeoutMs: 150000 });
+      for (const each of batch) {
+        const data = answer.pictures[each.name];
+        if (data)
+          each.done(`data:image/jpeg;base64,${data}`);
+        else
+          each.fail(Object.assign(new Error("no picture"), { later: Boolean(answer.late?.includes(each.name)) }));
+      }
+    } catch (error) {
+      error.later = !(error instanceof Refused) && !forGood(error);
+      for (const each of batch)
+        each.fail(error);
+    }
+    drawing = false;
+    draw();
+  };
+  return {
+    reels: () => ask("/reels").then((answer) => answer.reels),
+    create: () => post("/reels").then((answer) => answer.id),
+    look: (reel, have) => ask(`/reel/${reel}${have ? `?have=${have}` : ""}`),
+    edit: (reel, rev, edit) => post(`/reel/${reel}/edit`, { base_rev: rev, edits: [edit] }),
+    make: (reel, what, rev) => post(`/reel/${reel}/make`, { what, rev }),
+    stop: (reel) => post(`/reel/${reel}/stop`),
+    font(reel, name, load) {
+      const bring = async () => {
+        const address = `/reel/${reel}/font/${name}?at=`, first = await ask(`${address}0`, { timeoutMs: 120000 });
+        return load(name, [bytesOf(first.data), ...await pieces(address, CHUNK, first.size)]);
+      };
+      if (!fonts.has(name))
+        fonts.set(name, bring().catch((error) => {
+          fonts.delete(name);
+          throw error;
+        }));
+      return fonts.get(name);
+    },
+    cover: (reel) => ask(`/reel/${reel}/cover`, { timeoutMs: 60000 }).then((answer) => `data:image/jpeg;base64,${answer.data}`),
+    still(reel, source, frame, shade = "") {
+      const name = `${source}:${Math.max(0, Math.round(frame))}${shade && `:${shade}`}`, key = `${reel}/${name}`;
+      if (!pictures.has(key)) {
+        const asked = new Promise((done, fail) => wanted.push({ reel, name, done, fail }));
+        asked.catch(() => pictures.delete(key));
+        draw();
+        pictures.set(key, asked);
+        if (pictures.size > 400)
+          pictures.delete(pictures.keys().next().value);
+      }
+      return pictures.get(key);
+    },
+    async video(reel, kind, { file, size }, say, signal) {
+      const address = `/reel/${reel}/video/${kind}/${file}?at=`, name = address + size;
+      if (half.name !== name)
+        half = { name, parts: [] };
+      const { parts } = half;
+      try {
+        await pieces(address, 0, size, say, signal, parts);
+      } catch (error) {
+        if (half.parts === parts && (error instanceof Refused || signal?.aborted))
+          half = { name: "", parts: [] };
+        throw error;
+      }
+      if (half.parts === parts)
+        half = { name: "", parts: [] };
+      return new Blob(parts, { type: "video/mp4" });
+    },
+    async upload(reel, file, control, say) {
+      const read = (at) => file.slice(at, at + CHUNK).arrayBuffer().catch(() => {
+        throw new Refused({ code: "unreadable", text: "" });
+      });
+      const digest = async (bytes) => new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), hashes = [];
+      for (let at = 0;at < file.size; at += CHUNK) {
+        if (control.state === "leave" || control.state === "drop")
+          return null;
+        hashes.push(await digest(await read(at)));
+        if (at % (CHUNK * 32) === 0)
+          say({ state: "read", read: at });
+      }
+      const mark = [...await digest(await new Blob(hashes).arrayBuffer())].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      let upload = "", have = 0, started = null;
+      const begin = async () => {
+        ({ upload, have } = await post(`/reel/${reel}/upload`, { name: file.name, size: file.size, mark }));
+        started ??= { at: performance.now(), have };
+      };
+      const speed = () => (have - started.have) / Math.max(1, performance.now() - started.at);
+      let fails = 0, stumbles = 0, trouble = "";
+      for (;; ) {
+        if (control.state === "leave")
+          return null;
+        if (control.state === "drop") {
+          if (upload)
+            await post(`/reel/${reel}/upload/${upload}/forget`).catch(() => {});
+          return null;
+        }
+        if (control.state === "pause") {
+          say({ state: "paused", have });
+          await wait(300);
+          continue;
+        }
+        try {
+          if (!upload)
+            await begin();
+          if (have < file.size) {
+            say({ state: trouble || "go", have, left: speed() > 0 ? (file.size - have) / speed() / 60000 : null });
+            const piece = new Uint8Array(await read(have));
+            have = (await post(`/reel/${reel}/upload/${upload}`, { at: have, data: base64Of(piece) }, 120000)).have;
+          } else {
+            say({ state: "check", have });
+            const answer = await post(`/reel/${reel}/upload/${upload}/end`, {}, 1860000);
+            if (answer.source)
+              return answer;
+            have = answer.have;
+          }
+          fails = stumbles = 0;
+          trouble = "";
+        } catch (error) {
+          const code = error instanceof Refused ? error.code : "";
+          if (code === "no_libraries") {
+            say({ state: "libraries", have: 0 });
+            await wait(3000);
+            continue;
+          }
+          if (code === "taking") {
+            say({ state: "check", have: file.size });
+            await wait(2000);
+            continue;
+          }
+          if (code === "gone" && upload) {
+            upload = "";
+            continue;
+          }
+          if (code || forGood(error))
+            throw error;
+          if (serverBroke(error) && ++stumbles >= STUMBLES)
+            throw Object.assign(error, { code: "server" });
+          fails++;
+          trouble = serverBroke(error) ? "stumbled" : "broken";
+          say({ state: trouble, have });
+          for (let i = Math.min(50, 4 * fails);i > 0 && control.state === "go"; i--)
+            await wait(300);
+          if (control.state === "go")
+            upload = "";
+        }
+      }
+    }
+  };
+}
 
 // studio/player.jsx
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
@@ -838,6 +1074,18 @@ var inWords = (words, pause) => {
   }
   return out;
 };
+var REACH = [
+  [/[ẤẦẨẪẮẰẲẴẾỀỂỄỐỒỔỖ]/u, 1.11, 0.24],
+  [/\p{Script=Thai}/u, 1.06, 0.44],
+  [/\p{Script=Lao}/u, 1.18, 0.5],
+  [/\p{Script=Khmer}/u, 1.02, 0.55],
+  [/\p{Script=Myanmar}/u, 1.02, 0.55]
+];
+var need = (text, up, down) => {
+  const found = REACH.filter(([signs]) => signs.test(text.normalize("NFC")));
+  const over = (at, room) => Math.ceil(Math.max(0, ...found.map((each) => each[at] - room)) * 100) / 100;
+  return [over(1, up), over(2, down)];
+};
 
 // stage/captions.ts
 var PAUSE = 0.25;
@@ -910,7 +1158,7 @@ var GEO = {
   typewriter: { size: 56, weight: 500, lh: 1.22, padT: 0, padB: 0, padH: 0, gap: 0 }
 };
 var text = (wlist) => wlist.map((w, k) => (k && !w.glue ? " " : "") + w.text).join("");
-var height = (g, size, n) => g === GEO.plate ? n * (size * g.lh + g.padT + g.padB) + (n - 1) * g.gap : n * size * g.lh + g.padT + g.padB;
+var height = (g, size, n) => g.gap ? n * (size * g.lh + g.padT + g.padB) + (n - 1) * g.gap : n * size * g.lh + g.padT + g.padB;
 var toLines = (wlist, g, font, ready, maxW = MAX_W) => {
   if (!ready)
     return [wlist];
@@ -1006,21 +1254,26 @@ var divide = (text, count, width) => {
   go(0, count, [], 0);
   return best;
 };
+var SMALL = 0.62;
+var roomOf = (s) => ({ large: need(s.text, 0.95, 0.25), small: need(s.small ?? "", 1.1, 0.4) });
+var more = ([up, down]) => up + down;
+var pad = (up, side, down, [a, b]) => `${(up + a).toFixed(2)}em ${side} ${(down + b).toFixed(2)}em`;
 var setTitle = (s, font) => {
   const rule = SET[s.type], width = (line) => measureText({ text: line, fontFamily: font, fontSize: 100, fontWeight: rule.weight, letterSpacing: "-1px" }).width / 100 + 0.4;
   const own = s.text.trim().split(`
 `).map((line) => line.trim()).filter(Boolean);
   const ways = own.length > 1 ? [own.map(glue)] : Array.from({ length: rule.lines }, (_, i) => divide(own[0], i + 1, width));
   const zones = s.zones?.length ? s.zones : [[330, 1500]];
+  const room = roomOf(s), pitch = PITCH + more(room.large);
   let last = null;
   for (const [top, bottom] of zones) {
     let found = null;
     for (const lines of ways) {
-      const over = s.small ? 0.62 : 0;
-      const size = Math.floor(Math.min(rule.most, ...lines.map((line) => rule.wide / width(line)), (bottom - top) / (lines.length * PITCH + over)));
+      const over = s.small ? SMALL + 0.42 * more(room.small) : 0;
+      const size = Math.floor(Math.min(rule.most, ...lines.map((line) => rule.wide / width(line)), (bottom - top) / (lines.length * pitch + over)));
       if (found && size <= found.size)
         continue;
-      const high = size * (lines.length * PITCH + over), spare = bottom - top - high;
+      const high = size * (lines.length * pitch + over), spare = bottom - top - high;
       found = { lines, size, small: 0, top: Math.round(top + Math.max(0, Math.min(80, spare / 2))) };
     }
     if (found && found.size >= rule.least) {
@@ -1089,7 +1342,7 @@ var createStage = (host, P) => {
       picture(field, P.frame.logo, { position: "absolute", left: "60px", width: "960px", top: px(y - 84), height: "64px" });
   }
   const scenes = (P.scenes ?? []).map((s) => {
-    const at = setTitle(s, heading), rule = SET[s.type], on = layer(), card = s.type === "cta";
+    const at = setTitle(s, heading), rule = SET[s.type], on = layer(), card = s.type === "cta", room = roomOf(s);
     const boxes = [];
     const quiet = s.type === "title";
     const [color, under] = card || quiet ? [brand.textOnPrimary, brand.primary] : [brand.textOnAccent, brand.accent];
@@ -1134,7 +1387,7 @@ var createStage = (host, P) => {
         picture(box, s.logo, { width: "560px", height: "220px" });
         boxes.push({ box, k: 0 });
       }
-      at.lines.forEach((t, k) => line(t, k, { ...large, color }));
+      at.lines.forEach((t, k) => line(t, k, { ...large, lineHeight: String(1.08 + more(room.large)), color }));
       if (s.small) {
         const small = s.small.split(`
 `).map(glue).join(`
@@ -1143,7 +1396,7 @@ var createStage = (host, P) => {
           fontFamily: body,
           fontWeight: "500",
           fontSize: px(setSmall(small, body, at.size, rule.wide)),
-          lineHeight: "1.3",
+          lineHeight: String(1.3 + more(room.small)),
           marginTop: "36px",
           maxWidth: px(rule.wide),
           whiteSpace: "pre-wrap",
@@ -1154,9 +1407,9 @@ var createStage = (host, P) => {
     } else {
       col.style.top = px(at.top);
       if (s.small)
-        line(glue(s.small), 0, { fontWeight: "600", fontSize: px(at.small), lineHeight: "1.2", padding: "0.14em 0.35em 0.16em", backgroundColor: brand.primary, color: brand.textOnPrimary });
+        line(glue(s.small), 0, { fontWeight: "600", fontSize: px(at.small), lineHeight: "1.2", padding: pad(0.14, "0.35em", 0.16, room.small), backgroundColor: brand.primary, color: brand.textOnPrimary });
       at.lines.forEach((t, k) => {
-        line(t, k, { ...large, padding: "0.05em 0.2em 0.08em", backgroundColor: under, color });
+        line(t, k, { ...large, padding: pad(0.05, "0.2em", 0.08, room.large), backgroundColor: under, color });
         accent(boxes[boxes.length - 1].box, t);
       });
       if (s.logo) {
@@ -1170,7 +1423,8 @@ var createStage = (host, P) => {
   const text = (l) => l.map((w, k) => (k && !w.glue ? " " : "") + w.text).join("");
   const blocks = [];
   const subs = layer();
-  const g = GEO.plate;
+  const [above, below] = need(P.captions?.words.map((w) => w.text).join(" ") ?? "", 1, 0.34);
+  const g = { ...GEO.plate, padT: GEO.plate.padT + Math.ceil(above * GEO.plate.size), padB: GEO.plate.padB + Math.ceil(below * GEO.plate.size) };
   const top = P.captions?.top ?? 1290;
   if (P.captions) {
     const fit = (wl) => {
@@ -1347,7 +1601,7 @@ var createStage = (host, P) => {
   const ready = Promise.all(pictures.map((e) => e.decode())).then(() => true);
   return { seek, plan, root, texts, ready, blocks: blocks.map((b) => ({ start: b.start, end: b.end, lines: b.lines.map(text), size: b.size, top: b.top })) };
 };
-var bytesOf = (base64) => {
+var bytesOf2 = (base64) => {
   const text = atob(base64), out = new Uint8Array(text.length);
   for (let i = 0;i < text.length; i++)
     out[i] = text.charCodeAt(i);
@@ -1360,7 +1614,7 @@ var loadFont = async (family, pieces) => {
     throw new Error(`font ${family} did not load`);
   return family;
 };
-globalThis.ReelStage = { createStage, loadFont, bytesOf };
+globalThis.ReelStage = { createStage, loadFont, bytesOf: bytesOf2 };
 
 // studio/player.jsx
 import { jsx as jsx2, jsxs as jsxs2 } from "react/jsx-runtime";
@@ -1636,7 +1890,7 @@ function Player({ net, reel, clock, video, loading, fontReady, t, children, big 
 }
 function holdOf(reel, seen, frame) {
   const clip = reel.clips.find((each) => frame >= each.at && frame < each.at + each.n);
-  const insert = reel.inserts.find((each) => frame >= each.start && frame < each.end);
+  const insert = reel.inserts.findLast((each) => frame >= each.start && frame < each.end);
   const first = insert ? insert.in : clip ? clip.first : seen.frame;
   return placeKey(seen, first);
 }
@@ -1901,10 +2155,15 @@ function useCover({ reel, net }) {
   useEffect2(() => {
     if (!key)
       return;
-    let live = true;
-    net.cover(reel.id).then((url) => live && setPicture({ key, url }), () => {});
+    let live = true, timer = 0;
+    const ask = () => net.cover(reel.id).then((url) => live && setPicture({ key, url }), (error) => {
+      if (live && !(error instanceof Refused))
+        timer = setTimeout(ask, 1e4);
+    });
+    ask();
     return () => {
       live = false;
+      clearTimeout(timer);
     };
   }, [key, net]);
   return key && picture.key === key ? picture.url : "";
@@ -2260,7 +2519,7 @@ function Read({ studio, side, word, setWord, cuts = true, onCut, mark, edit }) {
           return `${clip.clip}/${each.id}`;
     return "";
   });
-  const card = cardOf(reel);
+  const card = cardOf(reel), { video } = studio, spans = useMemo3(() => video ? plan(reel.clips, video.pieces) : [], [reel.clips, video]);
   return /* @__PURE__ */ jsxs4("div", {
     className: "read",
     children: [
@@ -2388,6 +2647,9 @@ function Read({ studio, side, word, setWord, cuts = true, onCut, mark, edit }) {
                   children: [
                     /* @__PURE__ */ jsxs4("button", {
                       className: "btn sm",
+                      "data-act": "listen",
+                      disabled: !heard(spans, picked),
+                      title: heard(spans, picked) ? undefined : t("listenLater"),
                       onClick: () => {
                         clock2.seek(Math.max(0, picked.start - 15));
                         clock2.play(true);
@@ -2481,7 +2743,7 @@ function TextTab(props) {
           /* @__PURE__ */ jsxs4("span", {
             children: [
               /* @__PURE__ */ jsx4("b", {
-                children: t(studio.phase === "final" ? "readDone" : "readFirst")
+                children: t(reel.captions === false ? "noCaptions" : studio.phase === "final" ? "readDone" : "readFirst")
               }),
               " ",
               doubts.length ? t("doubts", doubts.length) : t("noDoubts")
@@ -3161,7 +3423,7 @@ function Manual({ studio, note, selected, select, zoom, setZoom, edit, mark, goT
         className: "hint",
         "data-hint": "",
         role: "status",
-        children: hint || (studio.saving ? t("saving") : phase === "stale" && reel.last ? `${describe(t, reel.last.changes)}.` : "")
+        children: hint || (studio.saving ? t("saving") : staleBy(reel) === "edits" && reel.last ? `${describe(t, reel.last.changes)}.` : "")
       })
     ]
   });
@@ -3540,6 +3802,7 @@ function Knob({ name, said, min, max, value, editable, send }) {
   useEffect3(() => setNow(value), [value]);
   const save = async () => {
     clearTimeout(timer.current);
+    timer.current = 0;
     if (now === value || sent.current)
       return;
     if (!editable)
@@ -3555,7 +3818,10 @@ function Knob({ name, said, min, max, value, editable, send }) {
     clearTimeout(timer.current);
     timer.current = setTimeout(() => last.current(), 600);
   };
-  useEffect3(() => () => clearTimeout(timer.current), []);
+  useEffect3(() => () => {
+    if (timer.current)
+      last.current();
+  }, []);
   return /* @__PURE__ */ jsxs5("label", {
     children: [
       name,
@@ -3569,240 +3835,12 @@ function Knob({ name, said, min, max, value, editable, send }) {
         disabled: !editable && !sent.current,
         onChange: (event) => setNow(+event.target.value),
         onPointerUp: save,
+        onPointerCancel: save,
         onKeyUp: later,
         onBlur: save
       })
     ]
   });
-}
-
-// studio/net.js
-class Refused extends Error {
-  constructor({ code, text, rev }) {
-    super(text);
-    this.code = code;
-    this.rev = rev;
-  }
-}
-var wait = (ms) => new Promise((done) => setTimeout(done, ms));
-var statusOf = (error) => error instanceof Refused ? 0 : Number(/(?:^|: )([45]\d\d): /.exec(String(error?.message))?.[1] ?? 0);
-var forGood = (error) => statusOf(error) >= 400 && statusOf(error) < 500 && ![408, 429].includes(statusOf(error));
-var notThere = (error) => [404, 409].includes(statusOf(error));
-var serverBroke = (error) => statusOf(error) >= 500 && ![502, 503, 504].includes(statusOf(error)) && !(statusOf(error) >= 520 && statusOf(error) < 530);
-var STUMBLES = 5;
-var bytesOf2 = (base64) => {
-  const text = atob(base64), out = new Uint8Array(text.length);
-  for (let i = 0;i < text.length; i++)
-    out[i] = text.charCodeAt(i);
-  return out;
-};
-var base64Of = (bytes) => {
-  let text = "";
-  for (let at = 0;at < bytes.length; at += 32768)
-    text += String.fromCharCode(...bytes.subarray(at, at + 32768));
-  return btoa(text);
-};
-var CHUNK = 1 << 20;
-function connect(ctx) {
-  const ask = async (path, options) => {
-    const answer = await ctx.rest(path, options);
-    if (answer.refused)
-      throw new Refused(answer.refused);
-    return answer;
-  };
-  const post = (path, body, timeoutMs) => ask(path, { method: "POST", body: body ?? {}, ...timeoutMs ? { timeoutMs } : {} });
-  const pieces = async (address, from, size, say, signal, parts = []) => {
-    let next = from, got = parts.reduce((sum, part) => sum + part.length, 0), over = false;
-    if (got)
-      say?.(Math.round(100 * got / size));
-    await Promise.all([0, 1, 2, 3].map(async () => {
-      while (next < size && !over) {
-        const at = next;
-        next += CHUNK;
-        if (parts[(at - from) / CHUNK])
-          continue;
-        for (let tries = 0;; tries++) {
-          if (signal?.aborted)
-            throw signal.reason;
-          if (over)
-            return;
-          try {
-            const piece = bytesOf2((await ask(address + at, { timeoutMs: 120000 })).data);
-            parts[(at - from) / CHUNK] = piece;
-            got += piece.length;
-            break;
-          } catch (error) {
-            if (error instanceof Refused || tries >= 4) {
-              over = true;
-              throw error;
-            }
-            await wait(700 * (tries + 1));
-          }
-        }
-        if (!over && !signal?.aborted)
-          say?.(Math.round(100 * got / size));
-      }
-    }));
-    return parts;
-  };
-  const pictures = new Map, wanted = [];
-  const fonts = new Map;
-  let half = { name: "", parts: [] };
-  let drawing = false;
-  const draw = async () => {
-    if (drawing || !wanted.length)
-      return;
-    drawing = true;
-    await wait(30);
-    const { reel } = wanted[wanted.length - 1], batch = [];
-    for (let i = wanted.length - 1;i >= 0 && batch.length < 8; i--)
-      if (wanted[i].reel === reel)
-        batch.push(...wanted.splice(i, 1));
-    try {
-      const answer = await ask(`/reel/${reel}/stills?want=${batch.map((each) => each.name).join()}`, { timeoutMs: 150000 });
-      for (const each of batch) {
-        const data = answer.pictures[each.name];
-        if (data)
-          each.done(`data:image/jpeg;base64,${data}`);
-        else
-          each.fail(Object.assign(new Error("no picture"), { later: Boolean(answer.late?.includes(each.name)) }));
-      }
-    } catch (error) {
-      error.later = !(error instanceof Refused) && !forGood(error);
-      for (const each of batch)
-        each.fail(error);
-    }
-    drawing = false;
-    draw();
-  };
-  return {
-    reels: () => ask("/reels").then((answer) => answer.reels),
-    create: () => post("/reels").then((answer) => answer.id),
-    look: (reel, have) => ask(`/reel/${reel}${have ? `?have=${have}` : ""}`),
-    edit: (reel, rev, edit) => post(`/reel/${reel}/edit`, { base_rev: rev, edits: [edit] }),
-    make: (reel, what, rev) => post(`/reel/${reel}/make`, { what, rev }),
-    stop: (reel) => post(`/reel/${reel}/stop`),
-    font(reel, name, load) {
-      const bring = async () => {
-        const address = `/reel/${reel}/font/${name}?at=`, first = await ask(`${address}0`, { timeoutMs: 120000 });
-        return load(name, [bytesOf2(first.data), ...await pieces(address, CHUNK, first.size)]);
-      };
-      if (!fonts.has(name))
-        fonts.set(name, bring().catch((error) => {
-          fonts.delete(name);
-          throw error;
-        }));
-      return fonts.get(name);
-    },
-    cover: (reel) => ask(`/reel/${reel}/cover`, { timeoutMs: 60000 }).then((answer) => `data:image/jpeg;base64,${answer.data}`),
-    still(reel, source, frame, shade = "") {
-      const name = `${source}:${Math.max(0, Math.round(frame))}${shade && `:${shade}`}`, key = `${reel}/${name}`;
-      if (!pictures.has(key)) {
-        const asked = new Promise((done, fail) => wanted.push({ reel, name, done, fail }));
-        asked.catch(() => pictures.delete(key));
-        draw();
-        pictures.set(key, asked);
-        if (pictures.size > 400)
-          pictures.delete(pictures.keys().next().value);
-      }
-      return pictures.get(key);
-    },
-    async video(reel, kind, { file, size }, say, signal) {
-      const address = `/reel/${reel}/video/${kind}/${file}?at=`, name = address + size;
-      if (half.name !== name)
-        half = { name, parts: [] };
-      const { parts } = half;
-      try {
-        await pieces(address, 0, size, say, signal, parts);
-      } catch (error) {
-        if (half.parts === parts && (error instanceof Refused || signal?.aborted))
-          half = { name: "", parts: [] };
-        throw error;
-      }
-      if (half.parts === parts)
-        half = { name: "", parts: [] };
-      return new Blob(parts, { type: "video/mp4" });
-    },
-    async upload(reel, file, control, say) {
-      const read = (at) => file.slice(at, at + CHUNK).arrayBuffer().catch(() => {
-        throw new Refused({ code: "unreadable", text: "" });
-      });
-      const digest = async (bytes) => new Uint8Array(await crypto.subtle.digest("SHA-256", bytes)), hashes = [];
-      for (let at = 0;at < file.size; at += CHUNK) {
-        if (control.state === "leave" || control.state === "drop")
-          return null;
-        hashes.push(await digest(await read(at)));
-        if (at % (CHUNK * 32) === 0)
-          say({ state: "read", read: at });
-      }
-      const mark = [...await digest(await new Blob(hashes).arrayBuffer())].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-      let upload = "", have = 0, started = null;
-      const begin = async () => {
-        ({ upload, have } = await post(`/reel/${reel}/upload`, { name: file.name, size: file.size, mark }));
-        started ??= { at: performance.now(), have };
-      };
-      const speed = () => (have - started.have) / Math.max(1, performance.now() - started.at);
-      let fails = 0, stumbles = 0, trouble = "";
-      for (;; ) {
-        if (control.state === "leave")
-          return null;
-        if (control.state === "drop") {
-          if (upload)
-            await post(`/reel/${reel}/upload/${upload}/forget`).catch(() => {});
-          return null;
-        }
-        if (control.state === "pause") {
-          say({ state: "paused", have });
-          await wait(300);
-          continue;
-        }
-        try {
-          if (!upload)
-            await begin();
-          if (have < file.size) {
-            say({ state: trouble || "go", have, left: speed() > 0 ? (file.size - have) / speed() / 60000 : null });
-            const piece = new Uint8Array(await read(have));
-            have = (await post(`/reel/${reel}/upload/${upload}`, { at: have, data: base64Of(piece) }, 120000)).have;
-          } else {
-            say({ state: "check", have });
-            const answer = await post(`/reel/${reel}/upload/${upload}/end`, {}, 1860000);
-            if (answer.source)
-              return answer;
-            have = answer.have;
-          }
-          fails = stumbles = 0;
-          trouble = "";
-        } catch (error) {
-          const code = error instanceof Refused ? error.code : "";
-          if (code === "no_libraries") {
-            say({ state: "libraries", have: 0 });
-            await wait(3000);
-            continue;
-          }
-          if (code === "taking") {
-            say({ state: "check", have: file.size });
-            await wait(2000);
-            continue;
-          }
-          if (code === "gone" && upload) {
-            upload = "";
-            continue;
-          }
-          if (code || forGood(error))
-            throw error;
-          if (serverBroke(error) && ++stumbles >= STUMBLES)
-            throw Object.assign(error, { code: "server" });
-          fails++;
-          trouble = serverBroke(error) ? "stumbled" : "broken";
-          say({ state: trouble, have });
-          for (let i = Math.min(50, 4 * fails);i > 0 && control.state === "go"; i--)
-            await wait(300);
-          if (control.state === "go")
-            upload = "";
-        }
-      }
-    }
-  };
 }
 
 // studio/studio.jsx
@@ -3971,7 +4009,7 @@ function Studio({ ctx, net, news }) {
     net.video(reel.id, "base", wanted, setLoading, stop.signal).then((blob) => {
       if (stop.signal.aborted)
         return;
-      setVideo({ address, url: URL.createObjectURL(blob), blob, pieces: wanted.pieces, length: wanted.length, footage: wanted.footage });
+      setVideo({ address, url: URL.createObjectURL(blob), blob, pieces: wanted.pieces, shades: wanted.shades, length: wanted.length, footage: wanted.footage });
       setLoading(null);
     }, (error) => {
       if (stop.signal.aborted)
@@ -4026,7 +4064,7 @@ function Studio({ ctx, net, news }) {
     if (reel && selected && !find(reel, selected))
       select(null);
   }, [reel]);
-  const refused = (error) => say(t(`refused.${{ no_libraries: 1, conflict: 1, working: 1, busy: 1, no_space: 1, bad_file: 1, gone: 1, refused: 1 }[error.code] ? error.code : "other"}`, error.rev), "bad", error.code === "no_libraries" ? { label: t("install"), run: install } : null);
+  const refused = (error) => say(t(`refused.${{ no_libraries: 1, conflict: 1, working: 1, other_work: 1, busy: 1, no_space: 1, bad_file: 1, gone: 1, refused: 1 }[error.code] ? error.code : "other"}`, error.rev), "bad", error.code === "no_libraries" ? { label: t("install"), run: install } : null);
   const act = async (job) => {
     const about = here.current;
     setSaving(true);
@@ -4273,7 +4311,7 @@ function Studio({ ctx, net, news }) {
       setZoom,
       edit,
       mark,
-      dirty: saved === reel.rev || phase === "stale",
+      dirty: saved === reel.rev || staleBy(reel) === "edits",
       goText: (clip) => {
         const word = clip.words.find((each) => each.text.trim()), key = `${clip.clip}/${word.id}`;
         setTab("text");
@@ -4573,7 +4611,7 @@ function status(t, { reel, work, phase, offline, trouble, agentBusy, list }) {
     return [grey, t("noFiles")];
   if (phase === "waiting")
     return [grey, t(reel.clips.length ? "assembled" : "waiting")];
-  return [{ draft: green, final: green, stale: amber, error: red }[phase] ?? grey, t(phase)];
+  return [{ draft: green, final: green, stale: amber, error: red }[phase] ?? grey, t(staleBy(reel) === "font" ? "newFont" : phase)];
 }
 function noteOf({ t, lang, reel, work, phase, offline, make, install, saving, retry, ask }) {
   if (offline)
@@ -4690,7 +4728,7 @@ function noteOf({ t, lang, reel, work, phase, offline, make, install, saving, re
       role: "status",
       children: [
         /* @__PURE__ */ jsx6("span", {
-          children: t("staleNote")
+          children: t(staleBy(reel) === "font" ? "newFontNote" : "staleNote")
         }),
         /* @__PURE__ */ jsx6("div", {
           className: "row",
@@ -4820,6 +4858,7 @@ var STRINGS = {
     thinking: "The agent is working",
     draft: "Draft is ready",
     stale: "Edits newer than the video",
+    newFont: "The draft is without the new font",
     renderFinal: "Making the final",
     renderDraft: "Updating the draft",
     final: "Final is ready",
@@ -4837,6 +4876,7 @@ var STRINGS = {
     finalNote: "If you change something, the final has to be made again.",
     finalSize: (length, size) => `1080×1920 · ${length} · ${size}`,
     staleNote: "Captions, titles and the order of clips are already new. Inserts, camera and sound change after an update. A new colour shows on a pause, and in motion after an update.",
+    newFontNote: "The font is here. The draft was made before it: update it, and every letter will be there.",
     update: "Update the draft",
     offlineNote: "Showing the last thing that came. If something was being made, it goes on at the agent. Connecting again…",
     reconnect: "Connect now",
@@ -4894,7 +4934,7 @@ var STRINGS = {
       no_letter: (what) => `The font has no ${what}: these letters look different.`,
       other_writing: (what) => `The font has no ${what}: they are drawn with whatever font that machine has. A fitting one can be downloaded, ask in the chat.`,
       no_face: () => "No face was found, the camera moves to the middle.",
-      no_sound: () => "The sound of this insert was asked for, and its film has none.",
+      no_sound: () => "The sound was asked for here, and the film has none.",
       people: (what) => `${what} people in the picture: the camera keeps all of them.`,
       one_of_two: () => "Two people do not fit into the picture together: the larger one is shown. Tell the agent who speaks where.",
       no_face_model: () => "Faces were not looked for: check that no title covers one.",
@@ -5019,8 +5059,9 @@ var STRINGS = {
       not_opened: () => "The file came whole but does not open: it is damaged, or there is no picture and no sound in it. Check whether it plays on your computer.",
       conflict: (rev) => `The reel has changed meanwhile, here is version ${rev}. Your edit was not made: repeat it if it still makes sense.`,
       working: () => "Work on the reel is going on, the edit was not made.",
+      other_work: () => "Other work on this reel has just begun. Press once more when it is over.",
       busy: () => "The reel is being saved by someone else, try once more.",
-      no_libraries: () => "Video needs its libraries, about 450 MB from pypi.org, and two models from github.com: one turns Russian and English speech into words, 40 MB, the other finds faces, 0.2 MB. All once.",
+      no_libraries: () => "Video needs its libraries, about 450 MB from pypi.org, and two models: one turns Russian and English speech into words, 40 MB from raw.githubusercontent.com, the other finds faces, 0.2 MB from media.githubusercontent.com. All once.",
       no_space: () => "There is not enough free space where the agent works.",
       slow: () => "The file has come whole, but the agent’s machine had no time to take it in. Choose it again later: it will not be sent anew.",
       server: () => "An error happened on the agent’s side. What was sent is kept: choose the file again, and it goes on from there.",
@@ -5062,6 +5103,8 @@ var STRINGS = {
     noChat: "Open a chat next to the Studio and press once more.",
     busyAgent: "The agent is answering in the chat, the tracks are closed meanwhile.",
     readFirst: "Read it before the final.",
+    noCaptions: "This reel is made without captions. Here is what is said in it.",
+    listenLater: "The sound of this place comes with a new draft.",
     readDone: "The final has these captions.",
     doubts: (n) => `Underlined are the words to check first: ${n}. There may be mistakes in others too.`,
     noDoubts: "No word is marked, and there may still be mistakes: check names and numbers.",
@@ -5136,6 +5179,7 @@ var STRINGS = {
     thinking: "Агент работает",
     draft: "Черновик готов",
     stale: "Правки новее видео",
+    newFont: "Черновик ещё без нового шрифта",
     renderFinal: "Собираю финал",
     renderDraft: "Обновляю черновик",
     final: "Финал готов",
@@ -5153,6 +5197,7 @@ var STRINGS = {
     finalNote: "Если что-то поменяешь, финал нужно будет собрать заново.",
     finalSize: (length, size) => `1080×1920 · ${length} · ${size}`,
     staleNote: "Субтитры, титры и порядок кусков уже новые. Вставки, камера и звук обновятся после пересборки. Новый цвет виден на паузе, а в движении — после обновления.",
+    newFontNote: "Шрифт загружен, а черновик собран до него. Обнови черновик, и все буквы встанут на место.",
     update: "Обновить черновик",
     offlineNote: "Показываю последнее, что успел загрузить. Если шла сборка, она продолжается у агента. Подключаюсь снова…",
     reconnect: "Подключиться сейчас",
@@ -5210,7 +5255,7 @@ var STRINGS = {
       no_letter: (what) => `В шрифте нет ${what}: эти знаки выглядят иначе.`,
       other_writing: (what) => `В шрифте нет ${what}: их рисует случайный шрифт того компьютера. Подходящий можно скачать, спроси в чате.`,
       no_face: () => "Лицо не нашлось, камера наезжает на середину.",
-      no_sound: () => "У вставки включён звук, но в её видео звука нет.",
+      no_sound: () => "Здесь включён звук, но в самом видео его нет.",
       people: (what) => `В кадре людей: ${what}, камера держит всех.`,
       one_of_two: () => "Двое не помещаются в кадр вместе, показан тот, кто крупнее. Напиши агенту, кто где говорит.",
       no_face_model: () => "Лица не искали: проверь, не закрывает ли их текст.",
@@ -5335,8 +5380,9 @@ var STRINGS = {
       not_opened: () => "Файл дошёл целиком, но не открывается: он повреждён или в нём нет ни картинки, ни звука. Проверь, играет ли он у тебя.",
       conflict: (rev) => `Ролик успел измениться, показываю версию ${rev}. Твоя правка не сделана: повтори её, если она ещё нужна.`,
       working: () => "Идёт работа над роликом, правка не сделана.",
+      other_work: () => "Над роликом только что началась другая работа. Нажми ещё раз, когда она закончится.",
       busy: () => "Ролик сейчас сохраняет кто-то ещё, попробуй ещё раз.",
-      no_libraries: () => "Сначала нужны библиотеки для видео, около 450 МБ с pypi.org, и две модели с github.com: одна превращает русскую и английскую речь в текст, 40 МБ, другая находит лица, 0,2 МБ. Всё это один раз.",
+      no_libraries: () => "Сначала нужны библиотеки для видео, около 450 МБ с pypi.org, и две модели: одна превращает русскую и английскую речь в текст, 40 МБ с raw.githubusercontent.com, другая находит лица, 0,2 МБ с media.githubusercontent.com. Всё это один раз.",
       no_space: () => "Там, где работает агент, не хватает места на диске.",
       slow: () => "Файл дошёл целиком, но компьютер агента не успел его принять. Выбери его ещё раз позже: заново он не отправится.",
       server: () => "Ошибка на стороне агента. Отправленное сохранено: выбери файл ещё раз, и загрузка пойдёт дальше.",
@@ -5378,6 +5424,8 @@ var STRINGS = {
     noChat: "Открой чат рядом со Студией и нажми ещё раз.",
     busyAgent: "Агент отвечает в чате, дорожки пока закрыты.",
     readFirst: "Прочитай до финала.",
+    noCaptions: "Этот ролик собирается без субтитров. Здесь видно, что в нём говорят.",
+    listenLater: "Звук этого места появится в новом черновике.",
     readDone: "Финал собран с этими субтитрами.",
     doubts: (n) => `Подчёркнуты слова, которые стоит проверить первыми: ${n}. Ошибки могут быть и в других.`,
     noDoubts: "Ни одно слово не отмечено, но ошибки всё равно могут быть: проверь имена и числа.",

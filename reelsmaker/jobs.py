@@ -195,6 +195,9 @@ def start(
             return now
         reel = project.load() if rev is None else project.revision(rev)
         rev = reel.rev
+        if fresh and now and now["state"] == "cut_off":  # nobody will go on with it after this
+            brought = _links({"options": options})
+            keep_waiting(project, add=[link for link in _links(now) if link not in brought])
         if kind in ("draft", "final"):
             ready = result_path(project, kind, reel)
             copied = not options.get("telegram") or not _too_large(ready) or light(ready).exists()
@@ -243,10 +246,10 @@ def _too_large(file: Path) -> bool:
 
 def _is_whole(project: Project, reel: Reel) -> bool:
     """Nothing is left to do for this edit: its base is there, what was drawn has been checked, and
-    there are no faces that could be found now and could not be then."""
+    there are no faces, and no light, that could be found now and could not be then."""
     if not result_path(project, "base", reel).exists() or "drawn" not in _drawn(project, reel):
         return False
-    if font_has_come(project, reel):
+    if font_has_come(project, reel) or color.due(project, reel):
         return False
     return not (_unmeasured(project, reel) and faces.model_path(project).exists())
 
@@ -393,12 +396,15 @@ def go_on(project: Project, python: str = sys.executable) -> dict:
         return state or {}
     tries = state.get("tries", 1) + 1
     if tries > TRIES:
-        return {
-            **state,
-            "state": "failed",
-            "error": f"The work was cut off {TRIES} times in a row. Most likely the machine has "
-            "too little free memory: close other programs and try again.",
-        }
+        why = "Most likely the machine has too little free memory: close other programs and try "
+        why += "again."
+        log = _file(project, "worker.log")
+        if log.exists() and log.stat().st_mtime >= state["at"]:
+            # Its last words may be the reason, and may be a warning that means nothing.
+            said = log.read_text(encoding="utf-8", errors="replace").strip()[-300:]
+            why = f"The last it said: {said}\nIf that tells nothing: {why}" if said else why
+        error = f"The work was cut off {TRIES} times in a row. {why}"
+        return {**state, "state": "failed", "error": error}
     again = {"tries": tries, "rev": state["rev"], **state["options"]}
     return start(project, state["kind"], python, **again)
 
@@ -687,7 +693,16 @@ def _prepare(project: Project, state: dict, say: _Reporter) -> dict:
 
     options = state["options"]
     home = project.folder.parent.parent
-    waiting = to_hear(project, options)
+    # Another worker may have to finish this. Asked anew, it would take files nobody has meant: when
+    # the new ones have their words, a named language corrects the old ones, or refuses to.
+    try:
+        waiting = to_hear(project, options)
+    except CannotHear:
+        if "meant" not in options:
+            raise
+        waiting = []
+    meant = options.setdefault("meant", [source["id"] for source in waiting])
+    waiting = [source for source in waiting if source["id"] in meant]
     seconds = sum(source["frames"] for source in waiting) / FPS
     heard, refused = [], []
     for number, source in enumerate(waiting):
@@ -908,7 +923,7 @@ def _bring(
     if name in speech.WHISPER:
         size, place = f"{speech.WHISPER[name] / 1000:.1f} GB", "huggingface.co"
     else:
-        size, place = f"{tinyasr.MEGABYTES} MB", "github.com"
+        size, place = f"{tinyasr.MEGABYTES} MB", "raw.githubusercontent.com"
     # One yes is for one model: that to 40 MB is no yes to the gigabytes after it.
     if not options.get("download") or name not in (tinyasr.NAME, options.get("model")):
         why, call = "", "" if name == tinyasr.NAME else f"model={name} and "

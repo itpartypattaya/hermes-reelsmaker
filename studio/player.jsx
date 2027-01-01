@@ -168,7 +168,7 @@ export function Player({ net, reel, clock, video, loading, fontReady, t, childre
 // While playing over a gap one still picture is enough: the first one of its shot.
 function holdOf(reel, seen, frame) {
   const clip = reel.clips.find(each => frame >= each.at && frame < each.at + each.n)
-  const insert = reel.inserts.find(each => frame >= each.start && frame < each.end)
+  const insert = reel.inserts.findLast(each => frame >= each.start && frame < each.end)
   const first = insert ? insert.in : clip ? clip.first : seen.frame
   return placeKey(seen, first)
 }

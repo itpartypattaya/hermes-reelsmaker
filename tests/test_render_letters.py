@@ -10,7 +10,7 @@ from test_noto import borrowed, comes
 from test_render import exe  # noqa: F401  the same browser
 from test_render_words import MARK, SEEN, said_at, watched
 
-from reelsmaker import brand, render, texts
+from reelsmaker import brand, letters, render, texts
 
 pytestmark = needs_ffmpeg
 BEGINS = "。，、！？；：》」』）”,.!?"  # no line begins with these
@@ -156,3 +156,45 @@ def test_the_font_that_came_draws_what_ours_lacks_and_nothing_else(root, exe, mo
     assert wide.exists() and before.keys() == after.keys() >= {"水", "iii"}
     assert after["iii"] == before["iii"]
     assert after["水"] < 0.6 * before["水"], "an l is narrow, and any other font has it wide"
+
+
+# How far the tallest and the deepest signs stand from the baseline, in sizes of the letters:
+# measured in Chromium with Noto Sans of that writing (Inter for Vietnamese), weights 700 and 800.
+TALL = {
+    "vi": ("NHỮNG LỖI KHI MUA ẤM ĐUN NƯỚC CỦA GIA ĐÌNH", 1.11, 0.23),
+    "th": ("สามข้อผิดพลาดที่พบบ่อยเวลาซื้อกาน้ำร้อน", 1.05, 0.44),
+    "lo": ("ທີ່ນີ້ ມີ ສາມ ຂໍ້ຜິດພາດ ທີ່ ພົບເລື້ອຍ", 1.18, 0.49),
+    "km": ("ខ្ញុំ នឹងនិយាយ អំពី កំហុសបីយ៉ាង ពេលទិញ កំសៀវ", 1.02, 0.54),
+    "my": ("ကျွန်တော်တို့ ပြောမယ့် အမှားသုံးခု အကြောင်း", 1.02, 0.55),
+}
+# Every plate and line that is seen: its room above and below the baseline, in sizes of its letters.
+ROOM = """[...document.querySelectorAll('#stage *')].filter(e => e.style.fontSize && e.textContent
+  && e.getClientRects().length && e.getBoundingClientRect().left >= 0).map(e => {
+  const mark = document.createElement('span');
+  mark.style.cssText = 'display:inline-block;width:0;height:0'; e.prepend(mark);
+  const line = mark.getBoundingClientRect().bottom, box = e.getBoundingClientRect(); mark.remove();
+  const size = parseFloat(e.style.fontSize);
+  return [(line - box.top) / size, (box.bottom - line) / size, box.top, box.bottom] })"""
+
+
+@pytest.mark.parametrize("lang", TALL)
+def test_signs_above_and_below_the_letters_stay_on_their_plate(draws, exe, lang):  # noqa: F811
+    """What reaches out is hidden by the plate of the next line, and at the last one is cut off
+    from the picture: only the plates are captured."""
+    text, up, down = TALL[lang]
+    bench = draws([piece for piece, _ in letters.pieces(text)], lang=lang)
+    bench.edit({"op": "add_scene", "type": "hook", "at": "start", "props": {"text": text}})
+    caption = watched(bench, exe, [10**4], "S.blocks.at(-1)")[0]
+    hook, captions = watched(bench, exe, [25, int(caption["end"] * 30) - 2], ROOM)
+    assert len(hook) >= 2 and captions
+    for above, below, *_ in hook + captions:
+        assert above >= up and below >= down
+    assert max(line[3] for line in hook + captions) <= 1500, "below it stand the buttons"
+
+
+def test_the_plates_of_other_writing_are_as_they_were(draws, exe):  # noqa: F811
+    bench = draws("Чайник ЁЙ says hello, 水壶 100฿".split(), lang="ru")
+    bench.edit({"op": "add_scene", "type": "hook", "at": "start", "props": {"text": "Ёлка hey 水"}})
+    look = "[...document.querySelectorAll('#stage *')].map(e => e.style.padding).filter(p => p)"
+    pads = set(watched(bench, exe, [25], look)[0])
+    assert pads == {"0.05em 0.2em 0.08em", "5px 22px 8px"}

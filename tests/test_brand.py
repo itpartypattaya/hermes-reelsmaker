@@ -256,6 +256,75 @@ def test_a_new_colour_makes_the_old_video_outdated(home, branded):
     assert name() != before
 
 
+def test_the_brand_of_one_person_does_not_dress_the_reels_of_another(home):
+    """Two people write to one bot: the second got the closing words and the phone of the first."""
+    brand.save(home, "kettle", {"colors": GREEN}, "telegram:1")
+    assert brand.default(home, "telegram:1") == "kettle"
+    assert brand.default(home, "telegram:2") == ""
+    assert brand.default(home) == "kettle", "whoever is signed in to Hermes sees everything"
+    brand.save(home, "tea", {"colors": GREEN}, "telegram:2")
+    assert brand.default(home, "telegram:2") == "tea"
+    assert brand.default(home, "telegram:1") == "kettle"
+
+    brand.make_default(home, "tea")  # the owner of Hermes chooses one for everybody
+    assert brand.default(home, "telegram:3") == "tea"
+    assert brand.default(home, "telegram:1") == "kettle"
+    brand.remove(home, "kettle")
+    assert brand.default(home, "telegram:1") == "tea"
+
+
+def test_the_first_brand_a_person_saves_dresses_their_own_reels(home):
+    """It was saved beside the one of the owner of Hermes, and the reels went on wearing that."""
+    brand.save(home, "kettle", {"colors": GREEN})
+    shown = brand.save(home, "tea", {"colors": GREEN}, "telegram:1")
+    assert shown["default"] and brand.default(home, "telegram:1") == "tea"
+    assert brand.default(home) == "kettle"
+    brand.save(home, "cup", {"colors": GREEN}, "telegram:1")
+    assert brand.default(home, "telegram:1") == "tea", "a second one waits to be chosen"
+
+
+def test_a_change_of_a_brand_does_not_choose_it(home):
+    """One colour of the brand of a client was put right from a phone, and all reels wore it."""
+    brand.save(home, "kettle", {"colors": GREEN})
+    brand.save(home, "client", {"colors": GREEN})
+    brand.save(home, "client", {"contacts": ["Garden Street, 5"]}, "telegram:1")
+    assert brand.default(home, "telegram:1") == brand.default(home) == "kettle"
+
+
+def test_the_owner_of_hermes_does_not_wear_the_brand_of_a_guest(home):
+    brand.save(home, "tea", {"colors": GREEN}, "telegram:1")
+    assert brand.default(home) == "tea", "one person, now in a messenger, now at the computer"
+    brand.save(home, "cup", {"colors": GREEN}, "telegram:2")
+    assert brand.default(home) == "", "which of the two is theirs nobody can tell"
+    brand.save(home, "kettle", {"colors": GREEN})
+    assert brand.default(home) == "kettle"
+
+
+def test_a_new_brand_under_an_old_name_is_nobodys_choice(home):
+    brand.save(home, "kettle", {"colors": GREEN}, "telegram:1")
+    brand.save(home, "tea", {"colors": GREEN}, "telegram:2")
+    brand.remove(home, "kettle")
+    brand.save(home, "kettle", {"colors": GREEN}, "telegram:3")
+    assert brand.default(home, "telegram:1") == "", "theirs was removed, this is of somebody else"
+    assert brand.default(home, "telegram:2") == "tea"
+
+
+def test_a_brand_of_our_own_moves_to_another_machine_whole(home, tmp_path):
+    fields = {"colors": GREEN, "contacts": ["Garden Street, 5", "kettle.example"]}
+    fields["words"] = {"KettlePro": ["kettle pro", "kettel pro"]}
+    brand.save(home, "kettle", fields)
+    there = tmp_path / "another machine"
+    came = brand.take_folder(there, home / "brands" / "kettle")
+    moved = brand.load(there, came["brand"])
+    assert (moved["contacts"], moved["words"]) == (fields["contacts"], fields["words"])
+
+
+def test_a_default_brand_of_the_alpha_is_still_the_default(home):
+    brand.save(home, "kettle", {"colors": GREEN})
+    (home / "brands" / "default").write_bytes(b"kettle")
+    assert brand.default(home) == brand.default(home, "telegram:1") == "kettle"
+
+
 def test_a_reel_outlives_its_brand(home, branded):
     brand.remove(home, "kettle")
     look = brand.Look(branded.project, "kettle")

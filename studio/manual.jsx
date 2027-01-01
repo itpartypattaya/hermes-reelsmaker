@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon, nameOf, said } from './bits.jsx'
-import { allWords, clock as clockText, describe, dropClip, find, hasCard, LOUD, marks, moveOver, plan, restoring, shiftClip, shiftMusic, shots, stepOver, tenths, textOf, toneOf, trimClip } from './model.js'
+import { allWords, clock as clockText, describe, dropClip, find, hasCard, LOUD, marks, moveOver, plan, restoring, shiftClip, shiftMusic, shots, staleBy, stepOver, tenths, textOf, toneOf, trimClip } from './model.js'
 import { Player, seekKeys, useClock, useSeekBar, useStill } from './player.jsx'
 import { Read } from './tabs.jsx'
 
@@ -181,7 +181,7 @@ export function Manual({ studio, note, selected, select, zoom, setZoom, edit, ma
     <div className="tl"><div className="ic"><i style={{ height: 18 }} />{TRACKS.map(([name, icon]) => <span data-l={name} key={name} title={t(`tracks.${name}`)}><Icon name={icon} /><em>{t(`tracks.${name}`)}</em></span>)}</div>
       <div className="scroll" ref={scroll}><div className="lanes" ref={lanes} style={{ width: `${zoom * 100}%` }}><div className="ruler" role="slider" tabIndex={0} aria-label={t('position')} aria-valuemin={0} aria-valuemax={Math.floor(length / 30)} aria-valuenow={second} aria-valuetext={clockText(second * 30)} onPointerDown={seek} onKeyDown={seekKeys(clock, length)}>{marks(length, 5 * zoom).map(at => <i key={at} style={{ left: `${(at / length) * 100}%` }}>{clockText(at)}</i>)}</div>
         {TRACKS.map(([name]) => <div className="lane" data-l={name} key={name}>{lane[name]}</div>)}<div className="head" ref={head} /></div></div></div>
-    <p className="hint" data-hint="" role="status">{hint || (studio.saving ? t('saving') : phase === 'stale' && reel.last ? `${describe(t, reel.last.changes)}.` : '')}</p></div>
+    <p className="hint" data-hint="" role="status">{hint || (studio.saving ? t('saving') : staleBy(reel) === 'edits' && reel.last ? `${describe(t, reel.last.changes)}.` : '')}</p></div>
 }
 
 export function Transport({ studio }) {
@@ -248,6 +248,7 @@ function Knob({ name, said, min, max, value, editable, send }) {
   // the same number again as soon as the person presses anything else.
   const save = async () => {
     clearTimeout(timer.current)
+    timer.current = 0
     if (now === value || sent.current) return
     if (!editable) return setNow(value) // the agent has begun its work meanwhile
     sent.current = true
@@ -258,6 +259,7 @@ function Knob({ name, said, min, max, value, editable, send }) {
   const last = useRef(save)
   last.current = save
   const later = () => { clearTimeout(timer.current); timer.current = setTimeout(() => last.current(), 600) }
-  useEffect(() => () => clearTimeout(timer.current), [])
-  return <label>{name}: {said(now)}<input type="range" min={min} max={max} value={now} disabled={!editable && !sent.current} onChange={event => setNow(+event.target.value)} onPointerUp={save} onKeyUp={later} onBlur={save} /></label>
+  // Escape right after a key puts the knob away: what was set is saved all the same
+  useEffect(() => () => { if (timer.current) last.current() }, [])
+  return <label>{name}: {said(now)}<input type="range" min={min} max={max} value={now} disabled={!editable && !sent.current} onChange={event => setNow(+event.target.value)} onPointerUp={save} onPointerCancel={save} onKeyUp={later} onBlur={save} /></label>
 }

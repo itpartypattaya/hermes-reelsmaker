@@ -24,6 +24,7 @@ export function written(words) {
   const out = []
   for (const word of words) {
     const last = out[out.length - 1]
+    if (word.end <= word.start) continue // trimmed away: it is neither said nor shown
     if (word.text.trim()) out.push(word)
     else if (last?.hidden) last.hidden.push(...(word.words ?? [word.id]))
     else out.push({ hidden: [...(word.words ?? [word.id])] })
@@ -84,7 +85,7 @@ export function shots(reel) {
 
 // What is seen in one frame of an edit: `pieces` and `inserts` of the reel or of its last version.
 export function pictureAt(edit, frame) {
-  const insert = edit.inserts.find(each => frame >= each.start && frame < each.end)
+  const insert = edit.inserts.findLast(each => frame >= each.start && frame < each.end) // it lies on top
   const shown = (from, at) => ({ src: from.src, frame: from.kind === 'photo' ? 0 : at, fit: from.fit, aim: from.aim, ...(from.shade && { shade: from.shade }) })
   if (insert) return shown(insert, insert.in + frame - insert.start)
   const piece = (edit.pieces ?? edit.clips).find(each => frame >= each.at && frame < each.at + each.n)
@@ -128,8 +129,8 @@ export function plan(clips, pieces) {
 // Whether the old video has the colour of the new edit in this frame. It has the sound too, so it is
 // played as it is; while it stands, a still picture in the new colour is shown instead.
 export function sameColour(reel, video, frame) {
-  const insert = reel.inserts.find(each => frame >= each.start && frame < each.end)
-  if (insert) return (video.shades?.[insert.id] ?? insert.shade) === insert.shade
+  const insert = reel.inserts.findLast(each => frame >= each.start && frame < each.end)
+  if (insert) return !video.shades || (video.shades[insert.id] ?? '') === (insert.shade ?? '') // none: an older plugin
   const clip = reel.clips.find(each => frame >= each.at && frame < each.at + each.n)
   const source = clip && clip.first + frame - clip.at
   const pieces = clip ? video.pieces.filter(each => each.src === clip.src && source >= each.first && source < each.first + each.n) : []
@@ -155,6 +156,9 @@ export const standing = (place, stage) => {
 }
 
 export const spanAt = (spans, frame) => spans.find(span => frame >= span.at && frame < span.at + span.n) ?? null
+
+// Whether the video has the sound of this word.
+export const heard = (spans, word) => spanAt(spans, word.start)?.from != null
 
 // --- what a hand does ------------------------------------------------------------------------------
 
@@ -243,12 +247,16 @@ export function moveOver(reel, item, frame) {
       ? nearest([each.words[0], ...each.words.filter(word => word.start <= limit)]).start
       : clamp(Math.round(frame), each.at, Math.max(each.at, limit)))
     start = fit(place, place.end - long)
-    if (start > most) start = fit(all.findLast(each => each.at <= most) ?? all[0], most) // too little is left there
+    if (start > most) { // too little is left there
+      const before = all.findLast(each => each.at <= most) ?? all[0]
+      start = fit(before, most < before.end ? most : before.end - long) // a clip whose words are all trimmed away may lie between
+    }
     end = start + long
   }
-  const { at } = near([...reaches(reel, start, end)], each => Math.abs(each.end - end))
+  const { at, end: reached } = near([...reaches(reel, start, end)], each => Math.abs(each.end - end))
   const said = 'from' in at[0] ? all.flatMap(each => each.words).find(word => word.start === start).text : ''
-  const stays = item.at?.length === at.length && at.every((part, i) => Object.keys(part).every(key => item.at[i][key] === part[key]))
+  const same = start === item.start && reached === till // the agent may have written its address in another way
+  const stays = same || item.at?.length === at.length && at.every((part, i) => Object.keys(part).every(key => item.at[i][key] === part[key]))
   return { start, said, edit: stays ? null : { op: `change_${field}`, [field]: item.id, at: at.length > 1 ? at : at[0] } }
 }
 
@@ -278,6 +286,9 @@ export function marks(length, most) {
   for (let at = 0; at < length - step * FPS * 0.6; at += step * FPS) out.push(at)
   return [...out, length]
 }
+
+// Why the draft is an old one: 'edits' came after it, or only the 'font' it lacked.
+export const staleBy = reel => reel?.phase !== 'stale' ? null : reel.video?.font ? 'font' : 'edits'
 
 // What an edit has changed, in a few words. `t` gives the phrases.
 export function describe(t, changes) {

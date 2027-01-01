@@ -13,6 +13,7 @@ Only the standard library, but for `measure`, which runs in the worker.
 
 from __future__ import annotations
 
+import collections
 import functools
 import json
 import math
@@ -40,6 +41,7 @@ FAINT = 15  # a tint of the light below this is left alone, and so is all that i
 TELL = {"tint": 45, "level": 0.25}  # what a person would notice by themselves
 
 SIDE = 48  # px, the picture that is measured
+RARE, LONG = 5, 600  # s between two whole pictures, and how long a film is read through for that
 AGAIN = 3600  # s after which a film that could not be read is tried once more
 # Darkness, the middle and light, in parts of white. The noise below and the clipped above say
 # nothing about the colour of the light.
@@ -53,6 +55,9 @@ LAMPS = 3  # so many times brighter than the middle: lamps in the dark, and not 
 # Haze: the darkest places against the brightest, and how much colour there is. In the first range
 # it comes in, in the second it is over.
 VEIL, COLOUR = (0.2, 0.4), (0.15, 0.3)
+# A recording of a screen: so much of it is of one colour, to the FLAT of 255. Filmed pictures have
+# a fifth at the most, and that in the night.
+SCREEN, FLAT = 0.3, 3
 # The skin of all people lies on one line, whatever its depth: blue falls by about 0.6 of what red
 # rises. By less than this it is lilac.
 SKIN = 0.55
@@ -70,6 +75,7 @@ class Look(NamedTuple):
     people: float = 0.0  # the share of the picture that is of the colour of skin
     red: float | None = None  # of that skin, against its green, in powers of two
     blue: float | None = None
+    flat: float = 0.0  # the share of the picture that is of one colour
 
 
 SAME = (45, 45, 0.25)  # looks closer than this are of the same light
@@ -189,8 +195,14 @@ def look_at(picture: Any) -> Look:
     dark, level, top = (float(value) for value in np.quantile(luma, (0.05, 0.5, 0.95)))
     colour = (pixels.max(axis=1) - pixels.min(axis=1)) / (pixels.max(axis=1) + 0.02)
     about = {"lamps": top / (level + 0.004), "veil": dark / (top + 0.004)}
+    kinds, of_kind, many = np.unique(
+        (pixels * 31).astype(int), axis=0, return_inverse=True, return_counts=True
+    )
+    most = pixels[of_kind.reshape(-1) == many.argmax()].mean(axis=0)
+    about["flat"] = float((np.abs(pixels - most).max(axis=1) <= FLAT / 255).mean())
     about |= {"colour": float(np.mean(colour)), "people": float(skin.mean())}
     if about["people"] >= SEEN:  # a person before a dark wall is lit well enough
+        about["flat"] = 0.0  # and before one that is burnt out is no page
         level = max(level, float(np.median(luma[skin])))
         about["red"], about["blue"] = (float(np.median(each[skin])) for each in (red, blue))
     about = {name: round(value, 3) for name, value in about.items()}
@@ -266,8 +278,11 @@ def gathered(looks: list) -> tuple[list[int], list[Look]]:
 def correction(look: Look) -> dict:
     """What takes the picture back to the ordinary, within its limits.
 
-    A blue light is not corrected: a sky in the window looks the same, and turns beige.
+    A blue light is not corrected: a sky in the window looks the same, and turns beige. Neither is
+    a screen: a dark editor and a white page are meant so.
     """
+    if look.flat >= SCREEN:
+        return {}
     haze = _part(look.veil, *VEIL) * (1 - _part(look.colour, *COLOUR))
     warmth, tint = look.warmth or 0, look.tint or 0
     want = {"warmth": -max(0, warmth), "tint": -tint if abs(tint) >= FAINT else 0}
@@ -358,47 +373,69 @@ def light(project: Project, source: dict, first: int, last: int) -> Look | None:
     if "lights" not in (note := _note(project, source)):
         return None
     of_second, all_lights = note["lights"]
-    begin = min(first // FPS, len(of_second) - 1)
-    here = of_second[begin : max(begin + 1, -(-last // FPS))]
-    return all_lights[max(dict.fromkeys(here), key=here.count)]
+    frames = collections.Counter()
+    for second in range(first // FPS, max(first // FPS + 1, -(-last // FPS))):
+        shown = min(last, (second + 1) * FPS) - max(first, second * FPS)
+        frames[of_second[min(second, len(of_second) - 1)]] += shown
+    return all_lights[frames.most_common(1)[0][0]]
 
 
 def failed(project: Project, source: dict) -> bool:
     return "failed" in _note(project, source)
 
 
-def seen(project: Project, reel: Reel) -> list[str]:
-    """The films that auto corrects in this reel and whose light is known: once another one is, the
-    reel looks otherwise."""
+def _corrected(reel: Reel) -> list[str]:
+    """The films that auto corrects in this reel."""
     items = reel.data["clips"] + reel.data["inserts"]
-    asked = {item["src"] for item in items if wanted(reel, item).get("auto")}
-    return sorted(name for name in asked if "lights" in _note(project, reel.sources[name]))
+    return sorted({item["src"] for item in items if wanted(reel, item).get("auto")})
+
+
+def seen(project: Project, reel: Reel) -> list[str]:
+    """Those of them whose light is known: once another one is, the reel looks otherwise."""
+    return [name for name in _corrected(reel) if "lights" in _note(project, reel.sources[name])]
+
+
+def due(project: Project, reel: Reel) -> bool:
+    """One of them could not be measured, and it is time to try again. Once: a film that never opens
+    must not have the reel drawn anew every hour."""
+    sources = [reel.sources[name] for name in _corrected(reel)]
+    once = [source for source in sources if _note(project, source).get("times", 1) == 1]
+    return any(_note(project, each) and _to_measure(project, each) for each in once)
+
+
+def _to_measure(project: Project, source: dict) -> bool:
+    """A film that could not be read is tried again after a while: the machine may have been
+    busy."""
+    if not (note := _note(project, source)):
+        return True
+    age = time.time() - _note_path(project, source["id"]).stat().st_mtime
+    return "lights" not in note and age >= AGAIN
 
 
 def find(project: Project, reel: Reel, say: Callable[..., None]) -> None:
-    """Measure the films and photos of the reel that were not measured yet. A film that could not
-    be read is tried again after a while: the machine may have been busy."""
+    """Measure the films and photos of the reel that were not measured yet."""
     from .media import BadFile
     from .render import RenderError
 
     for name in dict.fromkeys(item["src"] for item in reel.data["clips"] + reel.data["inserts"]):
         source = reel.sources[name]
-        path = _note_path(project, source["id"])
-        note = _note(project, source)
-        if note and ("lights" in note or time.time() - path.stat().st_mtime < AGAIN):
+        if not _to_measure(project, source):
             continue
+        path = _note_path(project, source["id"])
+        times = _note(project, source).get("times", 1) + 1 if failed(project, source) else 1
         try:
             looks = measure(project.folder / source["file"], source["kind"] == "photo", say)
-            note = {"looks": looks} if looks else {"failed": "no pictures"}
+            note = {"looks": looks} if looks else {"failed": "no pictures", "times": times}
         except (BadFile, RenderError) as error:
-            note = {"failed": str(error)}
+            note = {"failed": str(error), "times": times}
         path.parent.mkdir(exist_ok=True)
         _write(path, {"sha256": source["sha256"], **note})
 
 
 def measure(path: Path, photo: bool, say: Callable[..., None] = lambda **state: None) -> list[Look]:
     """One look for every second of a film, at its last whole picture: those are read without the
-    ones between them, an hour in seconds."""
+    ones between them, an hour in seconds. Where there are few, as in what a messenger or a browser
+    has written, the film is read through: a light would be that of many seconds before."""
     import numpy as np
 
     from . import media, render
@@ -415,4 +452,10 @@ def measure(path: Path, photo: bool, say: Callable[..., None] = lambda **state: 
     command = [*way, "-i", str(path), "-map", "0:V:0", "-vf", chain, "-f", "rawvideo", "pipe:1"]
     raw = render.run(command, 1800, "the light of the film", say).stdout
     pictures = np.frombuffer(raw, np.uint8).reshape(-1, SIDE * SIDE, 3)
+    if way:
+        seconds = video.frames / FPS  # in those without a whole picture the last one is repeated
+        whole = len(pictures) and 1 + np.any(pictures[1:] != pictures[:-1], axis=(1, 2)).sum()
+        if 2 * len(pictures) < seconds or (RARE * whole < seconds <= LONG):
+            raw = render.run(command[len(way) :], 1800, "the light of the film", say).stdout
+            pictures = np.frombuffer(raw, np.uint8).reshape(-1, SIDE * SIDE, 3)
     return [look_at(picture) for picture in pictures]

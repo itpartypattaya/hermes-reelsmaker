@@ -367,6 +367,20 @@ def test_a_sound_that_was_asked_for_and_is_not_there_is_named(talk, monkeypatch)
     row = {"op": "add_insert", "src": "s2", "in": 0, "out": 60, "at": place, "sound": "on"}
     talk.edit(row)
     assert render.job_of(talk.project, talk.reel)["silent"] == ["i1"]
+    talk.edit({"op": "look", "clip": "c1", "sound": "on"})
+    assert render.job_of(talk.project, talk.reel)["silent"] == ["c1", "i1"]
+    found = checks.drawn(talk.project, talk.reel, [], silent=["c1"])
+    assert [each["ids"] for each in found if each["code"] == "no_sound"] == [["c1"]]
+
+
+def test_a_small_line_of_the_cover_does_not_vanish_without_its_title(talk):
+    """The cover came without a word, and the agent believed that the date stood there."""
+    with pytest.raises(EditRefused, match="text"):
+        talk.edit({"op": "set", "cover": {"small": "12 января"}})
+    talk.edit({"op": "set", "cover": {"text": "Открытие", "small": "12 января"}})
+    talk.edit({"op": "set", "cover": {"small": "13 января"}})
+    talk.edit({"op": "set", "cover": {"text": None}})  # asked for in words, and no riddle back
+    talk.edit({"op": "set", "cover": {"at": {"clip": "c1", "frame": 10}}})
 
 
 # --- checks that no test held ---

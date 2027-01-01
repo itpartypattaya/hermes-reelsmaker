@@ -163,7 +163,7 @@ def test_the_person_may_name_the_model(machine):
 def test_forty_megabytes_are_asked_for_and_not_gigabytes(machine):
     with pytest.raises(speech.NoModel) as asked:
         machine.choose()
-    for part in ("40 MB", "github.com", "Ask the person", "download=true"):
+    for part in ("40 MB", "from raw.githubusercontent.com,", "Ask the person", "download=true"):
         assert part in str(asked.value)
     assert "GB" not in str(asked.value)
     assert machine.brought == []

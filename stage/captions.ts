@@ -93,7 +93,7 @@ type Block = Chunk & { lines: Word[][]; size: number; top: number };
 const text = (wlist: Word[]) => wlist.map((w, k) => (k && !w.glue ? " " : "") + w.text).join("");
 
 export const height = (g: Geo, size: number, n: number) =>
-  g === GEO.plate ? n *(size * g.lh + g.padT + g.padB) + (n - 1) * g.gap : n * size * g.lh + g.padT + g.padB;
+  g.gap ? n * (size * g.lh + g.padT + g.padB) + (n - 1) * g.gap : n * size * g.lh + g.padT + g.padB;
 
 export const toLines = (wlist: Word[], g: Geo, font: string, ready: boolean, maxW: number = MAX_W): Word[][] => {
   if (!ready) return [wlist]; // do not measure before the font loads: measureText would cache the fallback font's width

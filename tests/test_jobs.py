@@ -1,6 +1,7 @@
 """Long work in its own process: it survives a kill, a second call and a chat that went away."""
 
 import json
+import os
 import subprocess
 import sys
 import threading
@@ -126,6 +127,19 @@ def test_a_work_that_keeps_dying_is_not_started_for_ever(slow):
     assert len(slow.started) == jobs.TRIES
 
 
+def test_a_work_that_said_something_before_it_died_is_quoted_first(slow):
+    """Its words may be the reason, or a warning of a library: then the memory is still a hint."""
+    folder = slow.project.folder / "jobs"
+    folder.mkdir(exist_ok=True)
+    (folder / "worker.log").write_text("OSError: No space left on device\n", encoding="utf-8")
+    state = {"kind": "prepare", "state": "run", "rev": 1, "options": {}, "launch": "x"}
+    long_ago = time.time() - 600
+    jobs._write(folder / "state.json", {**state, "tries": jobs.TRIES, "at": long_ago})
+    answer = jobs.go_on(slow.project)
+    assert answer["state"] == "failed"
+    assert 0 < answer["error"].index("No space left") < answer["error"].index("memory")
+
+
 def test_stop_stops_and_says_so(slow):
     jobs.start(slow.project, "prepare", wait=0)
     end = time.monotonic() + 15  # a loaded machine needs more than a second for a new process
@@ -223,3 +237,85 @@ def test_the_state_file_is_never_read_half_written(slow):
     end = time.monotonic() + 2
     while time.monotonic() < end:
         assert json.loads(jobs._patiently(file.read_bytes))["kind"] == "prepare"
+
+
+def test_links_of_a_download_that_was_cut_off_wait_when_other_work_begins(slow):
+    """The machine went down during the download, and the next message of the person came first."""
+    folder = slow.project.folder / "jobs"
+    folder.mkdir(exist_ok=True)
+    links = [{"link": f"https://disk.example/{name}", "size": 5} for name in "ab"]
+    state = {"kind": "fetch", "state": "run", "rev": 1, "options": {"links": links}, "launch": "x"}
+    jobs._write(folder / "state.json", {**state, "at": time.time() - 600})
+    assert jobs.status(slow.project)["state"] == "cut_off"
+    jobs.start(slow.project, "prepare", wait=0, links=links[1:])
+    assert jobs.waiting(slow.project) == ["https://disk.example/a"], "the other is being brought"
+
+
+def test_listening_that_goes_on_does_not_begin_with_other_files(talk, monkeypatch):
+    """Killed after the last file had its words, it went on with those heard in another language."""
+    from reelsmaker import media
+
+    def unreadable(path):
+        raise media.BadFile(f"{path.name} cannot be read.")
+
+    monkeypatch.setattr(media, "probe", unreadable)
+    asked = iter([["s2"], ["s1"], ["s1"]])
+    monkeypatch.setattr(jobs, "to_hear", lambda *_: [talk.reel.sources[n] for n in next(asked)])
+    say = lambda **news: None  # noqa: E731
+    state = {"kind": "prepare", "options": {"lang": "ru"}}
+    assert len(jobs._prepare(talk.project, state, say)["refused"]) == 1
+    assert not jobs._prepare(talk.project, state, say).get("refused"), (
+        "s2 is done, and s1 was not meant"
+    )
+
+    def refusal(*_):
+        raise jobs.CannotHear("s1 cannot be heard anew")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(jobs, "to_hear", refusal)
+        jobs._prepare(talk.project, state, say)  # s1 is cut from, and was not meant either
+        with pytest.raises(jobs.CannotHear):
+            jobs._prepare(talk.project, {"kind": "prepare", "options": {"lang": "ru"}}, say)
+    fresh = {"kind": "prepare", "options": {"lang": "ru"}}
+    assert len(jobs._prepare(talk.project, fresh, say)["refused"]) == 1
+
+
+def test_a_light_that_could_not_be_measured_is_tried_again_an_hour_later(talk, monkeypatch):
+    from reelsmaker import color
+
+    monkeypatch.setattr(jobs, "_drawn", lambda *_: {"drawn": []})
+    monkeypatch.setattr(jobs, "_unmeasured", lambda *_: [])
+    talk.edit({"op": "set", "color": {"auto": True}})
+    note = color._note_path(talk.project, "s1")
+    note.parent.mkdir(exist_ok=True)
+    failed = {"sha256": talk.reel.sources["s1"]["sha256"], "failed": "the machine was busy"}
+    jobs._write(note, failed)
+    base = jobs.result_path(talk.project, "base", talk.reel)
+    base.parent.mkdir(exist_ok=True)
+    base.write_bytes(b"film")
+    assert jobs._is_whole(talk.project, talk.reel), "not with every draft"
+    long_ago = time.time() - color.AGAIN - 60
+    os.utime(note, (long_ago, long_ago))
+    assert not jobs._is_whole(talk.project, talk.reel)
+    jobs._write(note, {**failed, "times": 2})
+    os.utime(note, (long_ago, long_ago))
+    assert jobs._is_whole(talk.project, talk.reel), "a film that never opens is not drawn for ever"
+    talk.edit({"op": "set", "color": None})
+    jobs.result_path(talk.project, "base", talk.reel).write_bytes(b"film")
+    assert jobs._is_whole(talk.project, talk.reel), "nobody asks for it here"
+
+
+def test_links_of_a_download_that_was_cut_off_outlive_a_video_that_is_ready(talk, monkeypatch):
+    """ "Just give me the draft" was answered at once, and the files on their way were forgotten."""
+    folder = talk.project.folder / "jobs"
+    folder.mkdir(exist_ok=True)
+    options = {"links": [{"link": "https://disk.example/a", "size": 5}]}
+    state = {"kind": "fetch", "state": "run", "rev": 1, "options": options, "launch": "x"}
+    jobs._write(folder / "state.json", {**state, "at": time.time() - 600})
+    monkeypatch.setattr(jobs, "_is_whole", lambda *_: True)
+    for kind in ("draft", "base"):
+        ready = jobs.result_path(talk.project, kind, talk.reel)
+        ready.parent.mkdir(exist_ok=True)
+        ready.write_bytes(b"film")
+    assert jobs.start(talk.project, "draft", wait=0)["state"] == "done"
+    assert jobs.waiting(talk.project) == ["https://disk.example/a"]

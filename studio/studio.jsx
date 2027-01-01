@@ -3,7 +3,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Auto } from './auto.jsx'
 import { Bar, Icon, megabytes, nameOf, notesOf } from './bits.jsx'
 import { Manual, Strip, Transport } from './manual.jsx'
-import { clock as clockText, find } from './model.js'
+import { clock as clockText, find, staleBy } from './model.js'
 import { notThere, Refused, serverBroke } from './net.js'
 import { Clock } from './player.jsx'
 import { loadFont } from '../stage/stage.ts'
@@ -117,7 +117,7 @@ export function Studio({ ctx, net, news }) {
     fail('video', false)
     net.video(reel.id, 'base', wanted, setLoading, stop.signal).then(blob => {
       if (stop.signal.aborted) return
-      setVideo({ address, url: URL.createObjectURL(blob), blob, pieces: wanted.pieces, length: wanted.length, footage: wanted.footage })
+      setVideo({ address, url: URL.createObjectURL(blob), blob, pieces: wanted.pieces, shades: wanted.shades, length: wanted.length, footage: wanted.footage })
       setLoading(null)
     }, error => {
       if (stop.signal.aborted) return
@@ -152,7 +152,7 @@ export function Studio({ ctx, net, news }) {
   useEffect(() => { if (reel && selected && !find(reel, selected)) select(null) }, [reel])
 
   // --- what the person does
-  const refused = error => say(t(`refused.${{ no_libraries: 1, conflict: 1, working: 1, busy: 1, no_space: 1, bad_file: 1, gone: 1, refused: 1 }[error.code] ? error.code : 'other'}`, error.rev), 'bad', error.code === 'no_libraries' ? { label: t('install'), run: install } : null)
+  const refused = error => say(t(`refused.${{ no_libraries: 1, conflict: 1, working: 1, other_work: 1, busy: 1, no_space: 1, bad_file: 1, gone: 1, refused: 1 }[error.code] ? error.code : 'other'}`, error.rev), 'bad', error.code === 'no_libraries' ? { label: t('install'), run: install } : null)
   const act = async job => {
     const about = here.current
     setSaving(true)
@@ -262,7 +262,7 @@ export function Studio({ ctx, net, news }) {
   else if (tab === 'text') content = <TextTab studio={studio} edit={edit} word={word} setWord={setWord} mark={mark} onCut={cut => { turn('manual'); select(cut); clock.seek(find(reel, cut).start) }} />
   else if (tab === 'brief') content = <BriefTab studio={studio} />
   else if (tab === 'files') content = <FilesTab studio={studio} uploads={uploads.filter(each => each.reel === reel.id)} control={control} onFiles={onFiles} install={install} />
-  else if (mode === 'manual') content = <Manual studio={studio} note={note} selected={selected} select={select} zoom={zoom} setZoom={setZoom} edit={edit} mark={mark} dirty={saved === reel.rev || phase === 'stale'} goText={clip => { const word = clip.words.find(each => each.text.trim()), key = `${clip.clip}/${word.id}`; setTab('text'); setWord(key); clock.seek(word.start); requestAnimationFrame(() => box.current?.querySelector(`[data-word="${key}"]`)?.scrollIntoView({ block: 'center' })) }} />
+  else if (mode === 'manual') content = <Manual studio={studio} note={note} selected={selected} select={select} zoom={zoom} setZoom={setZoom} edit={edit} mark={mark} dirty={saved === reel.rev || staleBy(reel) === 'edits'} goText={clip => { const word = clip.words.find(each => each.text.trim()), key = `${clip.clip}/${word.id}`; setTab('text'); setWord(key); clock.seek(word.start); requestAnimationFrame(() => box.current?.querySelector(`[data-word="${key}"]`)?.scrollIntoView({ block: 'center' })) }} />
   else content = <Auto studio={studio} note={note} onPick={shot => { select(shot.id); mark(shot.start, `${nameOf(t, find(reel, shot.id))}: `) }} />
 
   const working = phase === 'fetch' || phase === 'transcribe' || phase === 'work'
@@ -314,7 +314,7 @@ function status(t, { reel, work, phase, offline, trouble, agentBusy, list }) {
   if (agentBusy) return [blue, t('thinking'), true]
   if (phase === 'empty') return [grey, t('noFiles')]
   if (phase === 'waiting') return [grey, t(reel.clips.length ? 'assembled' : 'waiting')]
-  return [{ draft: green, final: green, stale: amber, error: red }[phase] ?? grey, t(phase)]
+  return [{ draft: green, final: green, stale: amber, error: red }[phase] ?? grey, t(staleBy(reel) === 'font' ? 'newFont' : phase)]
 }
 
 // The message about the state, above everything else in "Auto" and "By hand".
@@ -323,7 +323,7 @@ function noteOf({ t, lang, reel, work, phase, offline, make, install, saving, re
   if (phase === 'render') return <div className="note" role="status"><b>{t(work.kind === 'final' ? 'renderFinal' : 'renderDraft')}: {t('percent', work.percent ?? 0)}</b><Bar value={work.percent ?? 0} /><span className="dim">{t('renderNote')}</span></div>
   if (phase === 'final') return <div className="note" role="status"><b>{t('final')}</b><span className="mono">{t('finalSize', t('seconds', Math.round(reel.length / 30)), t('mb', megabytes(reel.final.size, lang)))}</span><span className="dim">{t('finalNote')}</span></div>
   if (phase === 'error') return <div className="note" data-tone="bad" role="alert"><b>{headOf(t, work)}</b>{work.kind === 'setup' && <span>{t('refused.no_libraries')}</span>}{work.code === 'little_memory' ? <span>{t('littleMemory')}</span> : reasonOf(t, work) ? <span>{reasonOf(t, work)}</span> : work.error && <span className="why" lang="en">{work.error}</span>}<div className="row">{work.kind === 'setup' && <button className="btn sm" data-act="install" disabled={saving} onClick={install}>{t('install')}</button>}{['draft', 'final'].includes(work.kind) && <button className="btn sm" data-act="retry" disabled={saving} onClick={() => make(work.kind)}>{t('again')}</button>}<button className="link" onClick={() => ask(`${headOf(t, work)}. `)}>{t('askAgent')}</button></div></div>
-  if (phase === 'stale') return <div className="note" role="status"><span>{t('staleNote')}</span><div className="row"><button className="btn sm" data-act="update" disabled={saving} onClick={() => make('draft')}>{t('update')}</button></div></div>
+  if (phase === 'stale') return <div className="note" role="status"><span>{t(staleBy(reel) === 'font' ? 'newFontNote' : 'staleNote')}</span><div className="row"><button className="btn sm" data-act="update" disabled={saving} onClick={() => make('draft')}>{t('update')}</button></div></div>
   if (phase === 'waiting' && reel.clips.length) return <div className="note" role="status"><span>{t('assembledText')}</span></div>
   return null
 }

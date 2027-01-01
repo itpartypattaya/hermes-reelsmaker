@@ -52,6 +52,26 @@ def read(path, frame: int = 5, high: int = 1920):
             for y in rows]  # fmt: skip
 
 
+def test_a_short_film_is_looked_at_every_second_and_not_at_its_one_whole_picture(tmp_path):
+    """Messengers put a whole picture every eight seconds or so: a dark first one spoke for all."""
+    dark = cards(tmp_path / "dark.mp4", (0.25, 0.25, 0.25), 1)
+    light = cards(tmp_path / "light.mp4", seconds=5)
+    joined = tmp_path / "joined.mp4"
+    both = "[0:v][1:v]concat=n=2:v=1,format=yuv420p"
+    ffmpeg("-i", dark, "-i", light, "-filter_complex", both, "-g", 900, "-sc_threshold", 0, joined)
+    levels = [look.level for look in color.measure(joined, False)]
+    assert levels[0] < 0.2 and min(levels[2:]) > 0.4, levels
+
+
+def test_a_film_with_few_whole_pictures_is_not_judged_by_an_old_one(tmp_path):
+    dark = cards(tmp_path / "dark.mp4", (0.25, 0.25, 0.25), 1)
+    light = cards(tmp_path / "light.mp4", seconds=12)
+    joined, both = tmp_path / "joined.mp4", "[0:v][1:v]concat=n=2:v=1,format=yuv420p"
+    ffmpeg("-i", dark, "-i", light, "-filter_complex", both, "-g", 250, "-sc_threshold", 0, joined)
+    levels = [look.level for look in color.measure(joined, False)]
+    assert levels[0] < 0.2 and min(levels[2:]) > 0.4, levels
+
+
 def taken(bench, *paths):  # noqa: F811
     """The films as silent clips of 20 frames, one after another; their names."""
     out = []

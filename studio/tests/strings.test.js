@@ -37,6 +37,6 @@ test('the setup is asked about, and shown at work, with every download by name',
     const { refused, setupLibraries, setupModel } = STRINGS[lang]
     const question = refused.no_libraries() // stands beside the button that begins the download
     for (const text of [question, `${setupLibraries} ${setupModel}`]) for (const each of downloads) assert.ok(text.includes(each), `${lang}: ${each} | ${text}`)
-    for (const place of ['pypi.org', 'github.com']) assert.ok(question.includes(place), `${lang}: ${place}`)
+    for (const place of ['pypi.org', 'raw.githubusercontent.com', 'media.githubusercontent.com']) assert.ok(question.includes(place), `${lang}: ${place}`)
   }
 })

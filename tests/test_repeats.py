@@ -145,3 +145,11 @@ def test_two_numbers_side_by_side_stay_two():
     assert tokens("с 10 5 раз") == ["с", "10", "5", "раз"]
     assert tokens("100 пятьдесят") == ["100", "50"]
     assert tokens("пятнадцать") != tokens("пятьдесят")
+
+
+@pytest.mark.parametrize("pair", [("The code is 0123.", "The code is 123."), ("Код 007", "Код 7")])
+def test_a_code_with_a_zero_before_it_is_another_code(pair):
+    """Both takes became 123, and the first one was offered to be cut without a question."""
+    how, changes = compare(*pair, "ru")
+    assert how == "ask" and changes
+    assert compare(pair[0], pair[0], "ru")[0] == "repeat"

@@ -182,6 +182,14 @@ def test_a_reel_made_while_the_light_was_unknown_is_made_again_once_it_is_known(
     assert drafts() == known, "nothing of this reel is corrected by itself"
 
 
+def test_a_clip_gets_the_light_of_most_of_its_frames(talk):
+    """One frame of the dark room stood before a second of the street and decided for it."""
+    filmed(talk, (60, 0, 0.45), (0, 0, 0.45))
+    source = talk.reel.sources["s1"]
+    assert color.light(talk.project, source, 29, 59).warmth == 0
+    assert color.light(talk.project, source, 5, 35).warmth == 60
+
+
 def test_auto_has_limits(talk):
     filmed(talk, *[(300, -200, 0.15)] * 10)
     talk.edit(set_reel(auto=True))
@@ -361,6 +369,44 @@ def test_a_grey_day_is_made_lighter_and_gets_no_colour_of_its_own():
     for tones in seen_in(quay):
         assert tones["brightness"] >= 25
         assert not {"warmth", "tint"} & set(tones)
+
+
+def screen(paper, ink, share: float = 0.3):
+    """A recording of a screen: most of it is of one colour, and lines of text stand on it."""
+    from scenes import SIDE
+
+    out = np.empty((SIDE, SIDE, 3))
+    out[:] = paper
+    dice = np.random.default_rng(3)
+    for row in range(8, SIDE - 8, 6):
+        out[row : row + 3, 6 : 6 + int(dice.uniform(0.3, 1.6) * share * SIDE)] = ink
+    return out
+
+
+@pytest.mark.parametrize(
+    ("paper", "ink"),
+    [((30, 30, 30), (200, 200, 190)), ((40, 42, 54), (120, 200, 140)), ((250,) * 3, (60, 90, 160))],
+    ids=["a dark editor", "a tinted one", "a white page"],
+)
+def test_a_screen_is_not_a_film_and_keeps_its_colours(paper, ink):
+    """A dark editor was called a dark picture, and the correction made it grey."""
+    for share in (0.05, 0.3):  # a few lines, and a screen full of them
+        small = screen(paper, ink, share).reshape(48, 2, 48, 2, 3).mean((1, 3))
+        look = color.look_at(small)
+        assert color.correction(look) == {} and color.told(look) == [], share
+
+
+def test_a_person_before_a_burnt_out_wall_is_not_a_screen():
+    """The wall is of one white to the last pixel, as a page is."""
+    from scenes import X, Y, talk
+
+    picture = talk() * 0.4  # too dark for all but the window
+    picture[~((abs(X - 0.48) < 0.25) & (Y > 0.15))] = 255
+    small = picture.reshape(48, 2, 48, 2, 3).mean((1, 3))
+    look = color.look_at(small)
+    assert look.people >= color.SEEN and look.flat < color.SCREEN
+    empty = np.where((np.abs(small - 255) < 1).all(2, keepdims=True), 255.0, 30.0)
+    assert color.look_at(empty).flat >= color.SCREEN, "without a person it is a page"
 
 
 def test_a_stage_in_the_dark_stays_dark_and_blue():

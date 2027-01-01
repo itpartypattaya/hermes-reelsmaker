@@ -362,7 +362,7 @@ def test_a_reel_of_many_clips_is_made_from_one_reading_of_the_sound(bench, exe):
     work.mkdir()
     voice, speech = sound.spoken(render.job_of(bench.project, bench.reel), work)
     assert len(voice) == 96 * sound.PER_FRAME
-    assert len(speech) == 8
+    assert [name for name, _, _ in speech] == ["s1", "s1"], "w8, and then one take"
     assert len(list(work.glob("track-*"))) == 1
     # The beep of frame 90 is said in w8, which now comes first: 90 - 84 = 6.
     loud = abs(voice[:, 0]).reshape(96, -1).max(axis=1)

@@ -68,3 +68,34 @@ def test_the_gain_steps_at_the_joint_and_not_inside_a_phrase():
     before = np.abs(out[round(3.9 * sound.RATE) : 4 * sound.RATE]).max()
     after = np.abs(out[4 * sound.RATE : round(4.1 * sound.RATE)]).max()
     assert before == pytest.approx(after, rel=0.05)
+
+
+def test_a_take_without_its_pauses_is_levelled_as_one_take(monkeypatch, tmp_path):
+    """The offered cut makes a clip of each phrase. Brought to one level phrase by phrase, the
+    speaker loses what is stressed, and the noise of the room jumps at every cut."""
+    said = [(-20, 45), (-26, 45), (-18, 45), (-27, 45), (-21, 45)]  # dB, frames; 15 of a pause
+    rng, parts, clips, at = np.random.default_rng(1), [], [], 0
+    for loud, long in said:
+        count = long * sound.PER_FRAME
+        parts.append(rng.standard_normal(count) * 10 ** (loud / 20))
+        parts.append(np.zeros(15 * sound.PER_FRAME))
+        clips.append({"file": "a", "src": "s1", "in": at, "out": at + long})
+        at += long + 15
+    whole = np.concatenate(parts) + rng.standard_normal(at * sound.PER_FRAME) * 10 ** (-60 / 20)
+    film = np.repeat(whole[:, None], 2, axis=1).astype(np.float32)
+
+    def steps(clips: list[dict]) -> float:
+        given = [{**clip, "sound": 1, "speech": True} for clip in clips]
+        cut = lambda file, first, last, out: film[first * sound.PER_FRAME : last * sound.PER_FRAME]  # noqa: E731
+        monkeypatch.setattr(sound, "decoded", cut)
+        voice, speech = sound.spoken({"clips": given}, tmp_path)
+        gain = gain_curve(sound.envelope(voice), speech)
+        joints = np.cumsum([clip["out"] - clip["in"] for clip in clips])[:-1]
+        return max(abs(at(gain, j / 30 + 0.05) - at(gain, j / 30 - 0.05)) for j in joints)
+
+    def at(gain, seconds):
+        return float(gain[round(seconds / HOP)])
+
+    assert steps(clips) < 1
+    far = [clips[0], {**clips[1], "src": "s2"}]
+    assert steps(far) > 3, "another recording has a level of its own"

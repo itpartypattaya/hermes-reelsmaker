@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -77,6 +78,30 @@ def test_a_file_that_could_not_be_read_for_faces_is_not_one_that_waits(host, pho
     (folder / "analysis").mkdir(exist_ok=True)
     (folder / "analysis" / "s1-faces.json").write_text(json.dumps(note), encoding="utf-8")
     assert "cannot be read" in host.call_tool("reelsmaker_open", {})["sources"][0]["faces"]
+
+
+def test_a_colour_that_could_not_be_measured_is_not_promised_for_the_next_draft(host, photo):
+    opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
+    edits = [{"op": "add_clip", "src": "s1", "out": 90, "after": "end"}]
+    edits.append({"op": "set", "color": {"auto": True}})
+    host.call_tool("reelsmaker_edit", {"rev": opened["rev"], "edits": edits})
+    said = lambda: host.call_tool("reelsmaker_read", {})["phrases"][0]["auto_color"]  # noqa: E731
+    assert said() == "measured with the next draft"
+    (folder,) = (Path(host.services.data_dir) / "projects").glob("r-*")
+    reel = json.loads((folder / "reel.json").read_text(encoding="utf-8"))
+    note = {"sha256": reel["sources"][0]["sha256"], "failed": "it cannot be read to its end"}
+    (folder / "analysis").mkdir(exist_ok=True)
+    (folder / "analysis" / "s1-color.json").write_text(json.dumps(note), encoding="utf-8")
+    assert said() == "could not be measured"
+
+
+def test_music_is_named_by_its_number_and_never_by_a_path(host, photo):
+    """A path in the folder of the reel may be a link to somewhere else, and nobody has asked
+    Hermes whether that may be read."""
+    opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
+    edits = [{"op": "set", "music": {"file": "inbox/song.mp3"}}]
+    answer = host.call_tool("reelsmaker_edit", {"rev": opened["rev"], "edits": edits})
+    assert "src" in answer.message
 
 
 def test_an_outdated_edit_is_refused_in_words(host, photo):
@@ -362,3 +387,52 @@ def test_a_font_comes_only_by_its_name_after_a_yes(host, photo, plugin, monkeypa
         assert isinstance(host.call_tool("reelsmaker_make", wrong), ToolError)
     assert len(started) == 3
     assert not noto.folder(Path(host.services.data_dir)).exists()
+
+
+def test_a_file_for_a_reel_that_is_not_named_is_not_put_into_the_last_one(host, photo):
+    """An instruction cannot be taken back: undo leaves it alone."""
+    bikes = host.call_tool("reelsmaker_open", {"new": True, "instruction": "Про велосипеды"})
+    tea = host.call_tool("reelsmaker_open", {"new": True, "instruction": "Про чай"})
+    for given in ({"files": [photo]}, {"instruction": "Добавь фото"}, {"from_inbox": True}):
+        answer = host.call_tool("reelsmaker_open", given)
+        assert isinstance(answer, ToolError) and bikes["project"] in answer.message, given
+    now = host.call_tool("reelsmaker_open", {"project": tea["project"]})
+    assert (now["sources"], now["instruction"]) == ([], "Про чай")
+    assert host.call_tool("reelsmaker_open", {})["project"] == tea["project"], "a look is free"
+    named = {"project": bikes["project"], "files": [photo]}
+    assert host.call_tool("reelsmaker_open", named)["taken"] == ["s1"]
+
+
+def test_a_setup_that_failed_is_told_though_files_wait(host, photo, monkeypatch):
+    """The answer was the same question once more, and nobody heard why it had not worked."""
+    from reel_plugin.reelsmaker import environment, jobs
+
+    monkeypatch.setattr(environment, "NEEDED", ("no_such_module",))
+    opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
+    project = Path(host.services.data_dir) / "projects" / opened["project"]
+    state = {"kind": "setup", "state": "failed", "error": "No route to pypi.org", "launch": "x"}
+    state |= {"rev": opened["rev"], "options": {}, "code": "error"}
+    jobs._write(project / "jobs" / "state.json", state)
+    answer = host.call_tool("reelsmaker_open", {})
+    assert answer["work"]["error"] == "No route to pypi.org"
+    told, asked = answer["next"].index("what failed"), answer["next"].index("Ask the person")
+    assert told < asked
+
+
+def test_what_is_wrong_now_is_what_the_next_step_speaks_of(host, photo, plugin, monkeypatch):
+    """The instruction came after the draft, and the draft was sent without a word about it."""
+    opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
+    edits = [
+        {"op": "add_clip", "src": "s1", "out": 150, "after": "end"},
+        {"op": "add_scene", "type": "hook", "at": "start", "props": {"text": "Всего 90 бат"}},
+    ]
+    rev = host.call_tool("reelsmaker_edit", {"rev": opened["rev"], "edits": edits})["rev"]
+    (folder,) = (Path(host.services.data_dir) / "projects").glob("r-*")
+    (folder / "jobs").mkdir(exist_ok=True)
+    state = {"kind": "draft", "state": "done", "rev": rev, "options": {}, "percent": 100}
+    state |= {"at": time.time(), "file": str(folder / "draft.mp4"), "findings": []}
+    (folder / "jobs" / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    monkeypatch.setattr(plugin.jobs, "is_current", lambda *_: True)
+    answer = host.call_tool("reelsmaker_open", {})
+    assert [found["code"] for found in answer["work"]["findings"]] == ["number"]
+    assert "work.findings" in answer["next"]
