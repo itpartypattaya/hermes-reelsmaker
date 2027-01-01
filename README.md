@@ -10,7 +10,7 @@
 
 It is made for people who film themselves on a phone and do not want to open a video editor.
 
-> **Version 0.1.0**, the first full release. It has been tried in Hermes 1.1.2 for Windows, with an agent on the same computer and with one on a Linux server, there through Telegram too. What has not been tried yet is said [below](#not-tried-yet).
+> **Version 0.1.1**: corrections to the first full release. It has been tried in Hermes 1.1.2 for Windows, with an agent on the same computer and with one on a Linux server, there through Telegram too. What has not been tried yet is said [below](#not-tried-yet).
 
 ## What it does
 
@@ -107,7 +107,7 @@ Open it from the side menu, by "Reel Studio" in the command search, or from the 
 
 The conversation is the same when Hermes is connected to Telegram, and the Studio is not needed. A Telegram bot is given files up to 20 MB, and a minute from a phone is usually larger, so the original goes another way:
 
-- **By a link.** Upload the video to Yandex Disk, Dropbox or Google Drive, open the access by link, send the link to the file itself. Up to 4 GB a file. The download shows its progress and, where the disk allows it, goes on after a break. Links of iCloud and Mail.ru may work too, but may stop any day.
+- **By a link.** Upload the video to Yandex Disk, Dropbox or Google Drive, open the access by link, send the link to the file itself. Up to 4 GB and six hours a file. The download shows its progress and, where the disk allows it, goes on after a break. Links of iCloud and Mail.ru may work too, but may stop any day.
 - **Into a folder.** Each reel has an `inbox` folder on the machine of the agent: copy the files there by SFTP or your hosting panel and write "done".
 - **Through the Studio.** Drop the files there from a computer.
 
