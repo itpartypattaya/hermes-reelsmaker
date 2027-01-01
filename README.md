@@ -10,7 +10,7 @@
 
 It is made for people who film themselves on a phone and do not want to open a video editor.
 
-> **Version 0.1.1**: corrections to the first full release. It has been tried in Hermes 1.1.2 for Windows, with an agent on the same computer and with one on a Linux server, there through Telegram too. What has not been tried yet is said [below](#not-tried-yet).
+> **Version 0.2.0**: words to the agent, captions and points of the instruction without leaving the Studio. It has been tried in Hermes 1.1.2 for Windows, with an agent on the same computer and with one on a Linux server, there through Telegram too. What has not been tried yet is said [below](#not-tried-yet).
 
 ## What it does
 
@@ -103,6 +103,8 @@ Open it from the side menu, by "Reel Studio" in the command search, or from the 
 - **Captions.** Press a word, write it as it should stand on the screen, or hide it. What is said does not change.
 - **Instruction.** Each point can be sent back to the agent by **Finish**, or closed by you: **Done** or **Not needed**. A closed one is opened again by **Open again**. **Finish everything** is about all the open ones. "The agent has not marked whether it is done" means just that: look at the reel, it may well be there.
 
+![The Instruction tab: the instruction, its points with the buttons Finish, Done, Not needed and Open again, the line What to change? below](docs/img/studio-instruction.png)
+
 **Look which reel is open before you drop files into the Studio.** They go into that one, and it opens the last one by itself. A new reel is begun in the chat.
 
 ![The Studio by hand: a player, the colour sliders, the text and tracks for clips, titles, inserts, captions, sound and music](docs/img/studio-by-hand.png)
@@ -146,7 +148,7 @@ A reel you want to go on with in Telegram has to be begun there: one begun in th
 - **Rendering on a Mac.** The other tests run there on every change.
 - **Live English speech.** Russian was tried live, English with a computer voice. On two live Russian talks about software the lists of names almost never changed a word wrongly, but about half of the names there came out misspelt: read them in the captions.
 - **Recorded speech in Chinese, Japanese and Thai**, languages written without spaces between words. Captions and titles break between words and the spoken word is highlighted, but this was tried on written text only. A rare or compound word may still be split. The bundled font has none of these characters: the plugin offers to download Noto Sans for them. Until you agree, another font on your computer is used, and without a suitable one you will see empty boxes. Details are in the [Chinese README](README.zh-CN.md#中文支持的现状).
-- **The Studio in the web app.** In the desktop app it was tried with an agent on the same computer and with one on a server.
+- **The Studio in the web app and on a phone.** In the desktop app it was tried with an agent on the same computer and with one on a server.
 
 If you try one of these, [tell how it went](https://github.com/itpartypattaya/hermes-reelsmaker/issues).
 
