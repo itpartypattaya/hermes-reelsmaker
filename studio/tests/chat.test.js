@@ -43,6 +43,12 @@ test('without a chat an empty one on the screen is taken, else a new one is begu
   assert.deepEqual([beside.got, alone.got], [[['new', 'тише']], [['new', 'тише']]])
 })
 
+test('behind the page of the Studio an empty chat says yes and takes nothing: one is opened first', async () => {
+  const { host, got, opened } = hermes({ seen: 'new', reading: true })
+  assert.equal(await send(host, '', 'тише', { ...QUICK, page: true }), 'sent')
+  assert.deepEqual([got, opened], [[['new', 'тише']], [['new']]])
+})
+
 test('a chat that does not open gets nothing, and nobody else does', async () => {
   const { host, got } = hermes({ seen: 'other' })
   host.openSession = async () => { throw new Error('Timed out loading') }

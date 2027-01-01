@@ -35,7 +35,7 @@ const shown = id => seen.get() != null && (id === 'new' ? seen.get() === '' : id
 export const composer = {
   submit: (id, text) => {
     if (!shown(id) || !text.trim()) return false
-    if (chats.deaf) return true
+    if (chats.deaf || document.documentElement.dataset.view !== 'panel') return true // the page covers it
     chats.given.push([seen.get(), text])
     if (!busy.get()) { busy.set(true); setTimeout(() => busy.set(false), 400) }
     return true

@@ -226,7 +226,7 @@ export function Studio({ ctx, net, news, aside }) {
   }
   const openChat = () => toChat(async chat => host.composer.focus(await bring(host, chat)))
   const tell = async text => {
-    const done = await toChat(chat => send(host, chat, t('toAgent', id, text)))
+    const done = await toChat(chat => send(host, chat, t('toAgent', id, text), { page: Boolean(aside) }))
     if (done === 'sent') say(t('sent'), '', { label: t('openChat'), run: openChat })
     return done
   }

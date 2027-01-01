@@ -647,7 +647,7 @@ def talk(bench: Bench) -> None:
     page.context.close()
 
     page = bench.page(reel, "page", (1440, 900))
-    page.evaluate("Object.assign(mock.chats,{seen:null,slow:2500})")
+    page.evaluate("Object.assign(mock.chats,{seen:'',slow:2500})")
     page.fill(ASK, "с отдельной страницы")
     page.press(ASK, "Enter")
     page.wait_for_selector("#panel [data-act=send]", state="attached")
@@ -660,7 +660,7 @@ def talk(bench: Bench) -> None:
     page.context.close()
 
     page = bench.page(reel, "page", (1440, 900))
-    page.evaluate("Object.assign(mock.chats,{seen:null,broken:true})")
+    page.evaluate("Object.assign(mock.chats,{seen:'',broken:true})")
     page.fill(ASK, "не дошло")
     page.press(ASK, "Enter")
     page.wait_for_selector(".say[data-tone=bad]")
@@ -1072,10 +1072,10 @@ def trouble(bench: Bench) -> None:
     ok("another language at once", "Send videos" in page.locator(".empty h2").inner_text())
 
     page.evaluate("mock.item('palette').data.run()")
-    opened = page.locator(".reel-studio").count()
+    opened = page.locator("#panel .reel-studio").count()
     page.evaluate("mock.leave.forEach(act=>act())")
     page.wait_for_timeout(200)
-    left = page.locator(".reel-studio").count()
+    left = page.locator("#panel .reel-studio").count()
     ok(
         "a plugin that is reloaded takes its panel away",
         (opened, left) == (1, 0),

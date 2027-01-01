@@ -2592,7 +2592,7 @@ async function bring(host, chat, settle = SETTLE) {
   await wait(settle);
   return chat || "new";
 }
-async function send(host, chat, text, { settle = SETTLE, tries = 25, pause = 200 } = {}) {
+async function send(host, chat, text, { page = false, settle = SETTLE, tries = 25, pause = 200 } = {}) {
   let stop = () => {};
   try {
     const { busy } = host.state, given = (at) => host.composer.submit(at, text);
@@ -2605,7 +2605,7 @@ async function send(host, chat, text, { settle = SETTLE, tries = 25, pause = 200
       });
     };
     watch();
-    if (chat || !given("new")) {
+    if (chat || page || !given("new")) {
       const at = await bring(host, chat, settle);
       watch();
       for (let left = tries;!given(at); left--) {
@@ -4441,7 +4441,7 @@ function Studio({ ctx, net, news, aside }) {
   };
   const openChat = () => toChat(async (chat) => host.composer.focus(await bring(host, chat)));
   const tell = async (text) => {
-    const done = await toChat((chat) => send(host, chat, t("toAgent", id, text)));
+    const done = await toChat((chat) => send(host, chat, t("toAgent", id, text), { page: Boolean(aside) }));
     if (done === "sent")
       say(t("sent"), "", { label: t("openChat"), run: openChat });
     return done;

@@ -21,15 +21,16 @@ export async function bring(host, chat, settle = SETTLE) {
 }
 
 // 'sent', 'failed', or 'unsure': Hermes says "yes" for a field that is on the screen and does not
-// listen yet, so the agent has to be seen at work. It is never sent again by itself.
-export async function send(host, chat, text, { settle = SETTLE, tries = 25, pause = 200 } = {}) {
+// listen yet, so the agent has to be seen at work. It is never sent again by itself. Behind the
+// `page` of the Studio an empty new chat says yes as well: there the chat is always opened first.
+export async function send(host, chat, text, { page = false, settle = SETTLE, tries = 25, pause = 200 } = {}) {
   let stop = () => {}
   try {
     const { busy } = host.state, given = at => host.composer.submit(at, text)
     let begun = false
     const watch = () => { stop(); begun = busy.get(); stop = busy.listen(now => { begun ||= now }) } // the words wait for an agent at work, or go in at once
     watch()
-    if (chat || !given('new')) { // an empty new chat beside the Studio is taken as it is
+    if (chat || page || !given('new')) { // an empty new chat beside the Studio is taken as it is
       const at = await bring(host, chat, settle)
       watch()
       for (let left = tries; !given(at); left--) {
