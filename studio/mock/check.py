@@ -498,9 +498,13 @@ def tracks(bench: Bench) -> None:
             page.locator(".scroll").bounding_box(),
         )
         # the music fills its track from the beginning to the end: a block goes with the finger
-        at = {"x": view["x"] + view["width"] / 2, "y": box["y"] + box["height"] / 2}
-        far = {"xDistance": -120, "yDistance": 0, "gestureSourceType": "touch", "speed": 600}
-        finger.send("Input.synthesizeScrollGesture", {**at, **far})
+        x, y = view["x"] + view["width"] / 2, box["y"] + box["height"] / 2
+        touches = [("touchStart", 0), *(("touchMove", 10 * i) for i in range(1, 13))]
+        for kind, by in touches:
+            points = [{"x": x - by, "y": y}]
+            finger.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+            page.wait_for_timeout(16)
+        finger.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
         moved = page.evaluate(left) - 200
         ok(f"the finger on {lane}", moved == 0 if lane == "music" else moved > 60, str(moved))
         page.wait_for_timeout(300)
