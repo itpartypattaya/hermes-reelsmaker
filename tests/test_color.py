@@ -182,6 +182,14 @@ def test_a_reel_made_while_the_light_was_unknown_is_made_again_once_it_is_known(
     assert drafts() == known, "nothing of this reel is corrected by itself"
 
 
+def test_a_clip_gets_the_light_of_most_of_its_frames(talk):
+    """One frame of the dark room stood before a second of the street and decided for it."""
+    filmed(talk, (60, 0, 0.45), (0, 0, 0.45))
+    source = talk.reel.sources["s1"]
+    assert color.light(talk.project, source, 29, 59).warmth == 0
+    assert color.light(talk.project, source, 5, 35).warmth == 60
+
+
 def test_auto_has_limits(talk):
     filmed(talk, *[(300, -200, 0.15)] * 10)
     talk.edit(set_reel(auto=True))

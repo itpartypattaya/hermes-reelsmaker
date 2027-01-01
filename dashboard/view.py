@@ -150,6 +150,7 @@ def _still_part(project: Project, reel: Reel, engine: Engine) -> dict:
         "inserts": _over(project, reel, "inserts", layout, engine),
         "music": _music(reel, engine),
         "color": reel.data.get("color", {}),
+        "captions": reel.data["captions"].get("style") != "none",
         "findings": engine.written(project, reel),
         "brief": _brief(reel, layout),
         "sources": _sources(project, reel, engine),

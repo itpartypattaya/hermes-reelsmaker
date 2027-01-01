@@ -185,7 +185,8 @@ class Panel:
     def sweep(self, root: Path) -> None:
         """Take away the uploads nobody came back to, of all the reels: they may be gigabytes.
 
-        What has become a source stays with its small record, and so does what is being taken in."""
+        What has become a source stays with its small record, and so does what is being taken in.
+        What has no record is no upload: somebody has put it into the folder by hand."""
         found: dict[Path, list[Path]] = {}
         for path in root.glob("r-*/inbox/u-*"):
             if own := OF_AN_UPLOAD.fullmatch(path.name):
@@ -198,8 +199,8 @@ class Panel:
             if not lock.acquire(blocking=False):
                 continue
             try:
-                last = max(path.stat().st_mtime for path in files)
-                if time.time() - last < ABANDONED or "source" in _facts(upload):
+                last, facts = max(path.stat().st_mtime for path in files), _facts(upload)
+                if time.time() - last < ABANDONED or not facts or "source" in facts:
                     continue
                 for path in files:
                     path.unlink()
@@ -479,8 +480,8 @@ class Panel:
 
         def finished(project: Any, facts: dict) -> str:
             """The source that this upload has become, unless a recovery has taken it back."""
-            source = facts.get("source", "")
-            return source if source in project.load().sources else ""
+            known = project.load().sources.get(facts.get("source", ""))
+            return known["id"] if known and known["sha256"] == facts["sha256"] else ""
 
         def note(path: Path, facts: dict) -> None:
             draft = path.with_suffix(".part")
@@ -575,7 +576,7 @@ class Panel:
                         path.replace(named)
                         source = engine().take(project, named)
                         engine().name(project, source["id"], facts.get("names", []))
-                        note(path, {**facts, "source": source["id"]})
+                        note(path, {**facts, "source": source["id"], "sha256": source["sha256"]})
                     except ProjectError as error:
                         if error.code in ("busy", "slow"):  # nothing is wrong with the file
                             named.replace(path)

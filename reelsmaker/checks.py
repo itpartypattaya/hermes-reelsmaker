@@ -347,7 +347,7 @@ def drawn(
     silent: Iterable[str] = (),
 ) -> list[dict]:
     """`texts` are those of the page: kind, box, from and to, colours, size. `cover` holds its own
-    `texts` and the boxes of the faces in its picture. `silent`: inserts whose film has no sound."""
+    `texts` and the boxes of the faces in its picture. `silent`: what has no sound in its film."""
     look = look or brand.Look(project, reel.data.get("brand"))
     seen = framing.Faces(project, reel, brand.layout_of(project, reel, look))
     texts = [text for text in texts if text["box"]]
@@ -369,9 +369,8 @@ def drawn(
         )
         out.append(finding("no_face_model", text, None, unseen))
     for name in silent:
-        at = (reel.insert_frames(next(i for i in reel.data["inserts"] if i["id"] == name)) or [0])[
-            0
-        ]
+        insert = next((i for i in reel.data["inserts"] if i["id"] == name), None)
+        at = (reel.insert_frames(insert) or [0])[0] if insert else reel.starts[name]
         text = f"The sound of the film shown at {_clock(at)} was asked for, and it has none."
         out.append(finding("no_sound", text, at, [name]))
     out += _on_faces(texts, seen)

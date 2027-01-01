@@ -119,10 +119,12 @@ def job_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
         placed = framing.shot(project, reel, item, first, last, layout)
         return out | {k: placed[k] for k in ("window", "aim", "camera") if k in placed}
 
-    clips = []
+    clips, silent = [], []
     for clip in data["clips"]:
         first, last = reel.span(clip)
         video = info.get(clip["src"])
+        if clip.get("sound") == "on" and not (video and video.sound):
+            silent.append(clip["id"])
         clips.append(
             {
                 **shown(clip, first, last),
@@ -133,7 +135,7 @@ def job_of(project: Project, reel: Reel, look: Look | None = None) -> dict:
                 "sound": bool(video and video.sound and clip.get("sound") != "off"),
             }
         )
-    inserts, silent = [], []
+    inserts = []
     for insert in data["inserts"]:
         place = reel.insert_frames(insert)
         if place is None:

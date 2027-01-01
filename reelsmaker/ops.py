@@ -101,6 +101,13 @@ def _apply(project: Project, first: Reel, edits: list[dict]) -> tuple[dict, dict
             after = Reel(draft.stored(), project.transcript)
             if args["op"] == "add_clip":
                 new = [changes[-1]["clip"]]
+            elif args["op"] == "tighten" and not {"clip", "among"} & set(args):
+                parent = None  # the pieces of a clip stand right behind it
+                for clip in after.order:
+                    if clip["id"] in reel.clips:
+                        parent = clip["id"]
+                    elif parent in new:
+                        new.append(clip["id"])
             elif args.get("clip") in new or "among" in args:
                 new = [*new, *(name for name in after.clips if name not in reel.clips)]
             new = [name for name in new if name in after.clips]  # a join has made one of two
@@ -993,6 +1000,8 @@ def _set(draft: _Draft, args: dict) -> dict:
             if name == "cover":
                 _drop_accent(fields[name], args[name])
                 schema.accented(fields[name], name)
+                if fields[name].get("small") and not fields[name].get("text"):
+                    raise Invalid("the small line of a cover stands under its title: give `text`")
     if "color" in fields:
         _recolour(draft.data, fields)
         # Nothing lies under it, so a zero says no more than its absence.

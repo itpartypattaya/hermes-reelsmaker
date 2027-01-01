@@ -471,6 +471,13 @@ def test_an_edit_and_a_render_do_not_begin_at_the_same_moment(screen, talk):
     assert made["refused"]["code"] == "conflict", "the final would show an edit nobody has seen"
 
 
+def test_the_screen_knows_that_a_reel_has_no_captions(screen, talk):
+    path = f"/reel/{talk.project.id}"
+    assert screen.get(path)["reel"]["captions"] is True
+    talk.edit({"op": "set", "style": "none"})
+    assert screen.get(path)["reel"]["captions"] is False
+
+
 def test_other_windows_hear_of_an_edit_without_its_text(screen, talk):
     by_hand(screen, talk, {"op": "cut", "clip": "c1", "why": "x"})
     assert screen.events == []
@@ -825,7 +832,7 @@ def test_the_plugin_finds_the_python_with_the_libraries_as_the_tools_do(screen, 
     assert engine.python() == "/opt/media/python"
     started = []
     real = sys.modules[type(engine).__module__]
-    real.jobs.start = lambda *args, **more: started.append((args[1:], more))
+    real.jobs.start = lambda *args, **more: started.append((args[1:], more)) or {}
     engine.start(None, "draft", 7)
     engine.start(None, "setup")
     home = str(tmp_path)
@@ -833,6 +840,20 @@ def test_the_plugin_finds_the_python_with_the_libraries_as_the_tools_do(screen, 
         (("draft", "/opt/media/python"), {"wait": 0, "rev": 7}),
         (("setup", sys.executable), {"wait": 0, "home": home}),
     ]
+
+
+def test_a_press_during_another_work_is_refused_and_not_lost(screen, tmp_path):
+    """The agent has begun a draft a second ago, and the screen does not know of it yet."""
+    services = types.SimpleNamespace(settings={"python": "python"}, data_dir=tmp_path)
+    engine = screen.backend.view.Engine(services)
+    real = sys.modules[type(engine).__module__]
+    going = {"state": "run", "kind": "draft", "rev": 3, "already": True}
+    real.jobs.start = lambda *args, **more: going
+    engine.start(None, "draft", 3)  # the same work: what was asked for is being done
+    for other in (("final", 3), ("draft", 4), ("setup", None)):
+        with pytest.raises(real.jobs.Told) as refusal:
+            engine.start(None, *other)
+        assert refusal.value.code == "other_work"
 
 
 # --- the look ---
@@ -1407,7 +1428,9 @@ def test_uploads_nobody_came_back_to_are_taken_away(screen, stock):
     content = b"0123456789" * 30_000
     send(screen, stock, content, upto=200_000)
     left = stock.project.folder / "inbox"
-    by_hand = {left / "море.mp4", left / "u-0123456789abcdef.копия.mp4"}
+    # The last one is called as an upload is, and has no record of one.
+    names = ("море.mp4", "u-0123456789abcdef.копия.mp4", "u-0123456789abcdef.mp4")
+    by_hand = {left / name for name in names}
     for path in by_hand:
         path.write_bytes(b"film")
     aged(left, 8)
@@ -1416,6 +1439,17 @@ def test_uploads_nobody_came_back_to_are_taken_away(screen, stock):
     assert screen.post(f"/reel/{other}/upload", body)["have"] == 0
     assert set(left.iterdir()) == by_hand
     assert send(screen, stock, content)["started"] == 0, "it can be sent from its beginning"
+
+
+def test_a_file_that_stands_under_an_old_number_is_not_taken_for_the_one_sent(screen, stock):
+    """After a recovery the number of a source that was lost goes to the next file."""
+    content = b"0123456789" * 30_000
+    source = send(screen, stock, content)["source"]
+    path = stock.project.folder / "reel.json"
+    reel = json.loads(path.read_text(encoding="utf-8"))
+    next(each for each in reel["sources"] if each["id"] == source)["sha256"] = "f" * 64
+    path.write_text(json.dumps(reel), encoding="utf-8")
+    assert send(screen, stock, content)["started"] == 0, "the bytes are sent, and not only promised"
 
 
 def test_the_copy_of_a_process_that_was_stopped_is_taken_away(screen, stock):

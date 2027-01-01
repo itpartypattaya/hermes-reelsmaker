@@ -13,6 +13,7 @@ Only the standard library, but for `measure`, which runs in the worker.
 
 from __future__ import annotations
 
+import collections
 import functools
 import json
 import math
@@ -40,6 +41,7 @@ FAINT = 15  # a tint of the light below this is left alone, and so is all that i
 TELL = {"tint": 45, "level": 0.25}  # what a person would notice by themselves
 
 SIDE = 48  # px, the picture that is measured
+RARE, LONG = 5, 600  # s between two whole pictures, and how long a film is read through for that
 AGAIN = 3600  # s after which a film that could not be read is tried once more
 # Darkness, the middle and light, in parts of white. The noise below and the clipped above say
 # nothing about the colour of the light.
@@ -370,35 +372,52 @@ def light(project: Project, source: dict, first: int, last: int) -> Look | None:
     if "lights" not in (note := _note(project, source)):
         return None
     of_second, all_lights = note["lights"]
-    begin = min(first // FPS, len(of_second) - 1)
-    here = of_second[begin : max(begin + 1, -(-last // FPS))]
-    return all_lights[max(dict.fromkeys(here), key=here.count)]
+    frames = collections.Counter()
+    for second in range(first // FPS, max(first // FPS + 1, -(-last // FPS))):
+        shown = min(last, (second + 1) * FPS) - max(first, second * FPS)
+        frames[of_second[min(second, len(of_second) - 1)]] += shown
+    return all_lights[frames.most_common(1)[0][0]]
 
 
 def failed(project: Project, source: dict) -> bool:
     return "failed" in _note(project, source)
 
 
-def seen(project: Project, reel: Reel) -> list[str]:
-    """The films that auto corrects in this reel and whose light is known: once another one is, the
-    reel looks otherwise."""
+def _corrected(reel: Reel) -> list[str]:
+    """The films that auto corrects in this reel."""
     items = reel.data["clips"] + reel.data["inserts"]
-    asked = {item["src"] for item in items if wanted(reel, item).get("auto")}
-    return sorted(name for name in asked if "lights" in _note(project, reel.sources[name]))
+    return sorted({item["src"] for item in items if wanted(reel, item).get("auto")})
+
+
+def seen(project: Project, reel: Reel) -> list[str]:
+    """Those of them whose light is known: once another one is, the reel looks otherwise."""
+    return [name for name in _corrected(reel) if "lights" in _note(project, reel.sources[name])]
+
+
+def due(project: Project, reel: Reel) -> bool:
+    """One of them could not be measured, and it is time to try again."""
+    return any(_to_measure(project, reel.sources[name], False) for name in _corrected(reel))
+
+
+def _to_measure(project: Project, source: dict, new: bool = True) -> bool:
+    """A film that could not be read is tried again after a while: the machine may have been
+    busy. `new`: whether one that nobody has looked at yet counts."""
+    if not (note := _note(project, source)):
+        return new
+    age = time.time() - _note_path(project, source["id"]).stat().st_mtime
+    return "lights" not in note and age >= AGAIN
 
 
 def find(project: Project, reel: Reel, say: Callable[..., None]) -> None:
-    """Measure the films and photos of the reel that were not measured yet. A film that could not
-    be read is tried again after a while: the machine may have been busy."""
+    """Measure the films and photos of the reel that were not measured yet."""
     from .media import BadFile
     from .render import RenderError
 
     for name in dict.fromkeys(item["src"] for item in reel.data["clips"] + reel.data["inserts"]):
         source = reel.sources[name]
-        path = _note_path(project, source["id"])
-        note = _note(project, source)
-        if note and ("lights" in note or time.time() - path.stat().st_mtime < AGAIN):
+        if not _to_measure(project, source):
             continue
+        path = _note_path(project, source["id"])
         try:
             looks = measure(project.folder / source["file"], source["kind"] == "photo", say)
             note = {"looks": looks} if looks else {"failed": "no pictures"}
@@ -410,8 +429,8 @@ def find(project: Project, reel: Reel, say: Callable[..., None]) -> None:
 
 def measure(path: Path, photo: bool, say: Callable[..., None] = lambda **state: None) -> list[Look]:
     """One look for every second of a film, at its last whole picture: those are read without the
-    ones between them, an hour in seconds. Where there are hardly any, as in what a messenger or a
-    browser has written, the film is read through."""
+    ones between them, an hour in seconds. Where there are few, as in what a messenger or a browser
+    has written, the film is read through: a light would be that of many seconds before."""
     import numpy as np
 
     from . import media, render
@@ -427,7 +446,11 @@ def measure(path: Path, photo: bool, say: Callable[..., None] = lambda **state: 
         way = ["-skip_frame", "nokey"]
     command = [*way, "-i", str(path), "-map", "0:V:0", "-vf", chain, "-f", "rawvideo", "pipe:1"]
     raw = render.run(command, 1800, "the light of the film", say).stdout
-    if way and 2 * len(raw) < 3 * SIDE * SIDE * video.frames / FPS:
-        raw = render.run(command[len(way) :], 1800, "the light of the film", say).stdout
     pictures = np.frombuffer(raw, np.uint8).reshape(-1, SIDE * SIDE, 3)
+    if way:
+        seconds = video.frames / FPS  # in those without a whole picture the last one is repeated
+        whole = len(pictures) and 1 + np.any(pictures[1:] != pictures[:-1], axis=(1, 2)).sum()
+        if 2 * len(pictures) < seconds or (RARE * whole < seconds <= LONG):
+            raw = render.run(command[len(way) :], 1800, "the light of the film", say).stdout
+            pictures = np.frombuffer(raw, np.uint8).reshape(-1, SIDE * SIDE, 3)
     return [look_at(picture) for picture in pictures]

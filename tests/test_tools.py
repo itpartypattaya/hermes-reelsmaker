@@ -3,6 +3,7 @@
 import importlib.util
 import json
 import sys
+import time
 from pathlib import Path
 
 import pytest
@@ -92,6 +93,15 @@ def test_a_colour_that_could_not_be_measured_is_not_promised_for_the_next_draft(
     (folder / "analysis").mkdir(exist_ok=True)
     (folder / "analysis" / "s1-color.json").write_text(json.dumps(note), encoding="utf-8")
     assert said() == "could not be measured"
+
+
+def test_music_is_named_by_its_number_and_never_by_a_path(host, photo):
+    """A path in the folder of the reel may be a link to somewhere else, and nobody has asked
+    Hermes whether that may be read."""
+    opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
+    edits = [{"op": "set", "music": {"file": "inbox/song.mp3"}}]
+    answer = host.call_tool("reelsmaker_edit", {"rev": opened["rev"], "edits": edits})
+    assert "src" in answer.message
 
 
 def test_an_outdated_edit_is_refused_in_words(host, photo):
@@ -407,3 +417,22 @@ def test_a_setup_that_failed_is_told_though_files_wait(host, photo, monkeypatch)
     assert answer["work"]["error"] == "No route to pypi.org"
     told, asked = answer["next"].index("what failed"), answer["next"].index("Ask the person")
     assert told < asked
+
+
+def test_what_is_wrong_now_is_what_the_next_step_speaks_of(host, photo, plugin, monkeypatch):
+    """The instruction came after the draft, and the draft was sent without a word about it."""
+    opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
+    edits = [
+        {"op": "add_clip", "src": "s1", "out": 150, "after": "end"},
+        {"op": "add_scene", "type": "hook", "at": "start", "props": {"text": "Всего 90 бат"}},
+    ]
+    rev = host.call_tool("reelsmaker_edit", {"rev": opened["rev"], "edits": edits})["rev"]
+    (folder,) = (Path(host.services.data_dir) / "projects").glob("r-*")
+    (folder / "jobs").mkdir(exist_ok=True)
+    state = {"kind": "draft", "state": "done", "rev": rev, "options": {}, "percent": 100}
+    state |= {"at": time.time(), "file": str(folder / "draft.mp4"), "findings": []}
+    (folder / "jobs" / "state.json").write_text(json.dumps(state), encoding="utf-8")
+    monkeypatch.setattr(plugin.jobs, "is_current", lambda *_: True)
+    answer = host.call_tool("reelsmaker_open", {})
+    assert [found["code"] for found in answer["work"]["findings"]] == ["number"]
+    assert "work.findings" in answer["next"]

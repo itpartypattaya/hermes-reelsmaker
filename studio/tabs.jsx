@@ -1,13 +1,13 @@
 import { Fragment, useMemo, useRef, useState } from 'react'
 import { doneTasks, Gap, Score, Task } from './auto.jsx'
 import { Bar, cardOf, Icon, megabytes, nameOf } from './bits.jsx'
-import { allWords, clock as clockText, find, short, tenths, written } from './model.js'
+import { allWords, clock as clockText, find, heard, plan, short, tenths, written } from './model.js'
 import { Player, useClock, useStill } from './player.jsx'
 
 export function Read({ studio, side, word, setWord, cuts = true, onCut, mark, edit }) {
   const { t, reel, clock, lang, editable } = studio
   const now = useClock(clock, at => { for (const clip of reel.clips) for (const each of clip.words) if (at.frame >= each.start && at.frame < each.end) return `${clip.clip}/${each.id}`; return '' })
-  const card = cardOf(reel)
+  const card = cardOf(reel), { video } = studio, spans = useMemo(() => (video ? plan(reel.clips, video.pieces) : []), [reel.clips, video])
   return <div className="read">{reel.clips.map(clip => {
     const gone = at => (cuts ? reel.cuts.filter(each => each.at === at && !each.clip) : []).map(each => <button className="gone" key={each.id} onClick={() => onCut?.(each.id)}>{each.text || t('cutPiece', tenths(each.n, lang))}</button>)
     const over = reel.scenes.filter(scene => !scene.fixed && scene.start >= clip.at && scene.start < clip.at + clip.n)
@@ -25,7 +25,7 @@ export function Read({ studio, side, word, setWord, cuts = true, onCut, mark, ed
       })}</span>
       {gone(clip.at + clip.n)}</div>
       {picked && !side && <div className="pop"><b>«{picked.text}»</b>{picked.heard && <span className="dim">{t('heardAs', picked.heard)}</span>}{picked.other ? <span className="dim">{t('otherwise', picked.other)}</span> : picked.doubt && <span className="dim">{t('unsure')}</span>}<div className="row">
-        <button className="btn sm" onClick={() => { clock.seek(Math.max(0, picked.start - 15)); clock.play(true) }}><Icon name="play" />{t('listen')}</button><button className="btn sm" onClick={() => mark(picked.start, t('fixWord', picked.text), true)}>{t('fixInChat')}</button>{picked.other && edit && <button className="btn sm" data-act="takeOther" disabled={!editable} onClick={() => edit({ op: 'caption', clip: clip.clip, words: picked.other.words, text: picked.other.other })}>{t('takeOther')}</button>}{picked.heard && edit && <button className="btn sm" data-act="asHeard" disabled={!editable} onClick={() => edit({ op: 'caption', clip: clip.clip, words: picked.words, text: null })}>{t('asHeard')}</button>}</div></div>}</div>
+        <button className="btn sm" data-act="listen" disabled={!heard(spans, picked)} title={heard(spans, picked) ? undefined : t('listenLater')} onClick={() => { clock.seek(Math.max(0, picked.start - 15)); clock.play(true) }}><Icon name="play" />{t('listen')}</button><button className="btn sm" onClick={() => mark(picked.start, t('fixWord', picked.text), true)}>{t('fixInChat')}</button>{picked.other && edit && <button className="btn sm" data-act="takeOther" disabled={!editable} onClick={() => edit({ op: 'caption', clip: clip.clip, words: picked.other.words, text: picked.other.other })}>{t('takeOther')}</button>}{picked.heard && edit && <button className="btn sm" data-act="asHeard" disabled={!editable} onClick={() => edit({ op: 'caption', clip: clip.clip, words: picked.words, text: null })}>{t('asHeard')}</button>}</div></div>}</div>
   })}{card && <div className="par"><span className="mono">{clockText(card.start)}</span><div className="txt"><div className="onscr">{t('card')}: <b>{card.text.replace(/\n/g, ' ')}</b></div></div></div>}</div>
 }
 
@@ -40,7 +40,7 @@ export function TextTab(props) {
     clock.seek(found.start)
     box.current.querySelector(`[data-word="${key}"]`)?.scrollIntoView({ block: 'center' })
   }
-  return <div className="wrap" ref={box}><div className="offstage"><Player {...studio} /></div><div className="note"><span><b>{t(studio.phase === 'final' ? 'readDone' : 'readFirst')}</b> {doubts.length ? t('doubts', doubts.length) : t('noDoubts')}</span><div className="row">
+  return <div className="wrap" ref={box}><div className="offstage"><Player {...studio} /></div><div className="note"><span><b>{t(reel.captions === false ? 'noCaptions' : studio.phase === 'final' ? 'readDone' : 'readFirst')}</b> {doubts.length ? t('doubts', doubts.length) : t('noDoubts')}</span><div className="row">
     {doubts.length > 0 && <button className="btn sm" onClick={next}>{t('nextDoubt')}</button>}{reel.cuts.length > 0 && <button className="link" onClick={() => setCuts(!cuts)}>{t(cuts ? 'hideCuts' : 'showCuts')}</button>}</div></div><Read {...props} cuts={cuts} /></div>
 }
 

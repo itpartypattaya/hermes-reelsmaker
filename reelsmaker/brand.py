@@ -376,8 +376,15 @@ def _logo(path: Path) -> bytes:
 def make_default(home: Path, slug: str, owner: str = "") -> None:
     load(home, slug)
     chosen = {who: which for who, which in _defaults(home).items() if who != owner} | {owner: slug}
+    _choose(home, chosen)
+
+
+def _choose(home: Path, chosen: dict[str, str]) -> None:
     lines = [f"{which}\t{who}".rstrip() for who, which in chosen.items()]
-    _put(home / "brands" / "default", "\n".join(lines).encode())
+    if lines:
+        _put(home / "brands" / "default", "\n".join(lines).encode())
+    else:
+        (home / "brands" / "default").unlink(missing_ok=True)
 
 
 def add_rule(home: Path, slug: str, rule: str) -> None:
@@ -477,6 +484,13 @@ def take_folder(home: Path, source: Path, owner: str = "") -> dict:
     ]
     cta = given.get("cta") if isinstance(given.get("cta"), dict) else {}
     fields["contacts"] = [words(cta[k]) for k in ("site", "handle") if words(cta.get(k))]
+    for name in ("contacts", "words"):  # those of our own form
+        if name in given:
+            try:
+                _WORDS[name](given[name], name)
+                fields[name] = given[name]
+            except Invalid as error:
+                left.append(str(error))
     if words(cta.get("text")):
         fields["cta"] = {k: words(cta[k]) for k in ("text", "small") if words(cta.get(k))}
     for name in ("layout", "style"):
@@ -550,6 +564,6 @@ def _font_in(source: Path, given: Any, inside: Any, ours: Any, left: list[str]) 
 
 def remove(home: Path, slug: str) -> None:
     load(home, slug)
+    chosen = {who: which for who, which in _defaults(home).items() if which != slug}
     shutil.rmtree(folder(home, slug))
-    if not _defaults(home):  # or a brand of this name made later would be chosen by nobody
-        (home / "brands" / "default").unlink(missing_ok=True)
+    _choose(home, chosen)  # or a brand of this name made later would be chosen by nobody

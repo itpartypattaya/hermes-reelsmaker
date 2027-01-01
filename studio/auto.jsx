@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Bar, findingOf, Icon, nameOf } from './bits.jsx'
 import { clock as clockText, contentOf, describe, find, pictureAt, shots, tenths } from './model.js'
+import { Refused } from './net.js'
 import { Picture, Player, useClock, useDrawings } from './player.jsx'
 
 const STEPS = 6
@@ -89,9 +90,10 @@ function useCover({ reel, net }) {
   const key = reel.cover ? `${reel.id}/${reel.cover.rev}/${reel.cover.size}` : ''
   useEffect(() => {
     if (!key) return
-    let live = true
-    net.cover(reel.id).then(url => live && setPicture({ key, url }), () => {})
-    return () => { live = false }
+    let live = true, timer = 0
+    const ask = () => net.cover(reel.id).then(url => live && setPicture({ key, url }), error => { if (live && !(error instanceof Refused)) timer = setTimeout(ask, 10000) })
+    ask()
+    return () => { live = false; clearTimeout(timer) }
   }, [key, net])
   return key && picture.key === key ? picture.url : ''
 }

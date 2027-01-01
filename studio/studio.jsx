@@ -152,7 +152,7 @@ export function Studio({ ctx, net, news }) {
   useEffect(() => { if (reel && selected && !find(reel, selected)) select(null) }, [reel])
 
   // --- what the person does
-  const refused = error => say(t(`refused.${{ no_libraries: 1, conflict: 1, working: 1, busy: 1, no_space: 1, bad_file: 1, gone: 1, refused: 1 }[error.code] ? error.code : 'other'}`, error.rev), 'bad', error.code === 'no_libraries' ? { label: t('install'), run: install } : null)
+  const refused = error => say(t(`refused.${{ no_libraries: 1, conflict: 1, working: 1, other_work: 1, busy: 1, no_space: 1, bad_file: 1, gone: 1, refused: 1 }[error.code] ? error.code : 'other'}`, error.rev), 'bad', error.code === 'no_libraries' ? { label: t('install'), run: install } : null)
   const act = async job => {
     const about = here.current
     setSaving(true)

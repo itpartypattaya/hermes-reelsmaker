@@ -209,6 +209,9 @@ def start(
                 _forget(project, call)
                 return state
         _file(project, "stop").unlink(missing_ok=True)
+        if fresh and now and now["state"] == "cut_off":  # nobody will go on with it after this
+            brought = _links({"options": options})
+            keep_waiting(project, add=[link for link in _links(now) if link not in brought])
         state = {"kind": kind, "rev": rev, "options": options, "state": "start", "percent": 0}
         state["tries"] = tries
         state["launch"] = secrets.token_hex(4)
@@ -243,10 +246,10 @@ def _too_large(file: Path) -> bool:
 
 def _is_whole(project: Project, reel: Reel) -> bool:
     """Nothing is left to do for this edit: its base is there, what was drawn has been checked, and
-    there are no faces that could be found now and could not be then."""
+    there are no faces, and no light, that could be found now and could not be then."""
     if not result_path(project, "base", reel).exists() or "drawn" not in _drawn(project, reel):
         return False
-    if font_has_come(project, reel):
+    if font_has_come(project, reel) or color.due(project, reel):
         return False
     return not (_unmeasured(project, reel) and faces.model_path(project).exists())
 
@@ -691,6 +694,10 @@ def _prepare(project: Project, state: dict, say: _Reporter) -> dict:
     options = state["options"]
     home = project.folder.parent.parent
     waiting = to_hear(project, options)
+    # Another worker may have to finish this. Asked anew, it would take files nobody has meant: when
+    # the new ones have their words, a named language corrects the old ones.
+    meant = options.setdefault("meant", [source["id"] for source in waiting])
+    waiting = [source for source in waiting if source["id"] in meant]
     seconds = sum(source["frames"] for source in waiting) / FPS
     heard, refused = [], []
     for number, source in enumerate(waiting):

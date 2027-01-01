@@ -139,6 +139,19 @@ def test_new_names_a_clip_only_after_one_was_added(spoken):
         spoken.edit({"op": "cut", "clip": "new", "from": "w1", "to": "w1"})
 
 
+def test_new_is_all_its_pieces_after_the_pauses_of_the_whole_reel_were_shortened(spoken):
+    """The speech under somebody else's voice was switched off in its first phrase only."""
+    spoken.edit(
+        {"op": "add_clip", "src": "s1", "from": "w1", "to": "w5", "after": "end"},
+        {"op": "tighten"},
+        {"op": "look", "clip": "new", "sound": "off"},
+    )
+    off = [clip.get("sound") == "off" for clip in spoken.reel.data["clips"]]
+    assert sum(off) > 1 and off == sorted(off), "the new clip stands last, in several pieces"
+    before = len(off) - sum(off)
+    assert before and not any(off[:before]), "what was there before is heard as it was"
+
+
 def test_new_is_the_piece_that_has_the_named_words(spoken):
     """The offered batch with two wishes of the person after it: each cut leaves two pieces, and
     the second wish lies in the later one."""

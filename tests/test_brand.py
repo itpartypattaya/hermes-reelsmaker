@@ -292,6 +292,25 @@ def test_the_owner_of_hermes_does_not_wear_the_brand_of_a_guest(home):
     assert brand.default(home) == "kettle"
 
 
+def test_a_new_brand_under_an_old_name_is_nobodys_choice(home):
+    brand.save(home, "kettle", {"colors": GREEN}, "telegram:1")
+    brand.save(home, "tea", {"colors": GREEN}, "telegram:2")
+    brand.remove(home, "kettle")
+    brand.save(home, "kettle", {"colors": GREEN}, "telegram:3")
+    assert brand.default(home, "telegram:1") == "", "theirs was removed, this is of somebody else"
+    assert brand.default(home, "telegram:2") == "tea"
+
+
+def test_a_brand_of_our_own_moves_to_another_machine_whole(home, tmp_path):
+    fields = {"colors": GREEN, "contacts": ["Garden Street, 5", "kettle.example"]}
+    fields["words"] = {"KettlePro": ["kettle pro", "kettel pro"]}
+    brand.save(home, "kettle", fields)
+    there = tmp_path / "another machine"
+    came = brand.take_folder(there, home / "brands" / "kettle")
+    moved = brand.load(there, came["brand"])
+    assert (moved["contacts"], moved["words"]) == (fields["contacts"], fields["words"])
+
+
 def test_a_default_brand_of_the_alpha_is_still_the_default(home):
     brand.save(home, "kettle", {"colors": GREEN})
     (home / "brands" / "default").write_bytes(b"kettle")

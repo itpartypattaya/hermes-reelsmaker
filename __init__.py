@@ -407,6 +407,11 @@ def _moments(known: dict) -> list[str]:
     ]
 
 
+def _findings(project: Project, state: dict) -> list[dict]:
+    """As they are now: the instruction and the rules may have changed since the video was made."""
+    return jobs.found(project, project.revision(state["rev"]))["findings"]
+
+
 def _state(ctx: ToolCall, project: Project, state: dict | None) -> dict | None:
     if state is None:
         return None
@@ -428,8 +433,8 @@ def _state(ctx: ToolCall, project: Project, state: dict | None) -> dict | None:
         "refused",
     )
     out = {name: state[name] for name in names if name in state}
-    if "findings" in out:  # the instruction and the rules may have changed since
-        out["findings"] = jobs.found(project, project.revision(state["rev"]))["findings"]
+    if "findings" in out:
+        out["findings"] = _findings(project, state)
     if state["state"] in jobs.BUSY:
         out |= _watch(ctx, project, state)
     if "file" in state:
@@ -517,7 +522,7 @@ def _step(project: Project, reel: Reel, state: dict | None, telegram: bool) -> s
                 "Name the points with `waits_for` to the person and mark them after the answer; "
                 "an OK to the whole reel is an answer. "
             )
-        if state.get("findings"):
+        if _findings(project, state):
             seen += (
                 "Look at `work.findings`: put right what the instruction lets you and make "
                 "the draft again; tell the person the rest in plain words, each of them. "
@@ -716,6 +721,8 @@ def reelsmaker_edit(
         for each in edits:
             if each.get("op") in ("add_source", "set_transcript"):
                 return ToolError("Files come in through reelsmaker_open.")
+            if isinstance(each.get("music"), dict) and "file" in each["music"]:
+                return ToolError('Name the music by its source: {"music":{"src":"s2"}}.')
         answer = edit(opened, rev, "agent", edits)
         ctx.services.events.emit("changed", {"project": opened.id, "rev": answer["rev"]})
         for name in ("before", "after"):

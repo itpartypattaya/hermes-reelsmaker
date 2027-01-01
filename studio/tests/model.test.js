@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { describe, dropClip, marks, moveOver, pictureAt, plan, sameColour, shiftClip, shiftMusic, short, shots, staleBy, standing, stepOver, textOf, toneOf, trimClip, withCard, written } from '../model.js'
+import { describe, dropClip, heard, marks, moveOver, pictureAt, plan, sameColour, shiftClip, shiftMusic, short, shots, staleBy, standing, stepOver, textOf, toneOf, trimClip, withCard, written } from '../model.js'
 import { STRINGS } from '../strings.js'
 
 // c1: words w1..w4 of s1; c2: a silent shot; c3: words w9..w11 of s1. 10 frames a word.
@@ -333,6 +333,34 @@ test('a zero is sent only where it takes away what the reel has', () => {
   assert.equal(toneOf(0, 20), 0)
   assert.equal(toneOf(-15, undefined), -15)
   assert.equal(toneOf(false, true), false)
+})
+
+test('of two inserts at one moment the later one is seen, as in the finished reel', () => {
+  const edit = reel({ inserts: [{ id: 'i1', src: 's3', in: 0, start: 10, end: 60, kind: 'photo' }, { id: 'i2', src: 's4', in: 0, start: 20, end: 40, kind: 'photo' }] })
+  assert.deepEqual([15, 30, 50].map(frame => pictureAt(edit, frame).src), ['s3', 's4', 's3'])
+  const colours = { ...edit, inserts: edit.inserts.map((each, i) => ({ ...each, shade: i ? '5.0.0.0.0' : '' })) }
+  assert.ok(!sameColour(colours, { pieces: edit.clips, shades: { i1: '', i2: '' } }, 30))
+})
+
+test('a new insert with a colour of its own is not taken for one the video has', () => {
+  const clip = { clip: 'c1', src: 's1', first: 0, at: 0, n: 60, shade: '' }
+  const now = shade => ({ clips: [clip], inserts: [{ id: 'i2', start: 30, end: 40, shade }] })
+  const video = { pieces: [clip], shades: {} }
+  assert.ok(!sameColour(now('20.0.0.0.0'), video, 35))
+  assert.ok(sameColour(now(''), video, 35), 'without a colour it waits for the update, as the note says')
+})
+
+test('a word that a trim has taken out is neither said nor shown', () => {
+  const words = [word(1, 0), { ...word(2, 10), end: 10 }, word(3, 20)]
+  assert.deepEqual(written(words).map(each => each.id), ['w1', 'w3'])
+})
+
+test('what is listened to has to be in the video', () => {
+  const edit = reel(), all = plan(edit.clips, edit.clips.map(each => ({ ...each })))
+  assert.ok(heard(all, edit.clips[0].words[1]))
+  const old = plan(edit.clips, edit.clips.filter(each => each.clip !== 'c3').map(each => ({ ...each })))
+  assert.ok(!heard(old, edit.clips[2].words[1]), 'the phrase has come back after the draft')
+  assert.ok(!heard([], edit.clips[0].words[1]), 'there is no video yet')
 })
 
 test('an edit of the colour is told in words', () => {
