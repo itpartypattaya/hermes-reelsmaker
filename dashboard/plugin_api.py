@@ -539,7 +539,7 @@ class Panel:
                 try:
                     raw = base64.b64decode(body.data, validate=True)
                 except ValueError as error:
-                    raise Refused("bad_file", "A damaged piece of the file.") from error
+                    raise Refused("damaged", "A damaged piece of the file.") from error
                 with self.sending(project, number):
                     path, facts = upload(project, number)
                     if finished(project, facts):
@@ -571,7 +571,7 @@ class Panel:
                     named = path.with_name(path.name + facts["suffix"])
                     try:
                         if _mark(path) != facts["mark"]:
-                            raise Refused("bad_file", "The file came damaged, send it again.")
+                            raise Refused("damaged", "The file came damaged, send it again.")
                         path.replace(named)
                         source = engine().take(project, named)
                         engine().name(project, source["id"], facts.get("names", []))
@@ -584,6 +584,8 @@ class Panel:
                             raise Refused("taking", str(error)) from error  # it is asked again soon
                         path.with_suffix(".json").unlink()
                         path.unlink(missing_ok=True)
+                        if error.code == "bad_file":  # of the right kind and whole, but not a film
+                            raise Refused("not_opened", str(error)) from error
                         raise
                     finally:  # taken or refused, this copy is not needed
                         named.unlink(missing_ok=True)

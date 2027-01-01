@@ -38,6 +38,32 @@ test('a small font is one question, and a refused one is asked for again later',
   assert.equal(await shy.font('r-1', 'x', async () => 1), 1)
 })
 
+test('a video whose line broke goes on from where it was, and another one begins anew', () => hurried(async () => {
+  const file = font(9 * CHUNK + 77), asked = [], said = []
+  let down = false
+  const net = connect({ rest: async path => {
+    const at = +/at=(\d+)$/.exec(path)[1]
+    if (at >= 6 * CHUNK && down) throw new Error('504: the line broke')
+    asked.push(path)
+    return { data: file.subarray(at, at + CHUNK).toString('base64') }
+  } })
+  const video = number => net.video('r-1', 'base', { file: number, size: file.length }, percent => said.push(percent))
+  down = true
+  await assert.rejects(video(3))
+  assert.equal(asked.length, 6)
+  down = false
+  said.length = 0
+  assert.ok(Buffer.from(await (await video(3)).arrayBuffer()).equals(file), 'whole and in its order')
+  assert.equal(asked.length, 10, 'only what had not come is asked for')
+  assert.ok(said[0] >= 60, `the count goes on from ${said[0]} %`)
+  down = true
+  await assert.rejects(video(3))
+  down = false
+  asked.length = 0
+  assert.equal((await video(4)).size, file.length)
+  assert.equal(asked.length, 10, 'no piece of another video is taken')
+}))
+
 // The agent's side, as the upload of a file sees it: `answer(path, body)` may throw.
 const sending = (size, answer) => {
   const said = [], asked = []

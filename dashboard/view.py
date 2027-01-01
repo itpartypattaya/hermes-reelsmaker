@@ -71,8 +71,9 @@ def _phase(
             return "transcribe"
         return "render" if work["kind"] == "final" or again else "work"
     broken = state in ("failed", "cut_off")
-    if not reel.data["sources"]:  # the first thing that can go wrong is the setup
-        return "error" if broken and work["kind"] == "setup" else "empty"
+    if not reel.data["sources"]:  # the first thing that can go wrong is the setup or the link
+        first = broken and work["kind"] in ("setup", "fetch")
+        return "error" if first or _nothing_came(work) else "empty"
     if broken:
         return "error"
     if final and final["current"]:
@@ -82,11 +83,19 @@ def _phase(
     return "draft" if video["current"] else "stale"
 
 
+def _nothing_came(work: dict | None) -> bool:
+    """A download that ends without its files has done its work: the links were bad, not the job."""
+    return bool(work and work["kind"] == "fetch" and work.get("refused"))
+
+
 def _work(work: dict | None) -> dict | None:
     if work is None:
         return None
     names = ("kind", "state", "step", "percent", "ready", "error", "code")
-    return {name: work[name] for name in names if name in work}
+    out = {name: work[name] for name in names if name in work}
+    if _nothing_came(work):
+        out.setdefault("error", " ".join(work["refused"]))
+    return out
 
 
 def _video(project: Project, rev: int, edit: int, files: dict, engine: Engine) -> dict | None:
@@ -267,6 +276,8 @@ def _over(project: Project, reel: Reel, kind: str, layout: dict, engine: Engine)
             row["kind"] = reel.sources[item["src"]]["kind"]
             last = item["in"] + place["end"] - place["start"]
             row["aim"] = engine.aim(project, reel, item, item["in"], last)
+            # Its film may be shorter than the phrase: where the phrase itself ends.
+            row["held"] = reel.frames(item["at"])[1]
             row["shade"] = engine.shade(project, reel, item, item["in"], last)
             row["color"] = item.get("color", {})
         if isinstance(item["at"], str):

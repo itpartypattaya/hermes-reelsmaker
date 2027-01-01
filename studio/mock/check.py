@@ -6,7 +6,8 @@
 light, dark: every state, mode and tab at five sizes: nothing sticks out, no small text or
 buttons. The light run is in Russian, the dark one in English.
 hand: what a person does with the mouse, the keys and files, read back from the project.
-trouble: somebody else's edit, a lost connection, a closed screen, a busy agent.
+trouble: a bad link and bad files, somebody else's edit, a lost connection, a closed screen, a
+busy agent.
 calm: the player while a render goes on, a slow video, errors of the server, a deleted reel.
 life: what real reels are like: a long instruction with a list and a link, hidden captions, long
 names, one clip and thirty; every tab at six sizes, light in Russian and dark in English.
@@ -40,7 +41,7 @@ const w=document.createTreeWalker(s,4);while(w.nextNode()){const t=w.currentNode
  const f=parseFloat(getComputedStyle(t.parentElement).fontSize);if(f<12)out.push('small '+f+' '+t.data.slice(0,20))}
 const min=document.querySelector('[data-touch]')?44:24;for(const b of s.querySelectorAll('button')){if(!vis(b)||b.closest('.scroll')||b.matches('.link,.chip,.gone'))continue
  const r=b.getBoundingClientRect();if(r.height<min-.5||r.width<min-.5)out.push('target '+Math.round(r.width)+'x'+Math.round(r.height)+' '+(b.ariaLabel||b.textContent).slice(0,24))}
-if(/\\b(did|notes|refused|errors|steps|now|why|scenes|phases)\\.|undefined|NaN|\\[object/.test(s.innerText))out.push('raw text: '+s.innerText.match(/.{0,20}(\\b(did|notes|refused|errors|steps|now|why|scenes|phases)\\.|undefined|NaN|\\[object).{0,20}/)[0])
+if(/\\b(did|notes|refused|errors|links|steps|now|why|scenes|phases)\\.|undefined|NaN|\\[object/.test(s.innerText))out.push('raw text: '+s.innerText.match(/.{0,20}(\\b(did|notes|refused|errors|links|steps|now|why|scenes|phases)\\.|undefined|NaN|\\[object).{0,20}/)[0])
 return [...new Set(out)]}"""
 # the frame number that the picture carries as 12 blocks, read from the video itself
 SHOWN = """()=>{const v=document.querySelector('.pl[data-live] video');if(!v||getComputedStyle(v).visibility==='hidden')return null
@@ -203,6 +204,7 @@ def drag(page, selector: str, dx: float, at: float = 0.5, hold=None) -> str:
 
 
 def hand(bench: Bench) -> None:
+    tracks(bench)
     reel = bench.reel()
     raw = lambda name: bench.ask(f"/mock/file/{reel}/{name}")  # noqa: E731
     order = lambda: [clip["id"] for clip in raw("clips")]  # noqa: E731
@@ -453,6 +455,120 @@ def hand(bench: Bench) -> None:
     page.context.close()
 
 
+def words_under(reel: dict, scene: str) -> list[str]:
+    item = next(each for each in reel["scenes"] if each["id"] == scene)
+    words = [word for clip in reel["clips"] for word in clip["words"]]
+    return [word["id"] for word in words if item["start"] <= word["start"] < item["end"]]
+
+
+def tracks(bench: Bench) -> None:
+    """A phone: a title keeps its words on the way, the finger moves the tracks, the cursor is seen."""
+    reel = bench.reel()
+    page = bench.page(reel, "panel", (390, 844), touch=True)
+    page.wait_for_selector(".pl[data-live] video")
+    page.click("[data-mode=manual]")
+    held = [words_under(bench.look(reel), "g1")]
+    page.locator(".blk[data-id=g1]").focus()
+    for key in ["ArrowRight"] * 5 + ["ArrowLeft"] * 5:
+        rev = bench.look(reel)["rev"]
+        page.keyboard.press(key)
+        page.wait_for_function(
+            "rev=>document.querySelector('.st-status').innerText.includes(`проект ${rev}`)",
+            arg=rev + 1,
+        )
+        held.append(words_under(bench.look(reel), "g1"))
+    ok(
+        "a title goes over a cut and back with all its words",
+        {len(words) for words in held} == {5} and held[0] == held[-1] and held[5][0] == "w6",
+        str(held),
+    )
+    drag(page, ".blk[data-id=g1]", 330)
+    held = words_under(bench.look(reel), "g1")
+    ok("a title dropped at the very end stops where all of it fits", len(held) == 5, str(held))
+
+    for _ in range(2):
+        page.click("[aria-label=Крупнее]")
+    left = "document.querySelector('.scroll').scrollLeft"
+    finger = page.context.new_cdp_session(page)
+    for lane in ("voice", "text", "music"):
+        page.locator(f".lane[data-l={lane}]").evaluate("e=>e.scrollIntoView({block:'center'})")
+        page.evaluate(f"void ({left}=200)")
+        box, view = (
+            page.locator(f".lane[data-l={lane}]").bounding_box(),
+            page.locator(".scroll").bounding_box(),
+        )
+        # the music fills its track from the beginning to the end: a block goes with the finger
+        x, y = view["x"] + view["width"] / 2, box["y"] + box["height"] / 2
+        touches = [("touchStart", 0), *(("touchMove", 10 * i) for i in range(1, 13))]
+        for kind, by in touches:
+            points = [{"x": x - by, "y": y}]
+            finger.send("Input.dispatchTouchEvent", {"type": kind, "touchPoints": points})
+            page.wait_for_timeout(16)
+        finger.send("Input.dispatchTouchEvent", {"type": "touchEnd", "touchPoints": []})
+        moved = page.evaluate(left) - 200
+        ok(f"the finger on {lane}", moved == 0 if lane == "music" else moved > 60, str(moved))
+        page.wait_for_timeout(300)
+
+    page.evaluate(f"void ({left}=0)")
+    page.locator(".ruler").click(position={"x": 4, "y": 6})
+    page.click(".trans .play")
+    seen = """()=>{const h=document.querySelector('.tl .head').getBoundingClientRect(),b=document.querySelector('.scroll').getBoundingClientRect();return h.left>=b.left-2&&h.left<=b.right+2}"""
+    looks, turned = [], 0
+    for _ in range(70):
+        looks.append(page.evaluate(seen))
+        turned = max(turned, page.evaluate(left))
+        page.wait_for_timeout(100)
+    ok(
+        "the cursor stays in view while it plays",
+        all(looks) and turned > 100,
+        f"{looks.count(False)} {turned}",
+    )
+    page.evaluate(f"void ({left}=0)")
+    page.wait_for_timeout(700)
+    ok("tracks moved away by hand stay there", page.evaluate(left) == 0, str(page.evaluate(left)))
+    bench.shot(page, "hand-tracks")
+    page.context.close()
+
+
+def no_files(bench: Bench) -> None:
+    """A link that gave nothing, an empty file and a damaged one: each is called by its name."""
+    reel = bench.ask("/api/plugins/hermes-reelsmaker/reels", {})["id"]
+    told = {"refused": ["cake.mp4: This is a folder."], "taken": [], "code": "folder"}
+    bench.ask(f"/mock/state/{reel}", {"kind": "fetch", "state": "done", **told})
+    page = bench.page(reel, "panel")
+    page.wait_for_selector(".reel-studio[data-phase=error] .note")
+    said = page.locator(".note").inner_text()
+    ok(
+        "a link that gave nothing is told with its reason",
+        "не скачался" in said and "папку" in said,
+        said,
+    )
+    ok("and there is a place for the files", page.locator(".dropz .btn").is_visible())
+    ok("it stands well", not page.evaluate(LAYOUT), str(page.evaluate(LAYOUT)))
+    bench.shot(page, "trouble-link")
+    page.set_input_files(
+        "input[type=file]", files=[{"name": "пусто.mp4", "mimeType": "video/mp4", "buffer": b""}]
+    )
+    said = page.locator(".say").inner_text()
+    ok("an empty file is called empty", "«пусто.mp4» пустой" in said, said)
+    page.click(".say [aria-label=Закрыть]")
+    for code, words in (("damaged", "повреждённым"), ("not_opened", "не открывается")):
+        page.evaluate(
+            "code=>void (mock.give=path=>path.endsWith('/end')&&{refused:{code,text:''}})", code
+        )
+        file = {"name": f"{code}.mp4", "mimeType": "video/mp4", "buffer": code.encode() * 500}
+        page.set_input_files("input[type=file]", files=[file])
+        page.wait_for_selector(f"[data-upload=failed]:has-text('{code}')")
+        said = page.locator(f"[data-upload=failed]:has-text('{code}')").inner_text()
+        ok(f"a file is called {code}", words in said and "нужно видео" not in said, said)
+    page.evaluate("mock.give=null")
+    page.set_input_files("input[type=file]", files=[file])
+    page.wait_for_selector("[data-upload=done]")
+    page.wait_for_selector(".reel-studio[data-phase=waiting]")
+    ok("a file from here lets the reel go on", True)
+    page.context.close()
+
+
 WARM = """() => {
   const img = document.querySelector('.man-pl .pl > img'), video = document.querySelector('.man-pl video')
   const seen = getComputedStyle(video).visibility === 'visible' ? video : img
@@ -530,6 +646,7 @@ def colour(bench: Bench) -> None:
 
 
 def trouble(bench: Bench) -> None:
+    no_files(bench)
     reel = bench.reel()
     raw = lambda name: bench.ask(f"/mock/file/{reel}/{name}")  # noqa: E731
     page = bench.page(reel, "page", (1440, 900))
@@ -827,6 +944,17 @@ def late_pictures(bench: Bench) -> None:
     page.evaluate("mock.give=null")
     page.wait_for_selector(".shot .pl > img", timeout=9000)
     ok("a late picture comes by itself", True)
+
+    page.goto(f"{bench.address}/?view=panel&reel={reel}&open=0")
+    page.evaluate(
+        "void (mock.give=path=>path.includes('/stills')&&{refused:{code:'no_libraries',text:''}},mock.item('palette').data.run())"
+    )
+    page.wait_for_selector(".shot")
+    page.wait_for_timeout(1000)
+    none = page.locator(".shot .pl > img").count()
+    page.evaluate("mock.give=null")
+    page.wait_for_selector(".shot .pl > img", timeout=9000)
+    ok("a picture refused for want of the libraries comes when they are here", none == 0, str(none))
     page.evaluate(
         "void (mock.give=path=>path.includes('/stills')&&{pictures:{},late:path.split('want=')[1].split(',')})"
     )
