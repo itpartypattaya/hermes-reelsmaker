@@ -481,6 +481,7 @@ def tracks(bench: Bench) -> None:
     left = "document.querySelector('.scroll').scrollLeft"
     finger = page.context.new_cdp_session(page)
     for lane in ("voice", "text", "music"):
+        page.locator(f".lane[data-l={lane}]").evaluate("e=>e.scrollIntoView({block:'center'})")
         page.evaluate(f"void ({left}=200)")
         box, view = (
             page.locator(f".lane[data-l={lane}]").bounding_box(),
