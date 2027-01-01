@@ -190,7 +190,7 @@ def test_what_a_download_has_refused_is_told_after_a_break_too(empty, monkeypatc
 
     def download(found, folder, tick):
         if found["name"] == "a.mov":
-            raise ProjectError("There is no room for a.mov.")
+            raise fetch.BadLink("There is no room for a.mov.", "no_space")
         say.written = 0  # it has gone on for more than a second: the state is written
         tick(1)
         raise KeyboardInterrupt if asleep else ProjectError("b.mov is damaged.")
@@ -204,6 +204,7 @@ def test_what_a_download_has_refused_is_told_after_a_break_too(empty, monkeypatc
     written = jobs._read(empty.project.folder / "jobs" / "state.json")
     done = jobs._fetch(empty.project, written, lambda **news: None)
     assert done["refused"] == ["There is no room for a.mov.", "b.mov is damaged."]
+    assert done["code"] == "no_space", "the screen tells the first reason in its own words"
 
 
 def test_two_reels_are_made_in_turn(slow, root):

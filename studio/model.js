@@ -191,34 +191,69 @@ export function shiftMusic(reel, by) {
   return { at, edit: at === now ? null : { op: 'set', music: { at } } }
 }
 
-const partOf = (clip, first, last) => ({ clip: clip.clip, from: clip.words[first].id, to: clip.words[last].to })
-
-// A scene or an insert holds on to words, so it goes to the nearest word and keeps its length in
-// words; over a silent clip it holds on to frames. null: it is there already.
-export function moveOver(reel, item, frame) {
-  const field = item.type === 'scene' ? 'scene' : 'insert'
-  const clip = reel.clips.find(each => frame >= each.at && frame < each.at + each.n) ?? (frame < 0 ? reel.clips[0] : reel.clips[reel.clips.length - 1])
-  let at, start, said = ''
-  const words = allWords(reel)
-  if (words.some(word => word.clip === clip.clip)) {
-    let near = 0
-    words.forEach((word, i) => { if (Math.abs(word.start - frame) < Math.abs(words[near].start - frame)) near = i })
-    const word = words[near], home = reel.clips.find(each => each.clip === word.clip)
-    const first = home.words.findIndex(each => each.id === word.id)
-    const count = Math.max(1, words.filter(each => each.start >= item.start && each.start < item.end).length)
-    at = partOf(home, first, Math.min(home.words.length - 1, first + count - 1))
-    start = word.start
-    said = word.text
-  } else {
-    start = clamp(Math.round(frame), clip.at, Math.max(clip.at, clip.at + clip.n - KEEP))
-    const from = clip.first + start - clip.at
-    at = { clip: clip.clip, frame: from, to_frame: Math.min(clip.first + clip.n, from + item.end - item.start) }
+// Clips in a row that are all spoken or all silent: what a scene or an insert may go along as it is.
+function stretches(reel) {
+  const out = []
+  for (const clip of reel.clips) {
+    const spoken = clip.words.length > 0, words = clip.words.filter(word => word.end > word.start), last = out[out.length - 1]
+    if (last?.spoken === spoken) { last.words.push(...words); last.end = clip.at + clip.n } else out.push({ spoken, words, at: clip.at, end: clip.at + clip.n })
   }
-  const stays = item.at?.length === 1 && Object.keys(at).every(key => item.at[0][key] === at[key])
-  return { start, said, edit: stays ? null : { op: `change_${field}`, [field]: item.id, at } }
+  for (const each of out) if (each.words.length) each.end = each.words[each.words.length - 1].end
+  return out.filter(each => !each.spoken || each.words.length)
 }
 
-// By the keys: from word to word, and over silent clips by a fifth of a second.
+// Every place where an address that begins at `start` may end, up to about `until`, with its parts.
+// A part with another one behind it goes to the end of its clip: only so do they play in one go.
+function* reaches(reel, start, until) {
+  const parts = []
+  for (const clip of reel.clips) {
+    if (clip.at + clip.n <= start) continue
+    if (parts.length && clip.at >= until) return
+    if (clip.words.length) {
+      const own = clip.words.filter(word => word.end > word.start && word.start >= start), from = (parts.length ? clip.words : own)[0].id
+      for (const word of own) yield { end: word.end, at: [...parts, { clip: clip.clip, from, to: word.to }] }
+      parts.push({ clip: clip.clip, from, to: clip.words[clip.words.length - 1].to })
+    } else {
+      const frame = clip.first + Math.max(0, start - clip.at), end = Math.min(until, clip.at + clip.n)
+      yield { end, at: [...parts, { clip: clip.clip, frame, to_frame: clip.first + end - clip.at }] }
+      parts.push({ clip: clip.clip, frame, to_frame: clip.first + clip.n })
+    }
+  }
+}
+
+// A scene or an insert holds on to words, so it goes to the nearest word and keeps its length in
+// words, over a cut too; on a silent clip it holds on to frames and keeps its length in time. Where
+// the speech, the silence or the reel ends it stops while all of it still fits: cut short there, it
+// would never grow again. `edit: null`: it is there already.
+export function moveOver(reel, item, frame) {
+  const field = item.type === 'scene' ? 'scene' : 'insert', all = stretches(reel)
+  const till = item.held ?? item.end, long = till - item.start // of an insert only as much is seen as its film lasts
+  const near = (list, where) => list.reduce((best, each) => (where(each) < where(best) ? each : best))
+  const nearest = words => near(words, word => Math.abs(word.start - frame))
+  const place = near(all, each => Math.max(0, each.at - frame, frame - each.end + 1))
+  const held = all.filter(each => each.at < till && each.end > item.start)
+  const count = held.every(each => each.spoken) && Math.max(1, held.flatMap(each => each.words).filter(word => word.start >= item.start && word.start < till).length)
+  let start, end
+  if (place.spoken && count && count <= place.words.length) {
+    const first = nearest(place.words.slice(0, place.words.length - count + 1))
+    start = first.start
+    end = place.words[place.words.indexOf(first) + count - 1].end
+  } else {
+    const most = Math.max(0, all[all.length - 1].end - long), fit = (each, limit) => (each.spoken
+      ? nearest([each.words[0], ...each.words.filter(word => word.start <= limit)]).start
+      : clamp(Math.round(frame), each.at, Math.max(each.at, limit)))
+    start = fit(place, place.end - long)
+    if (start > most) start = fit(all.findLast(each => each.at <= most) ?? all[0], most) // too little is left there
+    end = start + long
+  }
+  const { at } = near([...reaches(reel, start, end)], each => Math.abs(each.end - end))
+  const said = 'from' in at[0] ? all.flatMap(each => each.words).find(word => word.start === start).text : ''
+  const stays = item.at?.length === at.length && at.every((part, i) => Object.keys(part).every(key => item.at[i][key] === part[key]))
+  return { start, said, edit: stays ? null : { op: `change_${field}`, [field]: item.id, at: at.length > 1 ? at : at[0] } }
+}
+
+// By the keys: from word to word, and over silent clips by a fifth of a second. Where the item has
+// no room any more, it goes on behind the end of the speech or of the silence.
 export function stepOver(reel, item, step) {
   const words = allWords(reel)
   const stops = reel.clips.flatMap(clip => {
@@ -227,7 +262,11 @@ export function stepOver(reel, item, step) {
   })
   let now = 0
   stops.forEach((at, i) => { if (Math.abs(at - item.start) < Math.abs(stops[now] - item.start)) now = i })
-  return stops[now + step] === undefined ? null : moveOver(reel, item, stops[now + step]).edit
+  for (let i = now + step; stops[i] !== undefined; i += step) {
+    const { start, edit } = moveOver(reel, item, stops[i])
+    if (edit && (start - item.start) * step > 0) return edit
+  }
+  return null
 }
 
 export const restoring = cut => (cut.clip ? { op: 'join', clip: cut.clip } : { op: 'restore', piece: cut.id })

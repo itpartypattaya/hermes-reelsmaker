@@ -219,7 +219,8 @@ export function Studio({ ctx, net, news }) {
     if (state === 'drop') setUploads(all => all.filter(other => other.key !== each.key))
   }
   const onFiles = async files => {
-    if (files.some(file => !file.size)) say(t('refused.bad_file'), 'bad')
+    const nothing = files.find(file => !file.size)
+    if (nothing) say(t('emptyFile', nothing.name), 'bad')
     files = files.filter(file => file.size)
     if (!files.length) return
     let into = id
@@ -234,7 +235,7 @@ export function Studio({ ctx, net, news }) {
       try {
         const answer = await net.upload(into, row.file, row.control, facts => change(row.key, facts))
         if (answer) { look.current(); const number = answer.reel.sources.find(source => source.id === answer.source).number; change(row.key, { state: 'done', have: row.size, why: t(answer.new ? 'taken' : 'known', number) }) }
-      } catch (error) { change(row.key, { state: 'failed', why: t(`refused.${['no_space', 'bad_file', 'unreadable', 'slow', 'server'].includes(error.code) ? error.code : 'other'}`) }) }
+      } catch (error) { change(row.key, { state: 'failed', why: error.code === 'damaged' ? t('damaged') : t(`refused.${['no_space', 'bad_file', 'not_opened', 'unreadable', 'slow', 'server'].includes(error.code) ? error.code : 'other'}`) }) }
       if (controls.current.get(row.key) === row.control) controls.current.delete(row.key)
     }
   }
@@ -257,6 +258,7 @@ export function Studio({ ctx, net, news }) {
   else if (!id && !list) content = <p className="hint">{t('loading')}</p>
   else if (!id || (reel && phase === 'empty' && tab !== 'files')) content = <div className="empty"><h2>{t('emptyTitle')}</h2><p>{t('emptyText')}</p><Drop t={t} onFiles={onFiles} first /><p className="small">{t('emptyPrivacy')}</p></div>
   else if (!reel) content = <p className="hint">{t('loading')}</p>
+  else if (!reel.sources.length && phase === 'error' && tab === 'edit') content = <div className="wrap">{note}<Drop t={t} onFiles={onFiles} first /><p className="hint">{t(work.kind === 'fetch' ? 'linkNext' : 'noLibrariesNext')}</p></div>
   else if (tab === 'text') content = <TextTab studio={studio} edit={edit} word={word} setWord={setWord} mark={mark} onCut={cut => { turn('manual'); select(cut); clock.seek(find(reel, cut).start) }} />
   else if (tab === 'brief') content = <BriefTab studio={studio} />
   else if (tab === 'files') content = <FilesTab studio={studio} uploads={uploads.filter(each => each.reel === reel.id)} control={control} onFiles={onFiles} install={install} />
@@ -298,6 +300,9 @@ export function Studio({ ctx, net, news }) {
 }
 
 const errorOf = (t, code) => { const own = t(`errors.${code}`); return own === `errors.${code}` ? t('error') : own }
+// A download by a link has its own words: its codes are about disks and addresses.
+const reasonOf = (t, work) => { const own = work.kind === 'fetch' ? t(`links.${work.code}`) : ''; return own.startsWith('links.') ? '' : own }
+const headOf = (t, work) => (work.kind === 'fetch' ? t('linkFailed') : errorOf(t, work.code))
 
 function status(t, { reel, work, phase, offline, trouble, agentBusy, list }) {
   const blue = 'var(--portal-text-brand)', green = 'var(--portal-status-online)', amber = 'var(--portal-status-attention)', red = 'var(--portal-text-danger)', grey = 'var(--portal-text-quaternary)'
@@ -317,7 +322,7 @@ function noteOf({ t, lang, reel, work, phase, offline, make, install, saving, re
   if (offline) return <div className="note" role="alert"><b>{t('offline')}</b><span className="dim">{t('offlineNote')}</span><div className="row"><button className="btn sm" onClick={retry}>{t('reconnect')}</button></div></div>
   if (phase === 'render') return <div className="note" role="status"><b>{t(work.kind === 'final' ? 'renderFinal' : 'renderDraft')}: {t('percent', work.percent ?? 0)}</b><Bar value={work.percent ?? 0} /><span className="dim">{t('renderNote')}</span></div>
   if (phase === 'final') return <div className="note" role="status"><b>{t('final')}</b><span className="mono">{t('finalSize', t('seconds', Math.round(reel.length / 30)), t('mb', megabytes(reel.final.size, lang)))}</span><span className="dim">{t('finalNote')}</span></div>
-  if (phase === 'error') return <div className="note" data-tone="bad" role="alert"><b>{errorOf(t, work.code)}</b>{work.kind === 'setup' && <span>{t('refused.no_libraries')}</span>}{work.code === 'little_memory' ? <span>{t('littleMemory')}</span> : work.error && <span className="why" lang="en">{work.error}</span>}<div className="row">{work.kind === 'setup' && <button className="btn sm" data-act="install" disabled={saving} onClick={install}>{t('install')}</button>}{['draft', 'final'].includes(work.kind) && <button className="btn sm" data-act="retry" disabled={saving} onClick={() => make(work.kind)}>{t('again')}</button>}<button className="link" onClick={() => ask(`${errorOf(t, work.code)}. `)}>{t('askAgent')}</button></div></div>
+  if (phase === 'error') return <div className="note" data-tone="bad" role="alert"><b>{headOf(t, work)}</b>{work.kind === 'setup' && <span>{t('refused.no_libraries')}</span>}{work.code === 'little_memory' ? <span>{t('littleMemory')}</span> : reasonOf(t, work) ? <span>{reasonOf(t, work)}</span> : work.error && <span className="why" lang="en">{work.error}</span>}<div className="row">{work.kind === 'setup' && <button className="btn sm" data-act="install" disabled={saving} onClick={install}>{t('install')}</button>}{['draft', 'final'].includes(work.kind) && <button className="btn sm" data-act="retry" disabled={saving} onClick={() => make(work.kind)}>{t('again')}</button>}<button className="link" onClick={() => ask(`${headOf(t, work)}. `)}>{t('askAgent')}</button></div></div>
   if (phase === 'stale') return <div className="note" role="status"><span>{t(staleBy(reel) === 'font' ? 'newFontNote' : 'staleNote')}</span><div className="row"><button className="btn sm" data-act="update" disabled={saving} onClick={() => make('draft')}>{t('update')}</button></div></div>
   if (phase === 'waiting' && reel.clips.length) return <div className="note" role="status"><span>{t('assembledText')}</span></div>
   return null

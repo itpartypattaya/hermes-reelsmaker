@@ -182,31 +182,64 @@ function shiftMusic(reel, by) {
   const now = reel.music.at ?? 0, at = clamp(Math.round(now + by), 0, Math.max(0, reel.length - FPS));
   return { at, edit: at === now ? null : { op: "set", music: { at } } };
 }
-var partOf = (clip, first, last) => ({ clip: clip.clip, from: clip.words[first].id, to: clip.words[last].to });
-function moveOver(reel, item, frame) {
-  const field = item.type === "scene" ? "scene" : "insert";
-  const clip = reel.clips.find((each) => frame >= each.at && frame < each.at + each.n) ?? (frame < 0 ? reel.clips[0] : reel.clips[reel.clips.length - 1]);
-  let at, start, said = "";
-  const words = allWords(reel);
-  if (words.some((word) => word.clip === clip.clip)) {
-    let near = 0;
-    words.forEach((word, i) => {
-      if (Math.abs(word.start - frame) < Math.abs(words[near].start - frame))
-        near = i;
-    });
-    const word = words[near], home = reel.clips.find((each) => each.clip === word.clip);
-    const first = home.words.findIndex((each) => each.id === word.id);
-    const count = Math.max(1, words.filter((each) => each.start >= item.start && each.start < item.end).length);
-    at = partOf(home, first, Math.min(home.words.length - 1, first + count - 1));
-    start = word.start;
-    said = word.text;
-  } else {
-    start = clamp(Math.round(frame), clip.at, Math.max(clip.at, clip.at + clip.n - KEEP));
-    const from = clip.first + start - clip.at;
-    at = { clip: clip.clip, frame: from, to_frame: Math.min(clip.first + clip.n, from + item.end - item.start) };
+function stretches(reel) {
+  const out = [];
+  for (const clip of reel.clips) {
+    const spoken = clip.words.length > 0, words = clip.words.filter((word) => word.end > word.start), last = out[out.length - 1];
+    if (last?.spoken === spoken) {
+      last.words.push(...words);
+      last.end = clip.at + clip.n;
+    } else
+      out.push({ spoken, words, at: clip.at, end: clip.at + clip.n });
   }
-  const stays = item.at?.length === 1 && Object.keys(at).every((key) => item.at[0][key] === at[key]);
-  return { start, said, edit: stays ? null : { op: `change_${field}`, [field]: item.id, at } };
+  for (const each of out)
+    if (each.words.length)
+      each.end = each.words[each.words.length - 1].end;
+  return out.filter((each) => !each.spoken || each.words.length);
+}
+function* reaches(reel, start, until) {
+  const parts = [];
+  for (const clip of reel.clips) {
+    if (clip.at + clip.n <= start)
+      continue;
+    if (parts.length && clip.at >= until)
+      return;
+    if (clip.words.length) {
+      const own = clip.words.filter((word) => word.end > word.start && word.start >= start), from = (parts.length ? clip.words : own)[0].id;
+      for (const word of own)
+        yield { end: word.end, at: [...parts, { clip: clip.clip, from, to: word.to }] };
+      parts.push({ clip: clip.clip, from, to: clip.words[clip.words.length - 1].to });
+    } else {
+      const frame = clip.first + Math.max(0, start - clip.at), end = Math.min(until, clip.at + clip.n);
+      yield { end, at: [...parts, { clip: clip.clip, frame, to_frame: clip.first + end - clip.at }] };
+      parts.push({ clip: clip.clip, frame, to_frame: clip.first + clip.n });
+    }
+  }
+}
+function moveOver(reel, item, frame) {
+  const field = item.type === "scene" ? "scene" : "insert", all = stretches(reel);
+  const till = item.held ?? item.end, long = till - item.start;
+  const near = (list, where) => list.reduce((best, each) => where(each) < where(best) ? each : best);
+  const nearest = (words) => near(words, (word) => Math.abs(word.start - frame));
+  const place = near(all, (each) => Math.max(0, each.at - frame, frame - each.end + 1));
+  const held = all.filter((each) => each.at < till && each.end > item.start);
+  const count = held.every((each) => each.spoken) && Math.max(1, held.flatMap((each) => each.words).filter((word) => word.start >= item.start && word.start < till).length);
+  let start, end;
+  if (place.spoken && count && count <= place.words.length) {
+    const first = nearest(place.words.slice(0, place.words.length - count + 1));
+    start = first.start;
+    end = place.words[place.words.indexOf(first) + count - 1].end;
+  } else {
+    const most = Math.max(0, all[all.length - 1].end - long), fit = (each, limit) => each.spoken ? nearest([each.words[0], ...each.words.filter((word) => word.start <= limit)]).start : clamp(Math.round(frame), each.at, Math.max(each.at, limit));
+    start = fit(place, place.end - long);
+    if (start > most)
+      start = fit(all.findLast((each) => each.at <= most) ?? all[0], most);
+    end = start + long;
+  }
+  const { at } = near([...reaches(reel, start, end)], (each) => Math.abs(each.end - end));
+  const said = "from" in at[0] ? all.flatMap((each) => each.words).find((word) => word.start === start).text : "";
+  const stays = item.at?.length === at.length && at.every((part, i) => Object.keys(part).every((key) => item.at[i][key] === part[key]));
+  return { start, said, edit: stays ? null : { op: `change_${field}`, [field]: item.id, at: at.length > 1 ? at : at[0] } };
 }
 function stepOver(reel, item, step) {
   const words = allWords(reel);
@@ -219,7 +252,12 @@ function stepOver(reel, item, step) {
     if (Math.abs(at - item.start) < Math.abs(stops[now] - item.start))
       now = i;
   });
-  return stops[now + step] === undefined ? null : moveOver(reel, item, stops[now + step]).edit;
+  for (let i = now + step;stops[i] !== undefined; i += step) {
+    const { start, edit } = moveOver(reel, item, stops[i]);
+    if (edit && (start - item.start) * step > 0)
+      return edit;
+  }
+  return null;
 }
 var restoring = (cut) => cut.clip ? { op: "join", clip: cut.clip } : { op: "restore", piece: cut.id };
 function marks(length, most) {
@@ -1413,6 +1451,8 @@ function useStill(net, reel, place, late = 0) {
     const ask = () => net.still(reel, source, +frame, shade).then(show, (error) => {
       if (live && error.later && ++tries < LATE)
         timer = setTimeout(ask, Math.min(60000, 2500 * 2 ** tries));
+      else if (live && error.code === "no_libraries")
+        timer = setTimeout(ask, 5000);
       else
         show("");
     });
@@ -2821,9 +2861,17 @@ function Manual({ studio, note, selected, select, zoom, setZoom, edit, mark, goT
   const seek = useSeekBar(clock2, length), second = useClock(clock2, (now) => Math.floor(now.frame / 30));
   const card = hasCard(reel) && find(reel, reel.scenes.find((scene) => scene.fixed === "end")?.id);
   useEffect3(() => {
+    let was = clock2.frame, playing = false, jumps = clock2.jumps;
     const place = () => {
-      if (head.current)
-        head.current.style.left = `${clock2.frame / length * 100}%`;
+      if (!head.current)
+        return;
+      head.current.style.left = `${clock2.frame / length * 100}%`;
+      const box = scroll.current, at = (frame) => frame / length * box.scrollWidth - box.scrollLeft, seen = (x) => x >= 0 && x < box.clientWidth;
+      if (clock2.playing && box.scrollWidth > box.clientWidth && !seen(at(clock2.frame)) && (!playing || jumps !== clock2.jumps || seen(at(was))) && !lanes.current.querySelector("[data-drag]"))
+        box.scrollLeft += at(clock2.frame) - box.clientWidth * 0.1;
+      was = clock2.frame;
+      playing = clock2.playing;
+      jumps = clock2.jumps;
     };
     place();
     return clock2.hear(place);
@@ -3582,13 +3630,16 @@ function connect(ctx) {
     return answer;
   };
   const post = (path, body, timeoutMs) => ask(path, { method: "POST", body: body ?? {}, ...timeoutMs ? { timeoutMs } : {} });
-  const pieces = async (address, from, size, say, signal) => {
-    const parts = [];
-    let next = from, got = 0, over = false;
+  const pieces = async (address, from, size, say, signal, parts = []) => {
+    let next = from, got = parts.reduce((sum, part) => sum + part.length, 0), over = false;
+    if (got)
+      say?.(Math.round(100 * got / size));
     await Promise.all([0, 1, 2, 3].map(async () => {
       while (next < size && !over) {
         const at = next;
         next += CHUNK;
+        if (parts[(at - from) / CHUNK])
+          continue;
         for (let tries = 0;; tries++) {
           if (signal?.aborted)
             throw signal.reason;
@@ -3615,6 +3666,7 @@ function connect(ctx) {
   };
   const pictures = new Map, wanted = [];
   const fonts = new Map;
+  let half = { name: "", parts: [] };
   let drawing = false;
   const draw = async () => {
     if (drawing || !wanted.length)
@@ -3675,7 +3727,20 @@ function connect(ctx) {
       return pictures.get(key);
     },
     async video(reel, kind, { file, size }, say, signal) {
-      return new Blob(await pieces(`/reel/${reel}/video/${kind}/${file}?at=`, 0, size, say, signal), { type: "video/mp4" });
+      const address = `/reel/${reel}/video/${kind}/${file}?at=`, name = address + size;
+      if (half.name !== name)
+        half = { name, parts: [] };
+      const { parts } = half;
+      try {
+        await pieces(address, 0, size, say, signal, parts);
+      } catch (error) {
+        if (half.parts === parts && (error instanceof Refused || signal?.aborted))
+          half = { name: "", parts: [] };
+        throw error;
+      }
+      if (half.parts === parts)
+        half = { name: "", parts: [] };
+      return new Blob(parts, { type: "video/mp4" });
     },
     async upload(reel, file, control, say) {
       const read = (at) => file.slice(at, at + CHUNK).arrayBuffer().catch(() => {
@@ -4061,8 +4126,9 @@ function Studio({ ctx, net, news }) {
       setUploads((all) => all.filter((other) => other.key !== each.key));
   };
   const onFiles = async (files) => {
-    if (files.some((file) => !file.size))
-      say(t("refused.bad_file"), "bad");
+    const nothing = files.find((file) => !file.size);
+    if (nothing)
+      say(t("emptyFile", nothing.name), "bad");
     files = files.filter((file) => file.size);
     if (!files.length)
       return;
@@ -4094,7 +4160,7 @@ function Studio({ ctx, net, news }) {
           change(row.key, { state: "done", have: row.size, why: t(answer.new ? "taken" : "known", number) });
         }
       } catch (error) {
-        change(row.key, { state: "failed", why: t(`refused.${["no_space", "bad_file", "unreadable", "slow", "server"].includes(error.code) ? error.code : "other"}`) });
+        change(row.key, { state: "failed", why: error.code === "damaged" ? t("damaged") : t(`refused.${["no_space", "bad_file", "not_opened", "unreadable", "slow", "server"].includes(error.code) ? error.code : "other"}`) });
       }
       if (controls.current.get(row.key) === row.control)
         controls.current.delete(row.key);
@@ -4174,6 +4240,22 @@ function Studio({ ctx, net, news }) {
     content = /* @__PURE__ */ jsx6("p", {
       className: "hint",
       children: t("loading")
+    });
+  else if (!reel.sources.length && phase === "error" && tab === "edit")
+    content = /* @__PURE__ */ jsxs6("div", {
+      className: "wrap",
+      children: [
+        note,
+        /* @__PURE__ */ jsx6(Drop, {
+          t,
+          onFiles,
+          first: true
+        }),
+        /* @__PURE__ */ jsx6("p", {
+          className: "hint",
+          children: t(work.kind === "fetch" ? "linkNext" : "noLibrariesNext")
+        })
+      ]
     });
   else if (tab === "text")
     content = /* @__PURE__ */ jsx6(TextTab, {
@@ -4487,6 +4569,11 @@ var errorOf = (t, code) => {
   const own = t(`errors.${code}`);
   return own === `errors.${code}` ? t("error") : own;
 };
+var reasonOf = (t, work) => {
+  const own = work.kind === "fetch" ? t(`links.${work.code}`) : "";
+  return own.startsWith("links.") ? "" : own;
+};
+var headOf = (t, work) => work.kind === "fetch" ? t("linkFailed") : errorOf(t, work.code);
 function status(t, { reel, work, phase, offline, trouble, agentBusy, list }) {
   const blue = "var(--portal-text-brand)", green = "var(--portal-status-online)", amber = "var(--portal-status-attention)", red = "var(--portal-text-danger)", grey = "var(--portal-text-quaternary)";
   if (offline)
@@ -4576,13 +4663,15 @@ function noteOf({ t, lang, reel, work, phase, offline, make, install, saving, re
       role: "alert",
       children: [
         /* @__PURE__ */ jsx6("b", {
-          children: errorOf(t, work.code)
+          children: headOf(t, work)
         }),
         work.kind === "setup" && /* @__PURE__ */ jsx6("span", {
           children: t("refused.no_libraries")
         }),
         work.code === "little_memory" ? /* @__PURE__ */ jsx6("span", {
           children: t("littleMemory")
+        }) : reasonOf(t, work) ? /* @__PURE__ */ jsx6("span", {
+          children: reasonOf(t, work)
         }) : work.error && /* @__PURE__ */ jsx6("span", {
           className: "why",
           lang: "en",
@@ -4607,7 +4696,7 @@ function noteOf({ t, lang, reel, work, phase, offline, make, install, saving, re
             }),
             /* @__PURE__ */ jsx6("button", {
               className: "link",
-              onClick: () => ask(`${errorOf(t, work.code)}. `),
+              onClick: () => ask(`${headOf(t, work)}. `),
               children: t("askAgent")
             })
           ]
@@ -4948,6 +5037,7 @@ var STRINGS = {
       own_color: () => "Clips and inserts with a colour of their own keep it."
     },
     refused: {
+      not_opened: () => "The file came whole but does not open: it is damaged, or there is no picture and no sound in it. Check whether it plays on your computer.",
       conflict: (rev) => `The reel has changed meanwhile, here is version ${rev}. Your edit was not made: repeat it if it still makes sense.`,
       working: () => "Work on the reel is going on, the edit was not made.",
       busy: () => "The reel is being saved by someone else, try once more.",
@@ -4960,6 +5050,24 @@ var STRINGS = {
       gone: () => "The file is no longer there, opening the new one.",
       refused: () => "The edit cannot be made there. The reel is as it was.",
       other: () => "It did not work. The reel is as it was."
+    },
+    linkFailed: "The file did not download",
+    linkNext: "Send another link in the chat, or add the file here.",
+    noLibrariesNext: "Files can be added right away: they wait for the libraries.",
+    emptyFile: (name) => `The file “${name}” is empty, there is nothing in it. Choose another copy.`,
+    links: {
+      missing: "There is nothing under this link: the file was deleted or the access was closed.",
+      private: "The disk does not give this file. Open the access for everybody who has the link.",
+      folder: "The link leads to a folder. Share the file itself.",
+      address: "The plugin cannot use this address.",
+      page: "The disk gives a web page instead of the file. Try another disk.",
+      quota: "The disk has given this file too often and lets nobody have it for now. Upload another copy or use another disk.",
+      too_big: "The file is too large to take by a link.",
+      no_space: "There is not enough space on the disk where the agent works.",
+      size: "The file came damaged or not whole.",
+      bad_file: "What is under the link does not open as a video, a photo or music.",
+      stale: "The disk has cut the download off, and its address is no longer valid.",
+      lost: "The connection with the disk keeps breaking. What has come is kept."
     },
     stumbled: "The agent’s side broke over a piece of the file. It is tried again.",
     serverNote: "The agent is there, but an error happened on its side. If it does not pass, restart Hermes.",
@@ -5247,6 +5355,7 @@ var STRINGS = {
       own_color: () => "Куски и вставки со своим цветом остались при нём."
     },
     refused: {
+      not_opened: () => "Файл дошёл целиком, но не открывается: он повреждён или в нём нет ни картинки, ни звука. Проверь, играет ли он у тебя.",
       conflict: (rev) => `Ролик успел измениться, показываю версию ${rev}. Твоя правка не сделана: повтори её, если она ещё нужна.`,
       working: () => "Идёт работа над роликом, правка не сделана.",
       busy: () => "Ролик сейчас сохраняет кто-то ещё, попробуй ещё раз.",
@@ -5259,6 +5368,24 @@ var STRINGS = {
       gone: () => "Этого файла уже нет, открываю новый.",
       refused: () => "Сюда так не поставить. Ролик остался как был.",
       other: () => "Не получилось. Ролик остался как был."
+    },
+    linkFailed: "Файл по ссылке не скачался",
+    linkNext: "Пришли в чат другую ссылку или добавь файл здесь.",
+    noLibrariesNext: "Файлы можно добавить сразу: они подождут библиотеки.",
+    emptyFile: (name) => `Файл «${name}» пустой, в нём ничего нет. Выбери другую копию.`,
+    links: {
+      missing: "По этой ссылке ничего нет: файл удалён или доступ закрыт.",
+      private: "Диск не отдаёт этот файл. Открой доступ всем, у кого есть ссылка.",
+      folder: "Ссылка ведёт на папку. Поделись самим файлом.",
+      address: "Такой адрес плагин открыть не может.",
+      page: "Диск отдаёт страницу вместо файла. Попробуй другой диск.",
+      quota: "Этот файл скачивали слишком часто, и диск пока никому его не отдаёт. Загрузи другую копию или возьми другой диск.",
+      too_big: "Файл слишком большой, чтобы брать его по ссылке.",
+      no_space: "Там, где работает агент, не хватает места на диске.",
+      size: "Файл дошёл повреждённым или не целиком.",
+      bad_file: "То, что лежит по ссылке, не открывается как видео, фото или музыка.",
+      stale: "Диск прервал скачивание, и адрес файла больше не действует.",
+      lost: "Связь с диском всё время рвётся. Что успело прийти, сохранено."
     },
     stumbled: "У агента произошла ошибка на куске файла. Пробую ещё раз.",
     serverNote: "Агент на связи, но у него произошла ошибка. Если не пройдёт, перезапусти Hermes.",
@@ -5524,8 +5651,8 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 .tl .ic{display:grid;align-content:start}
 .tl .ic span{display:flex;align-items:center;gap:8px;color:var(--portal-text-tertiary);font-size:13px;height:var(--h);margin-bottom:4px}
 .tl .ic span em{display:none;font-style:normal;color:var(--portal-text-secondary)}
-.scroll{overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:var(--portal-stroke-control) transparent}
-.lanes{position:relative;min-width:100%;touch-action:pan-y}
+.scroll{overscroll-behavior-x:contain;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:var(--portal-stroke-control) transparent}
+.lanes{position:relative;min-width:100%;touch-action:pan-x pan-y}
 .ruler{position:relative;height:18px;cursor:ew-resize;touch-action:none}
 .ruler i{position:absolute;top:0;font:400 12px/1 var(--portal-font-mono);color:var(--portal-text-tertiary);font-style:normal;translate:-50% 0}
 .ruler i:first-child{translate:0 0}.ruler i:last-child{translate:-100% 0}
@@ -5535,6 +5662,8 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 .lane:not([data-l=clips],[data-l=voice]){background:var(--portal-surface-field)}
 .blk{position:absolute;top:0;bottom:0;border-radius:var(--portal-radius-control);overflow:hidden;font-size:12px;line-height:var(--h);font-weight:600;white-space:nowrap;padding:0 5px;cursor:grab;touch-action:none;text-align:left}
 .blk:active{cursor:grabbing}
+/* what a hand cannot move leaves the finger to the scrolling */
+.lane[data-l=text] .blk,.lock .blk{touch-action:pan-x pan-y}
 .lane[data-l=clips] .blk{background-size:auto 100%;background-color:#333;margin-right:1px;box-shadow:inset 0 0 0 1px rgb(0 0 0/.12)}
 .lane[data-l=scenes] .blk{color:var(--st-scene);background:color-mix(in srgb,var(--st-scene) var(--st-tint),var(--portal-surface-stage))}
 .lane[data-l=inserts] .blk{color:var(--st-insert);background:color-mix(in srgb,var(--st-insert) var(--st-tint),var(--portal-surface-stage))}

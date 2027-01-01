@@ -612,6 +612,7 @@ def _fetch(project: Project, state: dict, say: _Reporter) -> dict:
                 keep_waiting(project, add=[found["link"]])
             else:
                 refused.append(f"{found['name']}: {error}")
+                state["options"].setdefault("code", error.code)
         except ProjectError as error:
             text = str(error)
             if whole:
@@ -619,9 +620,11 @@ def _fetch(project: Project, state: dict, say: _Reporter) -> dict:
                 if error.code == "bad_file":
                     whole.unlink()
             refused.append(text if found["name"] in text else f"{found['name']}: {text}")
+            state["options"].setdefault("code", error.code)  # of the first one, for the screen
         before += found["size"]
         links.pop(0)
-    return {"taken": taken, "refused": refused}
+    code = state["options"].get("code")  # none in a download begun by an older version
+    return {"taken": taken, "refused": refused, **({"code": code} if code else {})}
 
 
 def _render(project: Project, state: dict, say: _Reporter) -> dict:

@@ -229,6 +229,37 @@ def test_a_setup_that_failed_before_the_first_file_is_not_called_an_empty_reel(s
     assert look(screen, empty)["phase"] == "empty"
 
 
+def test_a_link_that_gave_nothing_is_told_in_a_reel_without_files(screen, empty):
+    """The job itself ends well: it has tried all the links it was given."""
+    told = ["cake.mp4: This is a folder.", "tea.mp4: It is gone."]
+    done = {"kind": "fetch", "state": "done", "refused": told, "taken": [], "code": "folder"}
+    screen.engine.write(empty.project, **done)
+    reel = look(screen, empty)
+    assert reel["phase"] == "error"
+    assert (reel["work"]["code"], reel["work"]["error"]) == ("folder", " ".join(told))
+    screen.engine.write(empty.project, kind="fetch", state="failed", error="oh", code="error")
+    assert look(screen, empty)["phase"] == "error"
+    for calm in ({"state": "stopped"}, {"state": "done", "refused": [], "taken": []}):
+        screen.engine.write(empty.project, kind="fetch", **calm)
+        assert look(screen, empty)["phase"] == "empty"
+
+
+def test_a_link_that_gave_nothing_does_not_stop_a_reel_that_has_files(screen, talk):
+    done = {"kind": "fetch", "state": "done", "refused": ["tea.mp4: It is gone."], "taken": []}
+    screen.engine.write(talk.project, **done)
+    assert look(screen, talk)["phase"] == "waiting"
+
+
+def test_an_insert_tells_where_its_phrase_ends_also_when_its_film_is_shorter(screen, talk):
+    at = {"clip": "c1", "from": "w1", "to": "w5"}
+    source = next(each["id"] for each in talk.reel.data["sources"] if each["id"] != "s1")
+    talk.edit({"op": "add_insert", "src": source, "in": 0, "out": 10, "at": at})
+    row = look(screen, talk)["inserts"][-1]
+    last = next(word for word in look(screen, talk)["clips"][0]["words"] if word["id"] == "w5")
+    assert row["end"] - row["start"] == 10
+    assert row["held"] == last["end"] > row["end"]
+
+
 def test_before_and_after_point_at_the_first_frame_that_differs(screen, talk):
     talk.edit({"op": "cut", "clip": "c1", "from": "w6", "to": "w9"})
     last = look(screen, talk)["last"]
@@ -615,9 +646,24 @@ def test_a_file_that_came_damaged_is_refused_and_can_be_sent_again(screen, stock
     spoiled = content[:150_000] + b"X" + content[150_001:]  # far from both ends
     screen.post(f"{path}/{number}", {"at": 0, "data": base64.b64encode(spoiled).decode()})
     before = len(stock.reel.data["sources"])
-    assert screen.post(f"{path}/{number}/end")["refused"]["code"] == "bad_file"
+    assert screen.post(f"{path}/{number}/end")["refused"]["code"] == "damaged"
     assert len(stock.reel.data["sources"]) == before
     assert send(screen, stock, content)["started"] == 0
+
+
+def test_a_file_that_does_not_open_is_not_called_a_file_of_the_wrong_kind(screen, stock):
+    """An .mp4 with something else inside: "only videos, photos and music" would be a riddle."""
+
+    def take(project, path):  # as the helper of the real engine passes on a refusal of media.take
+        error = screen.backend.ProjectError(f"{path.name} cannot be read to its end.")
+        error.code = "bad_file"
+        raise error
+
+    screen.engine.take = take
+    content = b"no film at all" * 5000
+    assert send(screen, stock, content)["refused"]["code"] == "not_opened"
+    assert send(screen, stock, content, "notes.txt")["refused"]["code"] == "bad_file"
+    assert send(screen, stock, content)["started"] == 0, "nothing of it is kept"
 
 
 def test_a_finished_upload_whose_answer_was_lost_is_not_sent_again(screen, stock):
