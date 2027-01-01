@@ -194,6 +194,31 @@ def test_imported_rules_wait_for_a_yes(home, folder):
     assert "rules_waiting_for_a_yes" not in again, "the same rules are not asked about twice"
 
 
+@pytest.mark.parametrize("bad", [{"layout": "sideways"}, {"style": {"kind": "plate"}}])
+def test_one_wrong_field_does_not_cost_the_whole_brand(home, folder, bad):
+    """it-reelsmaker and people who write by hand may say there what we do not know."""
+    data = json.loads((folder / "brand.json").read_text(encoding="utf-8"))
+    (folder / "brand.json").write_text(json.dumps({**data, **bad}), encoding="utf-8")
+    came = brand.take_folder(home, folder)
+    assert came["colors"]["primary"] == "#1F6F5C"
+    (field,) = bad
+    assert field not in came
+    assert any(field in line for line in came["left_out"]), "and the person hears of it"
+
+
+def test_importing_again_keeps_what_the_folder_says_nothing_of(home, folder):
+    """A new logo has come, and the address given in the chat would be gone from the final card."""
+    brand.take_folder(home, folder)
+    said = {"contacts": ["Garden Street, 5"], "forbidden_words": ["дёшево"]}
+    brand.save(home, "kettle", said)
+    data = json.loads((folder / "brand.json").read_text(encoding="utf-8"))
+    for silent in ({"cta": {"handle": "⟨handle⟩"}, "forbidden_words": ["⟨YOURS⟩"]}, {"cta": {}}):
+        now = {k: v for k, v in data.items() if k != "forbidden_words"} | silent
+        (folder / "brand.json").write_text(json.dumps(now), encoding="utf-8")
+        came = brand.take_folder(home, folder)
+        assert {name: came.get(name) for name in said} == said
+
+
 @pytest.mark.parametrize("name", ["../secret.svg", "C:/Windows/win.ini", "/etc/passwd"])
 def test_a_folder_cannot_name_a_file_outside_of_it(home, folder, name):
     (folder.parent / "secret.svg").write_text("<svg/>")

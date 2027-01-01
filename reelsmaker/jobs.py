@@ -315,6 +315,35 @@ def _links(state: dict) -> list[str]:
     return [found["link"] for found in state["options"].get("links", [])]
 
 
+# The agent names once what did not come by its link, and the next work takes the place of the
+# download. For the Studio it is kept until the same link gives its file or the person closes it.
+
+
+def lost(project: Project) -> list[dict]:
+    """Files that did not come by their links, {id, name, code}, the first one first."""
+    return (_read(_file(project, "lost.json")) or {"files": []})["files"]
+
+
+def lose(project: Project, link: str, name: str, code: str) -> None:
+    row = {"id": _of_link(link), "name": fetch.shown(name), "code": code}
+    with hold(_file(project, "waiting.lock"), wait=10):
+        rest = [old for old in lost(project) if old["id"] != row["id"]]
+        _write(_file(project, "lost.json"), {"files": [*rest, row]})
+
+
+def found_again(project: Project, lost_id: str) -> None:
+    """It has come after all, or nobody waits for it any more."""
+    with hold(_file(project, "waiting.lock"), wait=10):
+        before = lost(project)
+        now = [old for old in before if old["id"] != lost_id]
+        if now != before:
+            _write(_file(project, "lost.json"), {"files": now})
+
+
+def _of_link(link: str) -> str:
+    return hashlib.sha256(link.encode()).hexdigest()[:16]
+
+
 # What was asked for while another work was going on. It does not start by itself: only the agent
 # knows whether the person still wants it. But it is named until it is done or stopped.
 
@@ -478,16 +507,21 @@ def _spawn(project: Project, python: str, state: dict) -> None:
         )
 
 
-def stop(project: Project, wait: float = 10.0) -> dict | None:
+def stop(project: Project, wait: float = 10.0, launch: str = "") -> dict | None:
     """Ask the worker to stop. It does so by itself, so that no half of its work is left open.
-    What was to come after it is not wanted either."""
-    with hold(_file(project, "waiting.lock"), wait=10):
-        if asked(project):
-            _write(_file(project, "asked.json"), {"calls": []})
-    state = status(project)
-    if state is None or state["state"] not in (*BUSY, "cut_off"):
-        return state
-    _file(project, "stop").touch()
+    What was to come after it is not wanted either. `launch` names the work that the person has
+    seen: another one may have begun meanwhile."""
+    # Nothing begins between the look and the stop.
+    with hold(_file(project, "start.lock"), wait=10):
+        state = status(project)
+        if launch and state and state.get("launch") != launch:
+            raise Told("That work has ended, and another one has begun since.", "not_that")
+        with hold(_file(project, "waiting.lock"), wait=10):
+            if asked(project):
+                _write(_file(project, "asked.json"), {"calls": []})
+        if state is None or state["state"] not in (*BUSY, "cut_off"):
+            return state
+        _file(project, "stop").touch()
     end = time.monotonic() + wait
     while time.monotonic() < end and (status(project) or {}).get("state") in BUSY:
         time.sleep(0.1)
@@ -609,6 +643,7 @@ def _fetch(project: Project, state: dict, say: _Reporter) -> dict:
             source = helper(sys.executable, "take", project.folder, whole, limit=1800, say=say)
             add_name(project, source, found["name"])
             taken.append(source["id"])
+            found_again(project, _of_link(found["link"]))
             whole.unlink()
         except fetch.Stale as error:
             # Its address has to be checked by Hermes again, so the next call takes the link up.
@@ -618,6 +653,7 @@ def _fetch(project: Project, state: dict, say: _Reporter) -> dict:
             else:
                 refused.append(f"{found['name']}: {error}")
                 state["options"].setdefault("code", error.code)
+                lose(project, found["link"], found["name"], error.code)
         except ProjectError as error:
             text = str(error)
             if whole:
@@ -626,6 +662,7 @@ def _fetch(project: Project, state: dict, say: _Reporter) -> dict:
                     whole.unlink()
             refused.append(text if found["name"] in text else f"{found['name']}: {text}")
             state["options"].setdefault("code", error.code)  # of the first one, for the screen
+            lose(project, found["link"], found["name"], error.code)
         before += found["size"]
         links.pop(0)
     code = state["options"].get("code")  # none in a download begun by an older version

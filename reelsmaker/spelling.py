@@ -1,6 +1,6 @@
 """How names are written: "эпстор" is said, App Store is what a caption shows.
 
-    found(["из", "эпстора."], "ru") -> [Found(lo=1, hi=2, text="App Store.", sure=True)]
+    found(["из", "эпстора."], "ru") -> [Found(lo=1, hi=2, text="App Store.", sure=True, ...)]
 
 The lists are tables that anybody can edit, names/ru.tsv and names/en.tsv. A line holds the name as
 its owner writes it, the way it is written in Russian when somebody asks for that, its kind, the
@@ -55,6 +55,7 @@ class Found(NamedTuple):
     hi: int  # words [lo, hi)
     text: str  # what to write in their place
     sure: bool
+    name: str = ""  # of the lists, as its owner writes it; "" for the words of the person
 
 
 class Entry(NamedTuple):
@@ -193,12 +194,14 @@ def found(
     own: dict[str, list[str]] | None = None,
     brand: str = "",
     instruction: str = "",
+    meant: dict[str, bool] | None = None,
 ) -> list[Found]:
     """Names among the words as they were heard, from left to right, the longest first.
 
     `own` are the words of the person, {as it is written: [as it is heard]}: they go before the
     lists, and so does the name of the brand, which is never rewritten. A name that the
-    `instruction` speaks of is no longer a question."""
+    `instruction` speaks of is no longer a question. Nor is one that the person has answered about,
+    `meant`: {name: whether the word is this name wherever nothing else tells}."""
     if mode == "heard":
         return []
     spoken = {_parts(name) for name in mentioned(instruction)}
@@ -236,7 +239,19 @@ def found(
     sure = {(entry.kind, entry.name) for one, entry in settled(set()) if one.sure and entry}
     kinds = [kind for kind, _ in sure]
     talk = {kind for kind in kinds if kinds.count(kind) > 1}  # ChatGPT alone is in any talk
-    return [one for one, _ in settled(talk) if one.text not in ("", _shown(words, one))]
+    shown = []
+    for one, entry in settled(talk):
+        name = entry.name if entry else ""
+        answer = None if one.sure else (meant or {}).get(name)
+        if answer is not False and one.text not in ("", _shown(words, one)):
+            shown.append(one._replace(sure=one.sure or bool(answer), name=name))
+    return shown
+
+
+@functools.cache
+def known() -> frozenset[str]:
+    """All the names of the lists."""
+    return frozenset(entry.name for lang in ("ru", "en") for entry in entries(lang))
 
 
 def _shown(words: list[str], one: Found) -> str:

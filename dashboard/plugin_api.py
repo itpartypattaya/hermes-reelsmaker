@@ -70,7 +70,7 @@ BY_HAND = {
     "change_scene": {"scene", "at"},
     "look": {"clip", "color"},
     "change_insert": {"insert", "at", "color"},
-    "set": {"music", "color"},
+    "set": {"music", "color", "meant"},
     "undo": set(),
 }
 LEVEL = (-60, 0)  # dB
@@ -100,15 +100,23 @@ class Part(BaseModel):
     data: str = Field(max_length=2 * CHUNK)
 
 
+class Stop(BaseModel):
+    launch: str = Field("", max_length=40)  # of the work that the person has seen
+
+
+class End(BaseModel):
+    choice: str = Field("", max_length=40)  # marks one press of "Choose": what is asked once more
+
+
 class Refused(ProjectError):
     def __init__(self, code: str, text: str):
         super().__init__(text)
         self.code = code
 
 
-def _check_by_hand(edits: list[dict], offered: dict[str, list[dict]]) -> None:
+def _check_by_hand(edits: list[dict], offered: dict[str, list[dict]], asked: set[str]) -> None:
     """`offered` is what a second model has heard in each clip: the only words that a hand may put
-    into captions here."""
+    into captions here. `asked` are the names that may stand there or not."""
     for each in edits:
         allowed = BY_HAND.get(str(each.get("op")))
         if allowed is None or not set(each) <= allowed | {"op"}:
@@ -125,6 +133,14 @@ def _check_by_hand(edits: list[dict], offered: dict[str, list[dict]]) -> None:
                 raise Refused("refused", "An edge cannot be moved that far.")
         if each["op"] == "set":
             if set(each) == {"op", "color"}:  # its numbers are checked by the edit
+                continue
+            if "meant" in each:
+                said = each["meant"] if set(each) == {"op", "meant"} else None
+                known = isinstance(said, dict) and len(said) == 1 and set(said) <= asked
+                if not known or not isinstance(next(iter(said.values())), bool):
+                    raise Refused(
+                        "refused", "Here only the names that are asked about are settled."
+                    )
                 continue
             music = each.get("music", 0) if "color" not in each else 0
             if music is None:  # taken out
@@ -164,6 +180,8 @@ class Panel:
         self.damaged: dict[Path, float] = {}
         self.locks = threading.Lock()
         self.files: dict[str, threading.Lock] = {}
+        self.listing = threading.Lock()
+        self.listed: dict[Path, tuple[float, list[dict]]] = {}  # when it was begun, and the rows
 
     @contextlib.contextmanager
     def sending(self, project: Any, number: str) -> Iterator[None]:
@@ -251,16 +269,23 @@ class Panel:
 
         @router.get("/reels")
         def reels() -> dict:
-            """All the reels, the one touched last first."""
+            """All the reels, the one touched last first. Windows that ask together get one answer
+            together, if it was begun after they had asked: an older one may lack the last edit."""
+            asked, place = time.perf_counter(), root()
+            with self.listing:
+                if place not in self.listed or self.listed[place][0] < asked:
+                    self.listed[place] = (time.perf_counter(), rows_of(place))
+                return {"reels": self.listed[place][1]}
+
+        def rows_of(place: Path) -> list[dict]:
             found, rows = [], []
-            for path in root().glob("r-*/reel.json"):
+            for path in place.glob("r-*/reel.json"):
                 with contextlib.suppress(FileNotFoundError):  # removed at this moment
                     found.append((path.stat().st_mtime, path.parent))
             for changed, folder in sorted(found, reverse=True)[:30]:
                 row = {"id": folder.name, "changed": changed}
                 try:
-                    now = show(Project(folder))
-                    row |= {"title": now["title"], "phase": now["phase"], "rev": now["rev"]}
+                    row |= view.in_short(Project(folder), engine())
                 except Exception as error:  # one that cannot be shown does not hide the others
                     if not (folder / "reel.json").exists():  # removed at this moment
                         continue
@@ -269,7 +294,7 @@ class Panel:
                     newer = getattr(error, "code", "") == "unknown_schema"
                     row |= {"title": "", "phase": "newer" if newer else "broken"}
                 rows.append(row)
-            return {"reels": rows}
+            return rows
 
         @router.post("/reels")
         def create() -> dict:
@@ -290,7 +315,7 @@ class Panel:
                     ValueError,
                 ) as error:  # a version is lost, or a note is half written
                     raise Refused("broken", str(error)) from error
-                names = ("rev", "phase", "video", "final", "findings", "cover", "written")
+                names = ("rev", "phase", "video", "final", "findings", "cover", "written", "lost")
                 # How far a work has come is no news about the reel: it goes by itself.
                 work = now["work"] or {}
                 facts = [now[name] for name in names]
@@ -314,7 +339,14 @@ class Panel:
                     for clip in now.data["clips"]
                     if clip["id"] in fixed
                 }
-                _check_by_hand(body.edits, others)
+                settles = any("meant" in each for each in body.edits)
+                asked = {
+                    name
+                    for clip in now.data["clips"]
+                    if settles
+                    for name in engine().maybe(project, now, clip).values()
+                }
+                _check_by_hand(body.edits, others, asked)
                 music = now.data.get("music")
                 for each in body.edits:
                     if each["op"] == "set" and "music" in each:
@@ -344,10 +376,21 @@ class Panel:
             return answer(act)
 
         @router.post("/reel/{reel}/stop")
-        def stop(reel: str) -> dict:
+        def stop(reel: str, body: Stop) -> dict:
             def act() -> dict:
                 project = opened(reel)
-                engine().stop(project)
+                engine().stop(project, body.launch)
+                return {"reel": show(project)}
+
+            return answer(act)
+
+        @router.post("/reel/{reel}/lost/{number}/forget")
+        def forget_lost(reel: str, number: str) -> dict:
+            """The person has read which file did not come by its link."""
+
+            def act() -> dict:
+                project = opened(reel)
+                engine().forget_lost(project, number)
                 return {"reel": show(project)}
 
             return answer(act)
@@ -525,6 +568,12 @@ class Panel:
                         if source := finished(project, facts):
                             engine().name(project, source, names)
                             return {"upload": path.name, "have": body.size}
+                        cut_off = path.with_name(path.name + suffix)
+                        if cut_off.exists() and not path.exists():  # Hermes was closed at `end`
+                            try:
+                                cut_off.replace(path)
+                            except PermissionError as error:  # its process is at it still
+                                raise Refused("taking", "The file is being taken in.") from error
                     have = path.stat().st_size if path.exists() else 0
                     if 2 * body.size - have + SPARE > shutil.disk_usage(inbox).free:
                         raise Refused("no_space", "There is not enough free space for this file.")
@@ -558,13 +607,16 @@ class Panel:
             return answer(act)
 
         @router.post("/reel/{reel}/upload/{number}/end")
-        def end(reel: str, number: str) -> dict:
+        def end(reel: str, number: str, body: End) -> dict:
             def act() -> dict:
                 project = opened(reel)
                 with self.sending(project, number):
                     path, facts = upload(project, number)
                     if source := finished(project, facts):
-                        play(project, source)
+                        # Music that was there already: the person may have taken it out since.
+                        if not body.choice or body.choice not in facts.get("played", []):
+                            play(project, source)
+                            note(path, {**facts, "played": [*facts.get("played", []), body.choice]})
                         return taken(project, source, new=False)
                     have = path.stat().st_size if path.exists() else 0
                     if have < facts["size"]:
@@ -577,7 +629,8 @@ class Panel:
                         path.replace(named)
                         source = engine().take(project, named)
                         engine().name(project, source["id"], facts.get("names", []))
-                        note(path, {**facts, "source": source["id"], "sha256": source["sha256"]})
+                        facts |= {"source": source["id"], "sha256": source["sha256"]}
+                        note(path, facts)
                     except ProjectError as error:
                         if error.code in ("busy", "slow"):  # nothing is wrong with the file
                             named.replace(path)
@@ -591,7 +644,8 @@ class Panel:
                         raise
                     finally:  # taken or refused, this copy is not needed
                         named.unlink(missing_ok=True)
-                play(project, source["id"])
+                    play(project, source["id"])
+                    note(path, {**facts, "played": [body.choice]})
                 return taken(project, source["id"], source["new"])
 
             return answer(act)

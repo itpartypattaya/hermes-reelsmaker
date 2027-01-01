@@ -1,7 +1,7 @@
 import { host, usePluginI18n, useI18n, useValue } from '@hermes/plugin-sdk'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { Auto } from './auto.jsx'
-import { Bar, Icon, megabytes, nameOf, notesOf } from './bits.jsx'
+import { Bar, Icon, linkSaid, megabytes, nameOf, notesOf } from './bits.jsx'
 import { Manual, Strip, Transport } from './manual.jsx'
 import { clock as clockText, find, staleBy } from './model.js'
 import { notThere, Refused, serverBroke } from './net.js'
@@ -23,13 +23,13 @@ const coarse = typeof matchMedia === 'function' ? matchMedia('(pointer: coarse)'
 export function Studio({ ctx, net, news }) {
   const t = usePluginI18n(ID), { locale } = useI18n(), lang = locale.startsWith('ru') ? 'ru' : 'en'
   const agentBusy = Boolean(useValue(host.state?.busy ?? never))
-  const [id, setId] = useState(asked.reel || null), [list, setList] = useState(null), [reel, setReel] = useState(null), [work, setWork] = useState(null), [failed, setFailed] = useState({}) // what is not asked for by itself any more
+  const [id, setId] = useState(asked.reel || ctx.storage.get('reel', '') || null), [list, setList] = useState(null), [reel, setReel] = useState(null), [work, setWork] = useState(null), [failed, setFailed] = useState({}) // what is not asked for by itself any more
   const [offline, setOffline] = useState(false), [trouble, setTrouble] = useState(''), [message, setMessage] = useState(null)
   const [mode, setMode] = useState(() => ctx.storage.get('mode', 'auto')), [tab, setTab] = useState('edit'), [menu, setMenu] = useState(false)
   const [selected, select] = useState(null), [word, setWord] = useState(''), [zoom, setZoom] = useState(1)
   const [video, setVideo] = useState(null), [loading, setLoading] = useState(null), [fontReady, setFontReady] = useState(''), [attempt, setAttempt] = useState(0), [fontTry, setFontTry] = useState(0)
   const [saving, setSaving] = useState(false), [saved, setSaved] = useState(null), [uploads, setUploads] = useState([]), [touch, setTouch] = useState(Boolean(coarse?.matches))
-  const clock = useMemo(() => new Clock(), []), box = useRef(null), opener = useRef(null), body = useRef(null), stamp = useRef(''), look = useRef(() => {}), marked = useRef(''), controls = useRef(new Map()), leaving = useRef([]), fontFails = useRef(0)
+  const clock = useMemo(() => new Clock(), []), box = useRef(null), opener = useRef(null), body = useRef(null), stamp = useRef(''), look = useRef(() => {}), marked = useRef(''), controls = useRef(new Map()), leaving = useRef([]), fontFails = useRef(0), going = useRef(null)
   const phase = reel?.phase ?? 'empty', say = (text, tone, act) => setMessage({ text, tone, act })
   const fail = (what, is) => setFailed(old => (Boolean(old[what]) === is ? old : { ...old, [what]: is }))
   const oops = error => (error instanceof Refused ? refused(error) : say(t(serverBroke(error) ? 'serverNote' : 'offline'), 'bad'))
@@ -83,6 +83,7 @@ export function Studio({ ctx, net, news }) {
         if (error instanceof Refused) {
           if (error.code === 'not_found') { // it was removed: another one is shown when the person asks
             ctx.storage.remove('reel')
+            if (asked.reel !== id && latest.current.id !== id) return setId(null) // only remembered from the last time
             if (asked.reel === id) asked.reel = ''
             clock.play(false)
             setReel(null)
@@ -106,6 +107,10 @@ export function Studio({ ctx, net, news }) {
     if (!facts?.project || facts.project === id) return look.current()
     net.reels().then(found => { setList(found); const other = found.find(each => each.id === facts.project); if (other && id) say(t('otherReel', other.title || t('reel', other.id)), '', { label: t('show'), run: () => setId(other.id) }) }, () => {})
   }), [id, net, t])
+
+  // The reel does not wait for the list of the others, that one is for the menu. One that cannot be
+  // opened needs it all the more: the way out of it is another reel.
+  useEffect(() => { if ((reel || trouble) && !list) net.reels().then(setList, () => {}) }, [reel?.id, trouble])
 
   // --- the video under the graphics
   const wanted = reel?.video, address = wanted ? `${reel.id}/${wanted.file}/${wanted.size}` : ''
@@ -152,10 +157,10 @@ export function Studio({ ctx, net, news }) {
   useEffect(() => { if (reel && selected && !find(reel, selected)) select(null) }, [reel])
 
   // --- what the person does
-  const refused = error => say(t(`refused.${{ no_libraries: 1, conflict: 1, working: 1, other_work: 1, busy: 1, no_space: 1, bad_file: 1, gone: 1, refused: 1 }[error.code] ? error.code : 'other'}`, error.rev), 'bad', error.code === 'no_libraries' ? { label: t('install'), run: install } : null)
-  const act = async job => {
+  const refused = error => say(t(`refused.${{ no_libraries: 1, conflict: 1, working: 1, other_work: 1, not_that: 1, busy: 1, no_space: 1, bad_file: 1, gone: 1, refused: 1 }[error.code] ? error.code : 'other'}`, error.rev), 'bad', error.code === 'no_libraries' ? { label: t('install'), run: install } : null)
+  const act = async (job, kind = 'work') => {
     const about = here.current
-    setSaving(true)
+    setSaving(kind)
     setMessage(null)
     try {
       asking.current++
@@ -173,9 +178,10 @@ export function Studio({ ctx, net, news }) {
   }
   // Made for the version on the screen at this moment: a drag that began before somebody else's
   // edit came is refused, not laid over it.
-  const edit = async change => {
+  const edit = async (change, rev = reel.rev) => {
     clock.play(false)
-    const answer = await act(() => net.edit(reel.id, reel.rev, change))
+    going.current = { reel: reel.id, answer: act(() => net.edit(reel.id, rev, change), change.op === 'undo' ? 'undo' : 'edit') }
+    const answer = await going.current.answer
     if (!answer) return
     setSaved(answer.rev)
     if (change.op === 'restore' || change.op === 'cut') select(null)
@@ -183,6 +189,14 @@ export function Studio({ ctx, net, news }) {
     if (notes) say(notes)
     return true
   }
+  // The press takes the hand off a slider, and its last move is only being saved then: that move is
+  // what the person wants back, not the edit before it. An edit of a reel that was left is not.
+  const beingSaved = saving === 'edit' && going.current.reel === id
+  const undo = async () => {
+    const last = beingSaved ? await going.current.answer : reel
+    if (last) edit({ op: 'undo' }, last.rev)
+  }
+  const closeLost = lost => act(() => net.forgetLost(reel.id, lost))
   const make = what => act(() => net.make(reel.id, what, reel.rev))
   // The press is the person's yes to a large download: it stands beside its size, never by itself.
   const install = () => act(async () => { const to = here.current; return net.make(to, 'setup', (await net.look(to)).reel.rev) })
@@ -240,11 +254,11 @@ export function Studio({ ctx, net, news }) {
     }
   }
 
-  const editable = Boolean(reel?.clips.length) && !offline && !agentBusy && !saving && !BUSY.includes(phase)
+  const open = Boolean(reel?.clips.length) && !offline && !agentBusy && !BUSY.includes(phase), editable = open && !saving
   const title = reel ? reel.title || t('reel', reel.id) : t('studio')
   const studio = { t, lang, reel, work, phase, net, clock, video: video?.address.startsWith(`${id}/`) ? video : null, loading, fontReady: Boolean(fonts) && fontReady === fonts, editable, offline, agentBusy, saving }
   const turn = value => { setMode(value); ctx.storage.set('mode', value); setTab('edit') }
-  const open = value => { setTab(value); if (value === 'brief' || value === 'files') clock.play(false); if (body.current) body.current.scrollTop = 0 }
+  const turnTo = value => { setTab(value); if (value === 'brief' || value === 'files') clock.play(false); if (body.current) body.current.scrollTop = 0 }
 
   // --- states
   const [tone, state, alive] = status(t, { reel, work, phase, offline, trouble, agentBusy, list })
@@ -261,19 +275,19 @@ export function Studio({ ctx, net, news }) {
   else if (!reel.sources.length && phase === 'error' && tab === 'edit') content = <div className="wrap">{note}<Drop t={t} onFiles={onFiles} first /><p className="hint">{t(work.kind === 'fetch' ? 'linkNext' : 'noLibrariesNext')}</p></div>
   else if (tab === 'text') content = <TextTab studio={studio} edit={edit} word={word} setWord={setWord} mark={mark} onCut={cut => { turn('manual'); select(cut); clock.seek(find(reel, cut).start) }} />
   else if (tab === 'brief') content = <BriefTab studio={studio} />
-  else if (tab === 'files') content = <FilesTab studio={studio} uploads={uploads.filter(each => each.reel === reel.id)} control={control} onFiles={onFiles} install={install} />
+  else if (tab === 'files') content = <FilesTab studio={studio} uploads={uploads.filter(each => each.reel === reel.id)} control={control} onFiles={onFiles} install={install} closeLost={closeLost} />
   else if (mode === 'manual') content = <Manual studio={studio} note={note} selected={selected} select={select} zoom={zoom} setZoom={setZoom} edit={edit} mark={mark} dirty={saved === reel.rev || staleBy(reel) === 'edits'} goText={clip => { const word = clip.words.find(each => each.text.trim()), key = `${clip.clip}/${word.id}`; setTab('text'); setWord(key); clock.seek(word.start); requestAnimationFrame(() => box.current?.querySelector(`[data-word="${key}"]`)?.scrollIntoView({ block: 'center' })) }} />
   else content = <Auto studio={studio} note={note} onPick={shot => { select(shot.id); mark(shot.start, `${nameOf(t, find(reel, shot.id))}: `) }} />
 
   const working = phase === 'fetch' || phase === 'transcribe' || phase === 'work'
   const foot = !reel || phase === 'empty' ? null
-    : working || phase === 'setup' || phase === 'render' ? <button className="btn grow" disabled={offline || saving} onClick={() => act(() => net.stop(reel.id))}>{t(phase === 'render' ? 'cancel' : 'stop')}</button>
-      : !reel.clips.length ? null : <><button className="btn" data-act="undo" disabled={!editable || !reel.can_undo} onClick={() => edit({ op: 'undo' })}>{t(phase === 'final' ? 'undoEdit' : 'undo')}</button>
+    : working || phase === 'setup' || phase === 'render' ? <button className="btn grow" disabled={offline || saving} onClick={() => act(() => net.stop(reel.id, work?.launch))}>{t(phase === 'render' ? 'cancel' : 'stop')}</button>
+      : !reel.clips.length ? null : <><button className="btn" data-act="undo" disabled={!(beingSaved ? open : editable && reel.can_undo)} onClick={undo}>{t(phase === 'final' ? 'undoEdit' : 'undo')}</button>
         {phase === 'final' ? <button className="btn pri" data-act="download" disabled={offline || Boolean(saved?.percent != null)} onClick={download}>{saved?.percent != null ? t('downloading', saved.percent) : t('download')}</button>
           : !reel.video ? <button className="btn pri" data-act="draft" disabled={!editable} onClick={() => make('draft')}>{t('makeDraft')}</button>
             : <button className="btn pri" data-act="final" disabled={!editable} onClick={() => make('final')}>{t('makeFinal')}</button>}</>
   const tabs = [['edit', t(mode === 'auto' ? 'tabEdit' : 'tabTracks')], ['text', t('tabText')], ['brief', t('tabBrief'), reel?.brief.tasks.length ? `${reel.brief.tasks.filter(task => task.state === 'done').length}/${reel.brief.tasks.length}` : ''], ['files', t('tabFiles'), reel ? String(reel.sources.length) : '']]
-  const arrows = event => { const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key]; if (!step) return; event.preventDefault(); const at = tabs.findIndex(each => each[0] === tab), next = tabs[(at + step + tabs.length) % tabs.length][0]; open(next); event.currentTarget.querySelector(`[data-tab="${next}"]`)?.focus() }
+  const arrows = event => { const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key]; if (!step) return; event.preventDefault(); const at = tabs.findIndex(each => each[0] === tab), next = tabs[(at + step + tabs.length) % tabs.length][0]; turnTo(next); event.currentTarget.querySelector(`[data-tab="${next}"]`)?.focus() }
   const close = () => { setMenu(false); opener.current?.focus() }
   const walk = event => {
     const step = { ArrowUp: -1, ArrowDown: 1 }[event.key]
@@ -289,8 +303,9 @@ export function Studio({ ctx, net, news }) {
     <header className="st-head"><button className="st-title" onClick={() => { setMenu(!menu); net.reels().then(setList, () => {}) }} disabled={!list?.length && !reel} aria-expanded={Boolean(menu && list)} ref={opener} aria-haspopup="menu" aria-label={reel ? t('otherReels', title) : title}><b>{title}</b>{reel && <Icon name="down" />}</button>
       {reel && <div className="seg" role="group" aria-label={t('who')}>{['auto', 'manual'].map(value => <button key={value} data-mode={value} onClick={() => turn(value)} aria-pressed={mode === value}>{t(value)}</button>)}</div>}</header>
     {(reel || offline) && <div className="st-status" style={{ '--c': tone }} data-live={alive || undefined}><span className="dot" /><span role="status">{state}</span><span className="mono">{versions}</span></div>}
-    {reel && <nav className="tabs" role="tablist" onKeyDown={arrows}>{tabs.map(([name, label, count]) => <button key={name} role="tab" data-tab={name} aria-selected={tab === name} tabIndex={tab === name ? 0 : -1} onClick={() => open(name)}>{label}{count && <span className="n">{count}</span>}</button>)}</nav>}
+    {reel && <nav className="tabs" role="tablist" onKeyDown={arrows}>{tabs.map(([name, label, count]) => <button key={name} role="tab" data-tab={name} aria-selected={tab === name} tabIndex={tab === name ? 0 : -1} onClick={() => turnTo(name)}>{label}{count && <span className="n">{count}</span>}</button>)}</nav>}
     {message && <div className="say" role="alert" data-tone={message.tone}><span>{message.text}</span>{message.act && <button className="link" onClick={() => { message.act.run(); setMessage(null) }}>{message.act.label}</button>}<button className="play" onClick={() => setMessage(null)} aria-label={t('close')}><Icon name="x" /></button></div>}
+    {reel?.lost?.length > 0 && reel.sources.length > 0 && tab === 'edit' && <div className="say" role="status" data-tone="bad" data-lost=""><span>{t('linksLost', reel.lost.length)}</span><button className="link" onClick={() => turnTo('files')}>{t('show')}</button></div>}
     {[['video', setAttempt], ['fonts', setFontTry]].map(([what, retry]) => reel && failed[what] && <div className="say" role="alert" data-tone="bad" data-failed={what} key={what}><span>{t(`${what}Failed`)}</span><button className="link" onClick={() => retry(count => count + 1)}>{t('again')}</button></div>)}
     <div className="st-body" ref={body} data-tab={tab}>{content}</div>
     {reel?.clips.length > 0 && !working && phase !== 'setup' && !manual && (tab === 'edit' || tab === 'text') && <div className="trans"><Transport studio={studio} /><Strip studio={studio} /></div>}
@@ -301,7 +316,7 @@ export function Studio({ ctx, net, news }) {
 
 const errorOf = (t, code) => { const own = t(`errors.${code}`); return own === `errors.${code}` ? t('error') : own }
 // A download by a link has its own words: its codes are about disks and addresses.
-const reasonOf = (t, work) => { const own = work.kind === 'fetch' ? t(`links.${work.code}`) : ''; return own.startsWith('links.') ? '' : own }
+const reasonOf = (t, work) => (work.kind === 'fetch' ? linkSaid(t, work.code) : '')
 const headOf = (t, work) => (work.kind === 'fetch' ? t('linkFailed') : errorOf(t, work.code))
 
 function status(t, { reel, work, phase, offline, trouble, agentBusy, list }) {

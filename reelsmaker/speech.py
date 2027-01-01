@@ -21,8 +21,10 @@ tell. The small one was nearer in 21 of 91: its words are only a reason to doubt
 
 from __future__ import annotations
 
+import contextlib
 import re
 import subprocess
+import sys
 import unicodedata
 from collections import Counter
 from collections.abc import Callable
@@ -30,7 +32,7 @@ from pathlib import Path
 from statistics import median
 from typing import Any, NamedTuple
 
-from . import letters, repeats, tinyasr
+from . import environment, letters, repeats, tinyasr
 from .project import FPS, ProjectError
 
 RATE = 16000
@@ -99,12 +101,40 @@ def installed(home: Path) -> list[str]:
 
 
 def download(name: str, home: Path, tick: Callable[[int], None] = lambda have: None) -> None:
-    from faster_whisper.utils import download_model
-
+    """`tick` hears twice a second how many bytes have come, and raises when the person has stopped
+    it. What has come stays, the next download goes on from there."""
     if name == tinyasr.NAME:
         return tinyasr.download(home, tick)
 
-    download_model(name)
+    # The library of the hub says nothing of its progress and cannot be told to stop: in a process
+    # of its own it is watched from outside.
+    bring = "import sys; from faster_whisper.utils import download_model as get; get(sys.argv[1])"
+    place = _place(name)
+
+    def say() -> None:
+        sizes = []
+        for path in place.rglob("*"):
+            with contextlib.suppress(OSError):  # it gets its last name at this moment
+                if path.is_file() and not path.is_symlink():
+                    sizes.append(path.stat().st_size)
+        tick(sum(sizes))
+
+    try:
+        done = environment.watched([sys.executable, "-P", "-c", bring, name], say, 4 * 3600)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise ProjectError(f"The speech model {name} did not come: {error}") from error
+    if done.returncode:
+        said = done.stderr.decode("utf-8", "replace").strip().splitlines()[-1:] or ["no reason"]
+        raise ProjectError(f"The speech model {name} did not come: {said[0][:300]}")
+
+
+def _place(name: str) -> Path:
+    """Where the library of the hub puts the files of a model, the unfinished ones too. Windows
+    often allows no links, and then a finished file is moved from one folder there to another."""
+    from faster_whisper.utils import _MODELS
+    from huggingface_hub.constants import HF_HUB_CACHE
+
+    return Path(HF_HUB_CACHE) / f"models--{_MODELS[name].replace('/', '--')}"
 
 
 def sound_of(path: Path) -> Any:

@@ -319,6 +319,18 @@ def test_a_draft_of_a_newer_edit_is_not_the_one_that_is_being_made(cut, worker):
     assert "what=draft" in ask(cut)["next"]
 
 
+def test_an_undone_edit_repeated_during_a_draft_is_not_called_saved(cut, worker):
+    rev = ask(cut)["rev"]
+    trim = {"rev": rev, "edits": [{"op": "trim", "clip": "c1", "trim": [0, 30]}]}
+    cut.call_tool("reelsmaker_edit", trim)
+    edit(cut, {"op": "undo"})
+    make(cut, "draft")
+    again = cut.call_tool("reelsmaker_edit", trim)
+    assert "undone" in again["not_there_now"]
+    assert "saved" not in again["during"]
+    assert "draft" in again["during"]
+
+
 def test_a_mark_during_a_draft_changes_no_video(cut, worker):
     edit(cut, TASKS[0])
     make(cut, "draft")

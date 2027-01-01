@@ -87,6 +87,15 @@ def is_link(name: str) -> bool:
     return re.match(r"[a-z][a-z0-9+.-]+://", name.strip(), re.IGNORECASE) is not None
 
 
+def shown(name: str) -> str:
+    """A link without what opens it: a password, a signature. Another name stays as it is."""
+    if not is_link(name):
+        return name
+    scheme, rest = re.split("[?#]", name.strip())[0].split("://", 1)
+    host, slash, path = rest.partition("/")
+    return f"{scheme}://{host.rpartition('@')[2]}{slash}{path}"
+
+
 def _not_https(url: str) -> str | None:
     try:
         parts = urlsplit(url)

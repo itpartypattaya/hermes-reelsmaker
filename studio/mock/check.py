@@ -1,7 +1,7 @@
 # ruff: noqa: E501  the scripts for the page are kept in one piece
 """The Studio in a real browser, on the page of `server.py`.
 
-    python studio/mock/check.py ADDRESS light|dark|hand|trouble|calm|life [--shots FOLDER]
+    python studio/mock/check.py ADDRESS light|dark|hand|trouble|calm|settle|life [--shots FOLDER]
 
 light, dark: every state, mode and tab at five sizes: nothing sticks out, no small text or
 buttons. The light run is in Russian, the dark one in English.
@@ -9,6 +9,8 @@ hand: what a person does with the mouse, the keys and files, read back from the 
 trouble: a bad link and bad files, somebody else's edit, a lost connection, a closed screen, a
 busy agent.
 calm: the player while a render goes on, a slow video, errors of the server, a deleted reel.
+settle: a name settled for all its places, files that did not come by their links, "Undo" right
+after a slider, "Cancel" of a work that has just ended, the first look at a busy machine.
 life: what real reels are like: a long instruction with a list and a link, hidden captions, long
 names, one clip and thirty; every tab at six sizes, light in Russian and dark in English.
 Playwright with Chrome is needed.
@@ -88,15 +90,33 @@ class Bench:
     def look(self, reel: str) -> dict:
         return self.ask(f"/api/plugins/hermes-reelsmaker/reel/{reel}")["reel"]
 
-    def page(self, reel: str = "", view="panel", size=(1304, 825), more="", touch=False):
+    def page(
+        self,
+        reel: str = "",
+        view="panel",
+        size=(1304, 825),
+        more="",
+        touch=False,
+        held="",
+        seen=True,
+    ):
+        """`held`: what comes only after eight seconds."""
         context = self.browser.new_context(
             viewport={"width": size[0], "height": size[1]}, has_touch=touch, is_mobile=touch
         )
+        if held:
+            wait = "setTimeout(()=>real(...all).then(done,fail),8000)"
+            held = f"/api/plugins/hermes-reelsmaker{held}"
+            context.add_init_script(
+                "const real=window.fetch.bind(window);window.fetch=(...all)=>all[0]==="
+                f"{json.dumps(held)}?new Promise((done,fail)=>{wait}):real(...all)"
+            )
         page = context.new_page()
         page.set_default_timeout(5000)
         page.on("pageerror", lambda error: self.errors.append(str(error)[:300]))
         page.goto(f"{self.address}/?view={view}&reel={reel}{more}")
-        page.wait_for_selector(".reel-studio")
+        if seen:
+            page.wait_for_selector(".reel-studio")
         return page
 
     def shot(self, page, name: str) -> None:
@@ -1076,6 +1096,177 @@ def deleted(bench: Bench) -> None:
     page.context.close()
 
 
+def settle(bench: Bench) -> None:
+    for act in (
+        names,
+        lost_links,
+        undo_of_a_slider,
+        undo_in_another_reel,
+        stop_of_another,
+        first_look,
+    ):
+        try:
+            act(bench)
+        except Late as error:
+            ok(act.__name__, False, " ".join(str(error).split())[:300])
+
+
+# Nothing is underlined in what was said about the zoom.
+SETTLED = (
+    "![...document.querySelectorAll('.w[data-doubt]')].some(e=>/зум|Zoom/.test(e.textContent))"
+)
+
+
+def names(bench: Bench) -> None:
+    reel = bench.reel()
+    bench.ask(f"/mock/say/{reel}", {"text": "Нужен зум. Снова зум. Скачай оттуда"})
+    page = bench.page(reel, "panel")
+    page.click("[data-tab=text]")
+    page.click(".w[data-doubt]:has-text('зум')")
+    said = page.locator(".pop").inner_text()
+    ok("a word that may be a name is asked about once", "Zoom?" in said and "их 2" in said, said)
+    ok("the question stands well", not page.evaluate(LAYOUT), str(page.evaluate(LAYOUT)))
+    bench.shot(page, "settle-name")
+    page.click("[data-act=isName]")
+    page.wait_for_function(SETTLED, timeout=3000)
+    written = page.locator(".read").inner_text()
+    ok("one answer writes it in both places", "Нужен Zoom. Снова Zoom." in written, written[-300:])
+    page.click("[data-tab=edit]")
+    page.wait_for_selector(".chg:has-text('это название Zoom')")
+    ok("the change is called by its name", True)
+    page.click("[data-act=undo]")
+    page.click("[data-tab=text]")
+    page.wait_for_selector(".w[data-doubt]:has-text('зум')")  # and it is chosen still
+    page.click("[data-act=isWord]")
+    page.wait_for_function(SETTLED, timeout=3000)
+    ok("or leaves both as they were heard", "Zoom" not in page.locator(".read").inner_text())
+    page.context.close()
+
+
+def lost_links(bench: Bench) -> None:
+    reel = bench.reel()
+    far = "https://a-disk-with-a-long-name.example/shared/" + "morning-" * 20 + "4.mov"
+    bench.ask(f"/mock/lost/{reel}", {"мельница.mov": "private", far: "folder"})
+    page = bench.page(reel, "panel")
+    said = page.locator("[data-lost]").inner_text()
+    ok("the Studio says how many files did not come by their links", "файлов: 2" in said, said)
+    ok("the line stands well", not page.evaluate(LAYOUT), str(page.evaluate(LAYOUT)))
+    bench.shot(page, "settle-lost")
+    page.click("[data-lost] .link")
+    rows = page.locator("li[data-lost]")
+    said = rows.nth(0).inner_text()
+    ok("each has its name and the reason", "мельница.mov" in said and "Открой доступ" in said, said)
+    ok("and they stand well", not page.evaluate(LAYOUT), str(page.evaluate(LAYOUT)))
+    bench.shot(page, "settle-lost-files")
+    rows.nth(0).locator("button").click()
+    page.wait_for_function("document.querySelectorAll('li[data-lost]').length === 1")
+    rows.nth(0).locator("button").click()
+    page.wait_for_function("!document.querySelector('li[data-lost]')")
+    page.click("[data-tab=edit]")
+    ok("read and closed, they are gone", not page.locator("[data-lost]").count())
+    page.context.close()
+
+
+def undo_of_a_slider(bench: Bench) -> None:
+    reel = bench.reel()
+    raw = lambda name: bench.ask(f"/mock/file/{reel}/{name}")  # noqa: E731
+    page = bench.page(reel, "page", (1440, 900))
+    page.wait_for_selector(".pl[data-live] video")
+    page.click("[data-mode=manual]")
+    page.locator(".blk[data-id=music]").click(position={"x": 20, "y": 10})
+    before, rev = raw("music")["level"], raw("rev")
+    scenes = raw("scenes")
+    page.evaluate("mock.slow = 700")  # a machine far away
+    page.locator(".insp input[type=range]").focus()
+    page.keyboard.press("ArrowLeft")
+    page.click("[data-act=undo]")
+    page.wait_for_timeout(2600)
+    now = (raw("music")["level"], raw("rev"))
+    ok('"Undo" right after a slider takes back the slider', now == (before, rev + 2), str(now))
+    ok("and nothing before it", raw("scenes") == scenes)
+    page.locator(".insp input[type=range]").focus()
+    page.keyboard.press("ArrowLeft")
+    bench.ask(f"/mock/agent/{reel}", [{"op": "trim", "clip": "c3", "trim": [0, -50]}])
+    page.click("[data-act=undo]")
+    page.wait_for_timeout(2600)
+    trim = next(clip["trim"] for clip in raw("clips") if clip["id"] == "c3")
+    ok("a move that was refused does not take back the edit of the agent", trim == [0, -50])
+    now = (raw("music")["level"], raw("rev"))
+    ok("and is not made by itself on top of it", now == (before, rev + 3), str(now))
+    page.context.close()
+
+
+def undo_in_another_reel(bench: Bench) -> None:
+    """The slider of one reel is still being saved, and "Undo" is pressed in another one."""
+    first, second = bench.reel(), bench.reel()
+    raw = lambda reel, name: bench.ask(f"/mock/file/{reel}/{name}")  # noqa: E731
+    bench.ask(f"/mock/agent/{second}", [{"op": "trim", "clip": "c3", "trim": [0, -50]}])
+    level, rev = raw(first, "music")["level"], raw(second, "rev")
+    page = bench.page(first, "page", (1440, 900))
+    page.click("[data-mode=manual]")
+    page.locator(".blk[data-id=music]").click(position={"x": 20, "y": 10})
+    page.evaluate("void (mock.late = path => path.endsWith('/edit') && 4000)")
+    page.locator(".insp input[type=range]").focus()
+    page.keyboard.press("ArrowLeft")
+    page.wait_for_timeout(1000)  # it is made, and only the answer is on its way
+    open_reel(bench, page, second)
+    page.wait_for_selector(f".st-status:has-text('проект {rev}')")
+    page.evaluate("document.querySelector('[data-act=undo]').click()")
+    page.wait_for_timeout(5500)
+    ok("the slider of the first reel is saved", raw(first, "music")["level"] != level)
+    ok('"Undo" does not reach into the other reel', raw(second, "rev") == rev)
+    page.click("[data-act=undo]")
+    page.wait_for_timeout(5000)
+    ok("there it works for its own edit", raw(second, "rev") == rev + 1)
+    page.context.close()
+
+
+def stop_of_another(bench: Bench) -> None:
+    reel = bench.reel()
+    going = {"kind": "draft", "state": "run", "percent": 97, "step": "sound", "launch": "aa"}
+    bench.ask(f"/mock/state/{reel}", going)
+    page = bench.page(reel, "panel")
+    page.wait_for_selector(".reel-studio[data-phase=render]")
+    page.evaluate("void (mock.give = path => path.includes('?have=') && { same: true })")
+    bench.ask(f"/mock/state/{reel}", {**going, "kind": "prepare", "percent": 1, "launch": "bb"})
+    page.click(".st-foot .btn")
+    page.wait_for_selector(".say:has-text('Нажми ещё раз')")
+    ok('"Cancel" leaves a work that has just begun', bench.look(reel)["work"]["state"] == "run")
+    page.evaluate("mock.give = null")
+    page.wait_for_selector(".reel-studio[data-phase=transcribe]")
+    page.click(".st-foot .btn")
+    page.wait_for_timeout(500)
+    ok("pressed once more it stops that one", bench.look(reel)["work"]["state"] == "stopped")
+    page.context.close()
+
+
+def first_look(bench: Bench) -> None:
+    reel = bench.reel()
+    page = bench.page(reel, "panel", held="/reels")
+    began = time.time()
+    page.wait_for_selector(".st-title:not(:disabled)")
+    ok("the last reel opens without the list of the others", time.time() - began < 4)
+    page.click(".st-title")
+    page.wait_for_selector("[role=menuitem]", timeout=12000)
+    ok("the list opens when it has come", True)
+    page.context.close()
+    page = bench.page("r-dead", "panel")
+    page.wait_for_selector(".st-foot")
+    ok("a remembered reel that was deleted gives way to another", True)
+    page.context.close()
+
+    page = bench.page(reel, "panel", more="&open=0", seen=False)
+    broken = "({ refused: { code: 'unknown_schema', text: '' } })"
+    page.evaluate(f"void (mock.give = path => path.startsWith('/reel/{reel}') && {broken})")
+    page.evaluate("mock.item('palette').data.run()")
+    page.wait_for_selector(".empty .btn")
+    page.click(".st-title")
+    page.locator(".menu button:not([aria-current])").first.click()
+    page.wait_for_selector(".reel-studio[data-phase] .st-foot")
+    ok("a remembered reel that cannot be opened does not shut the others", True)
+    page.context.close()
+
+
 LINK = (
     "https://a-shop-with-a-very-long-name.example/shared/grinders/morning/IMG_0007_fourth_take.mov"
 )
@@ -1274,7 +1465,7 @@ def main() -> None:
     options = argparse.ArgumentParser()
     options.add_argument("address")
     options.add_argument(
-        "what", choices=("light", "dark", "hand", "colour", "trouble", "calm", "life")
+        "what", choices=("light", "dark", "hand", "colour", "trouble", "calm", "settle", "life")
     )
     options.add_argument("--shots", type=Path)
     given = options.parse_args()
@@ -1286,6 +1477,7 @@ def main() -> None:
             layout(bench, given.what)
         else:
             parts = {"hand": hand, "colour": colour, "trouble": trouble, "calm": calm, "life": life}
+            parts["settle"] = settle
             parts[given.what](bench)
         ok("no errors on the page", not bench.errors, str(bench.errors[:3]))
         browser.close()

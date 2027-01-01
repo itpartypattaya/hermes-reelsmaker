@@ -114,6 +114,17 @@ def test_an_outdated_edit_is_refused_in_words(host, photo):
     assert "Read the project again" in answer.message
 
 
+def test_an_edit_the_person_has_undone_is_not_reported_as_made(host, photo):
+    opened = host.call_tool("reelsmaker_open", {"new": True, "files": [str(photo)]})
+    clip = {"op": "add_clip", "src": "s1", "out": 90, "after": "end"}
+    asked = {"project": opened["project"], "rev": opened["rev"], "edits": [clip]}
+    made = host.call_tool("reelsmaker_edit", asked)
+    undo = {"rev": made["rev"], "edits": [{"op": "undo"}]}
+    last = host.call_tool("reelsmaker_edit", {**asked, **undo})
+    again = host.call_tool("reelsmaker_edit", asked)
+    assert f"undone in revision {last['rev']}" in again["not_there_now"]
+
+
 def test_titles_a_card_and_a_cover_are_made_and_seen_by_the_agent(host, photo):
     opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
     edits = [
@@ -342,12 +353,22 @@ def test_names_are_told_when_the_speech_is_read_and_when_it_is_cut(host, plugin,
     root = Path(host.services.data_dir) / "projects"
     project = plugin.Project.open(root, opened["project"])
     words = [("Наш", 0, 0.3), ("ютуб.", 0.4, 0.7), ("Нужен", 0.8, 0.9), ("зум.", 1, 1.3)]
+    words += [("Возьми", 1.4, 1.6), ("зум", 1.7, 1.9)]
     file = {"file": "sources/s9.mp4", "sha256": "9" * 64, "kind": "video", "frames": 60}
     add = {"op": "add_source", **file, "transcript": project.write_transcript(words)}
     rev = plugin.edit_now(project, "agent", [add, {"op": "set", "lang": "ru"}])["rev"]
     read = host.call_tool("reelsmaker_read", {"source": "s2"})
     assert read["names"] == [{"words": ["w2"], "heard": "ютуб.", "written": "YouTube."}]
-    assert read["names_to_ask"] == [{"words": ["w4"], "heard": "зум.", "written": "Zoom."}]
+    places = [{"words": ["w4"], "heard": "зум."}, {"words": ["w6"], "heard": "зум"}]
+    assert read["names_to_ask"] == [{"name": "Zoom", "places": places}], "one question, not two"
+    answer = {"op": "set", "meant": {"Zoom": True}}
+    asked = {"rev": rev, "edits": [answer], "project": opened["project"]}
+    made = host.call_tool("reelsmaker_edit", asked)
+    assert made["unchanged"] is False, str(made)
+    read = host.call_tool("reelsmaker_read", {"source": "s2"})
+    assert "names_to_ask" not in read
+    assert [row["written"] for row in read["names"]] == ["YouTube.", "Zoom.", "Zoom"]
+    rev = made["rev"]
     assert "heard_otherwise" not in read
     note = {"sha256": "9" * 64, "words": 4, "unsure": [["w1", 0.3]], "other": [["w1", 1, "Ваш"]]}
     folder = project.folder / "analysis"

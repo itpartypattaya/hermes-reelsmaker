@@ -129,6 +129,70 @@ def test_a_question_is_answered_by_the_instruction(named):
     assert shown(named).endswith("навёл Zoom")
 
 
+TALK = "Мне нужен зум. Потом снова зум. Созвонимся в зуме. Это зум объектива".split()
+
+
+@pytest.fixture
+def asked(root) -> Bench:
+    """ "зум" four times: twice nobody knows, then the words beside it tell."""
+    bench = Bench(Project.create(root, by="agent", lang="ru"))
+    words = [(text, i * 0.4, i * 0.4 + 0.3) for i, text in enumerate(TALK)]
+    file = {"file": "sources/s1.mp4", "sha256": "a" * 64, "kind": "video", "frames": 400}
+    bench.edit({"op": "add_source", **file, "transcript": bench.project.write_transcript(words)})
+    bench.edit({**ALL, "to": f"w{len(TALK)}"})
+    return bench
+
+
+def questions(bench: Bench) -> list[str]:
+    reel = bench.reel
+    words = reel.words_of(reel.data["clips"][0]).words
+    return [run[0].id for name, run in names_in(bench.project, reel.data, words) if not name.sure]
+
+
+def test_one_answer_about_a_name_is_for_all_its_places(asked):
+    """A talk of half an hour had twenty questions about seven names."""
+    before = shown(asked)
+    assert questions(asked) == ["w3", "w6"]
+    answer = asked.edit({"op": "set", "meant": {"Zoom": True}})
+    named = before.replace("нужен зум.", "нужен Zoom.").replace("снова зум.", "снова Zoom.")
+    assert shown(asked) == named, "and the zoom of the lens, which was no question, stays"
+    assert named.endswith("Это зум объектива")
+    assert questions(asked) == []
+    (note,) = [note for note in answer["notes"] if note["code"] == "names"]
+    assert "Zoom" in note["text"]
+    asked.undo()
+    assert (shown(asked), questions(asked)) == (before, ["w3", "w6"])
+
+
+def test_an_ordinary_word_is_not_asked_about_again(asked):
+    before = shown(asked)
+    asked.edit({"op": "set", "meant": {"Zoom": False}})
+    assert (shown(asked), questions(asked)) == (before, [])
+    assert "в Zoom." in before, "where the words beside it tell, it is the name all the same"
+    asked.edit({"op": "set", "meant": {"Zoom": None}})
+    assert questions(asked) == ["w3", "w6"], "the answer may be taken back"
+
+
+def test_an_answer_given_before_the_cut_counts_in_the_cut(asked):
+    asked.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w5"})
+    asked.edit({"op": "set", "meant": {"Zoom": True}})
+    piece = asked.reel.data["dropped"][0]["id"]
+    asked.edit({"op": "restore", "piece": piece})
+    assert "нужен Zoom." in shown(asked)
+
+
+def test_an_answer_about_a_name_that_is_in_no_list_is_refused(asked):
+    with pytest.raises(EditRefused, match="Zum"):
+        asked.edit({"op": "set", "meant": {"Zum": True}})
+
+
+def test_an_answer_with_no_name_in_it_does_not_take_the_others_back(asked):
+    asked.edit({"op": "set", "meant": {"Zoom": True}})
+    with pytest.raises(EditRefused, match="null"):
+        asked.edit({"op": "set", "meant": {}})
+    assert asked.reel.data["captions"]["meant"] == {"Zoom": True}
+
+
 def test_the_words_of_the_person_are_kept_with_the_brand(named):
     home = named.project.folder.parent.parent
     brand.save(home, "kettle", {"name": "Чайник", "words": {"Телега": ["телеграм"]}})

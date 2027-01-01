@@ -17,6 +17,9 @@ export const megabytes = (size, lang) => (size < 1e7 ? Math.max(0.1, Math.round(
 // A word may be said in English by the core ("retake") or by the person's agent in any language.
 export const said = (t, group, word) => { const own = t(`${group}.${word}`); return own === `${group}.${word}` ? word : own }
 
+// Why a link gave no file, "" when there are no words for it.
+export const linkSaid = (t, code) => { const own = t(`links.${code}`); return own.startsWith('links.') ? '' : own }
+
 export function nameOf(t, item) {
   if (!item) return ''
   if (item.type === 'clip') return t('clip', item.number)

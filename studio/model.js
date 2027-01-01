@@ -38,6 +38,9 @@ export const short = name => { const letters = [...name]; return letters.length 
 // A shift by hand may have taken a word out of its clip: it has no length then and holds nothing.
 export const allWords = reel => reel.clips.flatMap(clip => clip.words.filter(word => word.end > word.start).map(word => ({ ...word, clip: clip.clip })))
 
+// How many times a word is said that may be this name: one answer settles them all.
+export const placesOf = (reel, name) => reel.clips.reduce((sum, { words }) => sum + words.filter((word, i) => word.maybe === name && words[i - 1]?.maybe !== name).length, 0)
+
 // The word being said; in a pause the last one said, so that a mark does not blink between words.
 export const wordAt = (words, frame) => words.findIndex(word => frame >= word.start && frame < word.end)
 
@@ -303,6 +306,7 @@ export function describe(t, changes) {
     if ('cover' in fields) return t('coverChanged')
     if ('accent' in fields) return t(fields.accent === false ? 'accentOff' : 'accentOn')
     if ('names' in fields) return t(fields.names === 'russian' ? 'namesRussian' : fields.names === 'heard' ? 'namesHeard' : 'namesOwn')
+    if ('meant' in fields) { const [name, is] = Object.entries(fields.meant ?? {})[0] ?? []; return t(is == null ? 'namesAsked' : is ? 'nameMeant' : 'nameOrdinary', name) }
     if ('highlight' in fields) return t(fields.highlight === false ? 'markOff' : 'markOn')
     if ('color' in fields) return t(fields.color ? 'colourOfReel' : 'colourGone')
     if (change.color) return t('colourOfOne')

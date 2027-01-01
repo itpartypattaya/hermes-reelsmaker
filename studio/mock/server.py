@@ -12,8 +12,10 @@ done by the engine of the plugin: it takes ffmpeg, Chromium and the media librar
 from __future__ import annotations
 
 import argparse
+import hashlib
 import importlib.util
 import subprocess
+import sys
 import types
 from pathlib import Path
 
@@ -109,6 +111,26 @@ def app(data: Path, tempo: float, tokens: Path | None, real: bool = False):
     def agent(reel: str, edits: list = given):
         project = backend.Project.open(projects, reel)
         return backend.ops.edit(project, project.load().rev, "agent", edits)
+
+    @page.post("/mock/say/{reel}")
+    def say(reel: str, facts: dict = given):
+        """One more film, with these words in it, at the end of the reel."""
+        project, said = backend.Project.open(projects, reel), facts["text"].split()
+        words = [(word, i * 0.4, i * 0.4 + 0.3) for i, word in enumerate(said)]
+        film = {**project.load().data["sources"][0], "sha256": hashlib.sha256(b"say").hexdigest()}
+        film = {name: film[name] for name in ("file", "sha256", "kind", "frames")}
+        source = {"op": "add_source", **film, "transcript": project.write_transcript(words)}
+        rev = project.load().rev
+        added = backend.ops.edit(project, rev, "agent", [source])["changes"][0]["source"]
+        clip = {"op": "add_clip", "src": added, "from": "w1", "to": f"w{len(words)}"}
+        return backend.ops.edit(project, rev + 1, "agent", [{**clip, "after": "end"}])
+
+    @page.post("/mock/lost/{reel}")
+    def lose(reel: str, facts: dict = given):
+        jobs = sys.modules[backend.view.Engine.__module__].jobs
+        for name, code in facts.items():
+            jobs.lose(backend.Project.open(projects, reel), name, name, code)
+        return {}
 
     @page.post("/mock/name/{reel}/{source}")
     def call(reel: str, source: str, facts: dict = given):

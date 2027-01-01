@@ -250,6 +250,31 @@ def test_a_link_that_gave_nothing_does_not_stop_a_reel_that_has_files(screen, ta
     assert look(screen, talk)["phase"] == "waiting"
 
 
+def test_files_that_did_not_come_by_their_links_are_named_until_the_person_closes_them(
+    screen, talk
+):
+    """Three links, one file: the agent goes on with what has come, and the last work is not the
+    download any more."""
+    jobs = sys.modules[type(screen.engine).__mro__[1].__module__].jobs
+    before = screen.get(f"/reel/{talk.project.id}")
+    assert before["reel"]["lost"] == []
+    jobs.lose(talk.project, "https://disk.example/1", "мельница.mov", "private")
+    jobs.lose(
+        talk.project, "https://disk.example/2?key=a", "https://disk.example/2?key=a", "folder"
+    )
+    screen.engine.write(talk.project, kind="prepare", state="done", rev=talk.reel.rev)
+    news = screen.get(f"/reel/{talk.project.id}", have=before["stamp"])
+    lost = news["reel"]["lost"]
+    assert [(row["name"], row["code"]) for row in lost] == [
+        ("мельница.mov", "private"),
+        ("https://disk.example/2", "folder"),
+    ]
+    path = f"/reel/{talk.project.id}/lost"
+    left = screen.post(f"{path}/{lost[0]['id']}/forget")["reel"]["lost"]
+    assert left == lost[1:]
+    assert screen.post(f"{path}/{lost[0]['id']}/forget")["reel"]["lost"] == left, "pressed twice"
+
+
 def test_an_insert_tells_where_its_phrase_ends_also_when_its_film_is_shorter(screen, talk):
     at = {"clip": "c1", "from": "w1", "to": "w5"}
     source = next(each["id"] for each in talk.reel.data["sources"] if each["id"] != "s1")
@@ -351,6 +376,69 @@ def test_a_damaged_project_does_not_hide_the_others(screen, talk, root):
     rows = {row["id"]: row["phase"] for row in screen.get("/reels")["reels"]}
     assert rows == {broken: "broken", talk.project.id: "newer"}
     assert screen.get(f"/reel/{talk.project.id}")["refused"]["code"] == "unknown_schema"
+
+
+def test_the_list_does_not_read_the_reels_through(screen, talk, monkeypatch):
+    """With thirty reels the Studio stood for seconds: each was prepared as if it were opened."""
+    for name in ("doubts", "otherwise", "written", "stage"):
+        monkeypatch.setattr(screen.engine, name, lambda *args: pytest.fail("this takes long"))
+    video(talk, "base", talk.reel.rev)
+    (row,) = screen.get("/reels")["reels"]
+    assert (row["id"], row["phase"], row["rev"]) == (talk.project.id, "draft", talk.reel.rev)
+    assert row["title"].startswith("Привет сегодня три ошибки")
+
+
+def test_the_list_and_the_open_reel_say_the_same(screen, talk):
+    def same() -> str:
+        (row,) = screen.get("/reels")["reels"]
+        reel = look(screen, talk)
+        assert row == {"changed": row["changed"], **{k: reel[k] for k in row if k != "changed"}}
+        return row["phase"]
+
+    first = talk.reel.rev
+    seen = [same()]
+    screen.engine.write(talk.project, kind="draft", rev=first, state="run", percent=97)
+    video(talk, "base", first)
+    seen.append(same())
+    screen.engine.write(talk.project, kind="draft", rev=first, state="done")
+    seen.append(same())
+    talk.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w2"})
+    seen.append(same())
+    screen.engine.write(talk.project, kind="draft", rev=talk.reel.rev, state="run", percent=5)
+    seen.append(same())
+    screen.engine.write(talk.project, kind="draft", rev=talk.reel.rev, state="failed", error="oh")
+    seen.append(same())
+    talk.undo()
+    screen.engine.write(talk.project, kind="final", rev=talk.reel.rev, state="done")
+    video(talk, "final", first)
+    seen.append(same())
+    assert seen == ["waiting", "work", "draft", "stale", "render", "error", "final"]
+
+
+def test_windows_that_ask_for_the_list_together_share_one_answer_and_no_old_one(screen, talk):
+    real, begun, go_on, asked = screen.engine.videos, threading.Event(), threading.Event(), []
+
+    def videos(project, kind):  # the edit has been read by now
+        if kind == "base":
+            asked.append(project.id)
+        begun.set()
+        assert go_on.wait(10)
+        return real(project, kind)
+
+    screen.engine.videos = videos
+    rev = talk.reel.rev
+    with ThreadPoolExecutor(5) as pool:
+        first = pool.submit(screen.get, "/reels")
+        assert begun.wait(10)
+        rows = [pool.submit(screen.get, "/reels") for _ in range(4)]
+        time.sleep(0.3)  # all of them are waiting
+        talk.edit({"op": "cut", "clip": "c1", "from": "w1", "to": "w2"})
+        go_on.set()
+        assert first.result()["reels"][0]["rev"] == rev, "it was read before the edit"
+        late = screen.get("/reels")["reels"][0]
+        assert [row.result()["reels"][0]["rev"] for row in rows] == [rev + 1] * 4
+    assert late["rev"] == rev + 1
+    assert len(asked) <= 3, "each window has the list made anew"
 
 
 # --- edits by hand ----------------------------------------------------------------------------
@@ -973,6 +1061,58 @@ def test_music_is_set_when_the_end_is_said_again(screen, talk, monkeypatch):
     assert talk.reel.data["music"]["file"].endswith(".mp3")
 
 
+def sent(screen, bench, content: bytes, name: str, choice: str) -> tuple[str, dict]:
+    """A file chosen once: whatever is asked again within this choice is a repetition."""
+    path = f"/reel/{bench.project.id}/upload"
+    facts = {"name": name, "size": len(content), "mark": mark_of(content)}
+    begun = screen.post(path, facts)
+    if begun["have"] < len(content):
+        data = base64.b64encode(content).decode()
+        screen.post(f"{path}/{begun['upload']}", {"at": 0, "data": data})
+    end = f"{path}/{begun['upload']}/end"
+    return end, screen.post(end, {"choice": choice})
+
+
+def test_music_taken_out_does_not_return_when_the_answer_was_lost(screen, talk):
+    """The page has not heard that the song is there and asks again; the person has removed it."""
+    song = b"a song" * 100
+    end, _ = sent(screen, talk, song, "song.mp3", "first")
+    talk.edit({"op": "set", "music": None}, by="person")
+    screen.post(end, {"choice": "first"})
+    assert "music" not in talk.reel.data
+    sent(screen, talk, song, "song.mp3", "first")  # after a longer break from its beginning
+    assert "music" not in talk.reel.data
+    sent(screen, talk, song, "song.mp3", "second")
+    assert "music" in talk.reel.data, "the person has dropped the same song once more"
+    talk.edit({"op": "set", "music": None}, by="person")
+    for choice in ("first", "second"):  # two windows, and neither has heard its answer
+        screen.post(end, {"choice": choice})
+        assert "music" not in talk.reel.data, choice
+
+
+def test_a_file_is_not_sent_again_when_hermes_was_closed_while_taking_it_in(screen, stock):
+    """Half a gigabyte had come, and its copy into the project was cut off."""
+    content = b"0123456789" * 30_000
+    send(screen, stock, content, upto=len(content))
+    inbox = stock.project.folder / "inbox"
+    (upload,) = (path for path in inbox.iterdir() if not path.suffix)
+    upload.replace(upload.with_name(f"{upload.name}.mp4"))  # as it is called while it is taken in
+    done = send(screen, stock, content)
+    assert (done["started"], done["new"]) == (len(content), True), "not a byte is sent again"
+    assert [path.suffix for path in inbox.iterdir()] == [".json"]
+
+
+def test_a_stop_is_for_the_work_that_the_person_has_seen(screen, talk):
+    going = {"kind": "draft", "state": "run", "rev": talk.reel.rev}
+    screen.engine.write(talk.project, **going, launch="aa")
+    seen = look(screen, talk)["work"]["launch"]
+    screen.engine.write(talk.project, **{**going, "kind": "prepare"}, launch="bb")
+    path = f"/reel/{talk.project.id}/stop"
+    assert screen.post(path, {"launch": seen})["refused"]["code"] == "not_that"
+    assert look(screen, talk)["work"]["state"] == "run"
+    assert screen.post(path, {"launch": "bb"})["reel"]["work"]["state"] == "stopped"
+
+
 def taking(screen, talk):
     """The engine takes a file in by itself, whatever has happened to the edits of the page."""
     from reelsmaker.ops import edit
@@ -1092,6 +1232,50 @@ def test_a_word_that_may_be_a_name_is_marked_until_somebody_decides(screen, empt
     assert word["doubt"] and word["other"]["other"] == "шум.", "both questions stay"
     empty.edit({"op": "caption", "clip": "c1", "words": ["w3"], "text": "Zoom."})
     assert not any(word.get("doubt") for word in shown())
+
+
+def test_a_name_is_settled_in_the_studio_once_for_all_its_places(screen, empty):
+    said = "Нужен зум. Снова зум. Скачай оттуда".split()
+    words = [(text, i * 0.4, i * 0.4 + 0.3) for i, text in enumerate(said)]
+    file = {"file": "sources/s1.mp4", "sha256": "a" * 64, "kind": "video", "frames": 90}
+    empty.edit(
+        {"op": "set", "lang": "ru"},
+        {"op": "add_source", **file, "transcript": empty.project.write_transcript(words)},
+        {"op": "add_clip", "src": "s1", "from": "w1", "to": "w6", "after": "end"},
+    )
+    shown = look(screen, empty)["clips"][0]["words"]
+    assert [word.get("maybe") for word in shown] == [None, "Zoom", None, "Zoom", None, None]
+    for name in ({"YouTube": True}, {"Zoom": None}, {"Zoom": True, "YouTube": True}, {}, "Zoom"):
+        answer = by_hand(screen, empty, {"op": "set", "meant": name})
+        assert answer["refused"]["code"] == "refused", "only what is asked there"
+    reel = by_hand(screen, empty, {"op": "set", "meant": {"Zoom": True}})["reel"]
+    shown = reel["clips"][0]["words"]
+    assert [word["text"] for word in shown if word["text"].startswith("Zoom")] == ["Zoom.", "Zoom."]
+    assert not any(word.get("maybe") or word.get("doubt") for word in shown)
+    assert reel["last"]["changes"] == [{"op": "set", "fields": {"meant": {"Zoom": True}}}]
+
+
+def test_the_studio_asks_about_every_word_that_the_answer_will_change(screen, empty):
+    """The word that told of a lens was cut out: the captions no longer know that it was one."""
+    said = "Нужен зум. Это зум объектива".split()
+    words = [(text, i * 0.4, i * 0.4 + 0.3) for i, text in enumerate(said)]
+    file = {"file": "sources/s1.mp4", "sha256": "a" * 64, "kind": "video", "frames": 90}
+    empty.edit(
+        {"op": "set", "lang": "ru"},
+        {"op": "add_source", **file, "transcript": empty.project.write_transcript(words)},
+        {"op": "add_clip", "src": "s1", "from": "w1", "to": "w5", "after": "end"},
+    )
+
+    def asked():
+        shown = look(screen, empty)["clips"][0]["words"]
+        return {word["id"] for word in shown if word.get("maybe")}
+
+    assert asked() == {"w2"}, "a lens is no question"
+    empty.edit({"op": "cut", "clip": "c1", "from": "w5", "to": "w5"})
+    told = asked()
+    empty.edit({"op": "set", "meant": {"Zoom": True}})
+    fixes = empty.reel.data["captions"]["edits"]
+    assert told == {word for fix in fixes for word in fix["words"]}
 
 
 def test_the_words_of_a_second_model_are_shown_and_taken_by_hand(screen, talk):
@@ -1392,14 +1576,14 @@ def test_a_reel_with_a_half_written_note_is_called_damaged_when_it_is_opened(
 
 def test_a_reel_removed_while_the_list_is_made_does_not_hide_the_others(screen, talk, monkeypatch):
     gone = screen.post("/reels")["id"]
-    real = screen.backend.view.describe
+    real = screen.engine.status
 
-    def describe(project, engine, seen):
+    def status(project):
         if project.folder.name == gone:
             shutil.rmtree(project.folder)
-        return real(project, engine, seen)
+        return real(project)
 
-    monkeypatch.setattr(screen.backend.view, "describe", describe)
+    monkeypatch.setattr(screen.engine, "status", status)
     rows = [row["id"] for row in screen.get("/reels")["reels"]]
     assert rows == [talk.project.id]
 

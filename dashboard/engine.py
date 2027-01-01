@@ -64,8 +64,8 @@ class Engine:
         ):
             raise jobs.Told("Other work on this reel is going on.", "other_work")
 
-    def stop(self, project: Project) -> None:
-        jobs.stop(project)
+    def stop(self, project: Project, launch: str = "") -> None:
+        jobs.stop(project, launch=launch)
 
     def videos(self, project: Project, kind: str) -> dict[int, Path]:
         """Finished files of one kind by the revision whose edit they show.
@@ -91,16 +91,18 @@ class Engine:
         return jobs.font_has_come(project, reel)
 
     def doubts(self, project: Project, source_id: str) -> set[str]:
-        """Words that the recogniser was not sure of, and those that may be a name or not."""
+        """Words that the recogniser was not sure of."""
         known = jobs.analysis(project, source_id) or {}
-        doubts = {word for word, _ in known.get("unsure", [])}
-        reel = project.load()
-        if transcript := reel.sources[source_id].get("transcript"):
-            words = project.transcript(transcript).words
-            for name, run in names_in(project, reel.data, words):
-                if not name.sure:
-                    doubts |= {word.id for word in run}
-        return doubts
+        return {word for word, _ in known.get("unsure", [])}
+
+    def maybe(self, project: Project, reel: Reel, clip: dict) -> dict[str, str]:
+        """Words of a clip that may be a name or not: {the word: the name}. Within the clip, as
+        the captions are written: what was cut out of it says nothing there."""
+        if "from" not in clip:
+            return {}
+        lo, hi = reel.units(clip)
+        found = names_in(project, reel.data, reel.words_of(clip).words[lo:hi])
+        return {word.id: name.name for name, run in found if not name.sure for word in run}
 
     def otherwise(self, project: Project, reel: Reel, source_id: str) -> list[dict]:
         """Where a second model has heard other words: {words, heard, other}."""
@@ -194,6 +196,13 @@ class Engine:
             names = [name for name in names if not (NO_NAME.fullmatch(name) or is_link(name))]
             out[source["id"]] = list(dict.fromkeys(names))
         return out
+
+    def lost(self, project: Project) -> list[dict]:
+        """Files that did not come by their links."""
+        return jobs.lost(project)
+
+    def forget_lost(self, project: Project, lost_id: str) -> None:
+        jobs.found_again(project, lost_id)
 
     def stills(self, project: Project, wanted: list[tuple[Path, int | str, Path]]) -> None:
         """Write small pictures: (source, its frame, the JPEG to write) for each. After the frame
