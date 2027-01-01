@@ -1,6 +1,6 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon, nameOf, said } from './bits.jsx'
-import { allWords, clock as clockText, describe, dropClip, find, hasCard, marks, moveOver, plan, restoring, shiftClip, shiftMusic, shots, stepOver, tenths, textOf, trimClip } from './model.js'
+import { allWords, clock as clockText, describe, dropClip, find, hasCard, LOUD, marks, moveOver, plan, restoring, shiftClip, shiftMusic, shots, stepOver, tenths, textOf, toneOf, trimClip } from './model.js'
 import { Player, seekKeys, useClock, useSeekBar, useStill } from './player.jsx'
 import { Read } from './tabs.jsx'
 
@@ -54,7 +54,7 @@ function Block({ item, id, from, to, length, label, name, selected, changed, edi
 }
 
 function ClipBlock({ studio, clip, ...rest }) {
-  const url = useStill(studio.net, studio.reel.id, { src: clip.src, frame: clip.first + Math.floor(Math.min(20, clip.n / 2)) }) // the one the storyboard has asked for already
+  const url = useStill(studio.net, studio.reel.id, { src: clip.src, frame: clip.first + Math.floor(Math.min(20, clip.n / 2)), shade: clip.shade }) // the one the storyboard has asked for already
   return <Block {...rest} back={url ? { backgroundImage: `url(${url})` } : undefined} />
 }
 
@@ -64,7 +64,7 @@ export function Manual({ studio, note, selected, select, zoom, setZoom, edit, ma
   const [hint, setHint] = useState('')
   open.current = editable
   const wave = useWave(reel, video), length = Math.max(1, reel.length), item = find(reel, selected)
-  const changed = useMemo(() => new Set((dirty ? reel.last?.changes ?? [] : []).map(each => each.op === 'set' ? 'music' : each.clip ?? each.insert ?? each.scene)), [reel, dirty])
+  const changed = useMemo(() => new Set((dirty ? reel.last?.changes ?? [] : []).map(each => each.op === 'set' ? 'music' in (each.fields ?? {}) && 'music' : each.clip ?? each.insert ?? each.scene)), [reel, dirty])
   const seek = useSeekBar(clock, length), second = useClock(clock, now => Math.floor(now.frame / 30))
   const card = hasCard(reel) && find(reel, reel.scenes.find(scene => scene.fixed === 'end')?.id)
 
@@ -174,7 +174,7 @@ export function Manual({ studio, note, selected, select, zoom, setZoom, edit, ma
   }
   return <div className={`man ${editable ? '' : 'lock'}`}>{note}
     <div className="man-top"><div className="man-pl"><Player {...studio} big /></div>
-      <Inspector studio={studio} item={item} edit={edit} nudge={nudge} mark={mark} />
+      <Inspector studio={studio} item={item} select={select} edit={edit} nudge={nudge} mark={mark} />
       <div className="man-side"><Read studio={studio} side edit={edit} onCut={pick} /></div></div>
     <div className="trans"><Transport studio={studio} /><span className="sp" />
       <button className="play" onClick={() => setZoom(Math.max(1, zoom / 2))} disabled={zoom <= 1} aria-label={t('smaller')}><Icon name="minus" /></button><button className="play" onClick={() => setZoom(Math.min(8, zoom * 2))} disabled={zoom >= 8} aria-label={t('larger')}><Icon name="plus" /></button></div>
@@ -196,9 +196,10 @@ export function Strip({ studio }) {
     {shots(reel).map(shot => <span className="s" key={`${shot.id}-${shot.start}`} data-k={shot.card ? 'scene' : reel.inserts.some(insert => insert.id === shot.id) ? 'insert' : ''} style={{ left: `calc(${(shot.start / reel.length) * 100}% + 1px)`, width: `calc(${((shot.end - shot.start) / reel.length) * 100}% - 2px)` }} />)}<div className="head" ref={head} /></div>
 }
 
-function Inspector({ studio, item, edit, nudge, mark }) {
-  const { t, reel, editable, lang, offline, agentBusy, phase } = studio
-  if (!item) return <div className="insp"><h3>{t(editable ? 'move' : 'lookOnly')}</h3><p className="long">{t(editable ? 'moveText' : offline ? 'lockedOffline' : !reel.clips.length ? 'lockedEmpty' : agentBusy && phase !== 'work' && phase !== 'render' ? 'busyAgent' : 'lockedWork')}</p></div>
+function Inspector({ studio, item, select, edit, nudge, mark }) {
+  const { t, reel, editable, lang, offline, agentBusy, phase } = studio, [open, setOpen] = useState(false)
+  const colour = <Colour studio={studio} item={item} edit={edit} open={open} setOpen={setOpen} whole={() => select(null)} />
+  if (!item) return <div className="insp">{reel.clips.length > 0 && colour}<h3>{t(editable ? 'move' : 'lookOnly')}</h3><p className="long">{t(editable ? 'moveText' : offline ? 'lockedOffline' : !reel.clips.length ? 'lockedEmpty' : agentBusy && phase !== 'work' && phase !== 'render' ? 'busyAgent' : 'lockedWork')}</p></div>
   const name = nameOf(t, item), long = tenths(item.end - item.start, lang), span = `${clockText(item.start)}–${clockText(item.end)}, ${t('seconds', long)}`
   const write = <button className="link" onClick={() => mark(item.start, item.type === 'cut' ? `${t('cutPiece', tenths(item.n, lang))}${item.text ? ` «${item.text}»` : ''}: ` : `${name}: `, true)}>{t('write')}</button>
   const step = (by, label, icon) => { const change = nudge(item.id, by); return <button className="btn sm sq" disabled={!editable || !change} onClick={() => edit(change)} aria-label={t(label)}><Icon name={icon} /></button> }
@@ -210,7 +211,7 @@ function Inspector({ studio, item, edit, nudge, mark }) {
     }
     const only = reel.clips.length < 2
     return <div className="insp"><h3>{name}</h3><span className="mono">{span}</span>{item.kind !== 'photo' && edge(0, 'begin', 'startLater', 'startEarlier')}{edge(1, 'end', 'endEarlier', 'endLater')}
-      <div className="row">{step(-1, 'earlier', 'left')}{step(1, 'later', 'right')}<button className="btn sm" data-act="cut" disabled={!editable || only} title={only ? t('lastOne') : undefined} onClick={() => edit({ op: 'cut', clip: item.id })}>{t('cut')}</button></div>{write}</div>
+      <div className="row">{step(-1, 'earlier', 'left')}{step(1, 'later', 'right')}<button className="btn sm" data-act="cut" disabled={!editable || only} title={only ? t('lastOne') : undefined} onClick={() => edit({ op: 'cut', clip: item.id })}>{t('cut')}</button></div>{colour}{write}</div>
   }
   if (item.type === 'cut') return <div className="insp">{reel.cuts.filter(cut => cut.at === item.at).map(cut => <div className="piece" key={cut.id}><h3>{t(cut.clip ? 'pausePiece' : 'cutPiece', tenths(cut.n, lang))}</h3>{cut.why && <span className="mono">{said(t, 'why', cut.why)}</span>}{cut.text && <p>«{cut.text}»</p>}
     <div><button className="btn sm" data-act="restore" disabled={!editable} onClick={() => edit(restoring(cut))}>{t('restore')}</button></div></div>)}{write}</div>
@@ -218,20 +219,39 @@ function Inspector({ studio, item, edit, nudge, mark }) {
     <div className="row">{step(-1, 'startEarlier', 'left')}{step(1, 'startLater', 'right')}<button className="btn sm" data-act="mute" disabled={!editable} onClick={() => edit({ op: 'set', music: null })}>{t('noMusic')}</button></div>{write}</div>
   if (item.fixed) return <div className="insp"><h3>{name}</h3><span className="mono">{t('seconds', long)} {item.fixed === 'end' ? t('afterReel') : ''}</span>{item.text && <p>«{item.text.replace(/\n/g, ' ')}»</p>}{write}</div>
   const words = textOf(allWords(reel).filter(word => word.start >= item.start - 1 && word.start < item.end))
-  return <div className="insp"><h3>{name}</h3><span className="mono">{span}</span>{item.text && <p>«{item.text.replace(/\n/g, ' ')}»</p>}<p>{words ? t('holds', words) : t('holdsFrames')}</p><div className="row">{step(-1, 'earlier', 'left')}{step(1, 'later', 'right')}</div>{write}</div>
+  return <div className="insp"><h3>{name}</h3><span className="mono">{span}</span>{item.text && <p>«{item.text.replace(/\n/g, ' ')}»</p>}<p>{words ? t('holds', words) : t('holdsFrames')}</p><div className="row">{step(-1, 'earlier', 'left')}{step(1, 'later', 'right')}</div>{item.type === 'insert' && colour}{write}</div>
 }
 
-function Level({ t, level, editable, edit }) {
-  const [now, setNow] = useState(level), timer = useRef(0), sent = useRef(false)
-  useEffect(() => setNow(level), [level])
+const TONES = ['warmth', 'tint', 'saturation', 'brightness', 'contrast']
+
+// The colour of a clip or an insert; of the whole reel when nothing is chosen. What one of them has
+// of its own stands above the reel's, so its knobs begin where the reel's stand.
+function Colour({ studio, item, edit, open, setOpen, whole }) {
+  const { t, reel, editable } = studio, own = (item ?? reel).color ?? {}, under = item ? reel.color ?? {} : {}, now = { ...under, ...own }
+  const box = useRef(null)
+  // the knobs of a clip would open below the edge of the panel, where nobody looks for them
+  useEffect(() => { if (open) box.current.parentElement.scrollTop = box.current.offsetTop - box.current.parentElement.offsetTop }, [open, item?.id])
+  const send = color => edit(!item ? { op: 'set', color } : item.type === 'clip' ? { op: 'look', clip: item.id, color } : { op: 'change_insert', insert: item.id, color })
+  return <details className="colour" data-of={item?.id ?? 'reel'} ref={box} open={open} onToggle={event => setOpen(event.currentTarget.open)}><summary>{t(item ? 'colour' : 'colourAll')}{Object.keys(own).length > 0 && <i />}</summary>
+    <label className="tick"><input type="checkbox" checked={Boolean(now.auto)} disabled={!editable} onChange={event => send({ auto: toneOf(event.target.checked, under.auto) })} />{t('tones.auto')}</label>
+    {TONES.map(name => <Knob key={`${item?.id}/${name}`} name={t(`tones.${name}`)} said={value => (value > 0 ? `+${value}` : value < 0 ? `−${-value}` : '0')} min={-100} max={100} value={now[name] ?? 0} editable={editable} send={value => send({ [name]: toneOf(value, under[name]) })} />)}
+    <button className="btn sm" data-act="plain" disabled={!editable || !Object.keys(own).length} onClick={() => send(null)}>{t(item && Object.keys(under).length ? 'colourAsReel' : 'colourAsFilmed')}</button>
+    {item && <button className="link" data-act="whole" onClick={whole}>{t('colourAll')}</button>}</details>
+}
+
+const Level = ({ t, level, editable, edit }) => <Knob name={t('level')} said={value => t('db', value)} min={LOUD[0]} max={LOUD[1]} value={level} editable={editable} send={value => edit({ op: 'set', music: { level: value } })} />
+
+function Knob({ name, said, min, max, value, editable, send }) {
+  const [now, setNow] = useState(value), timer = useRef(0), sent = useRef(false)
+  useEffect(() => setNow(value), [value])
   // Once for every move of the hand. Refused, the slider goes back: left as it was, it would send
-  // the same level again as soon as the person presses anything else.
+  // the same number again as soon as the person presses anything else.
   const save = async () => {
     clearTimeout(timer.current)
-    if (now === level || sent.current) return
-    if (!editable) return setNow(level) // the agent has begun its work meanwhile
+    if (now === value || sent.current) return
+    if (!editable) return setNow(value) // the agent has begun its work meanwhile
     sent.current = true
-    if (!(await edit({ op: 'set', music: { level: now } }))) setNow(level)
+    if (!(await send(now))) setNow(value)
     sent.current = false
   }
   // the keys go one step at a time: five presses are one edit, not five
@@ -239,5 +259,5 @@ function Level({ t, level, editable, edit }) {
   last.current = save
   const later = () => { clearTimeout(timer.current); timer.current = setTimeout(() => last.current(), 600) }
   useEffect(() => () => clearTimeout(timer.current), [])
-  return <label>{t('level')}: {t('db', now)}<input type="range" min={-40} max={-4} value={now} disabled={!editable && !sent.current} onChange={event => setNow(+event.target.value)} onPointerUp={save} onKeyUp={later} onBlur={save} /></label>
+  return <label>{name}: {said(now)}<input type="range" min={min} max={max} value={now} disabled={!editable && !sent.current} onChange={event => setNow(+event.target.value)} onPointerUp={save} onKeyUp={later} onBlur={save} /></label>
 }

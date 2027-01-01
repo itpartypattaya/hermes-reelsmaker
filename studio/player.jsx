@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Icon } from './bits.jsx'
-import { clamp, contentOf, FPS, pictureAt, plan, spanAt, standing, withCard } from './model.js'
+import { clamp, contentOf, FPS, pictureAt, plan, sameColour, spanAt, standing, withCard } from './model.js'
 import { createStage } from '../stage/stage.ts'
 
 // The place in the reel. It changes 30 times a second, so it lives beside React: only what depends
@@ -43,14 +43,14 @@ function useScale(box, layer) {
 const LATE = 10 // times that a picture is asked for, over some six minutes: the machine may be busy
 
 export function useStill(net, reel, place, late = 0) {
-  const key = place ? `${place.src}/${place.frame}` : ''
+  const key = place ? `${place.src}/${place.frame}/${place.shade ?? ''}` : ''
   const [found, setFound] = useState({ reel: '', key: '', url: '' })
   useEffect(() => {
-    if (!key) return
+    if (!key) return setFound(none => (none.url ? { reel: '', key: '', url: '' } : none)) // it would stand for another moment later
     let live = true, tries = 0, timer = 0
-    const [source, frame] = key.split('/')
+    const [source, frame, shade] = key.split('/')
     const show = url => live && setFound({ reel, key, url })
-    const ask = () => net.still(reel, source, +frame).then(show, error => {
+    const ask = () => net.still(reel, source, +frame, shade).then(show, error => {
       if (live && error.later && ++tries < LATE) timer = setTimeout(ask, Math.min(60000, 2500 * 2 ** tries))
       // Until the libraries are here, however long that takes: the answer costs the machine nothing.
       else if (live && error.code === 'no_libraries') timer = setTimeout(ask, 5000)
@@ -98,10 +98,11 @@ export function Player({ net, reel, clock, video, loading, fontReady, t, childre
   const content = contentOf(reel)
   const spans = useMemo(() => (video ? withCard(plan(reel.clips, video.pieces), reel, video) : []), [content, video])
   const playing = useClock(clock, now => now.playing)
-  const covered = useClock(clock, now => Boolean(spanAt(spans, now.frame)?.from != null))
+  const covered = useClock(clock, now => spanAt(spans, now.frame)?.from != null && (now.playing || sameColour(reel, video, now.frame)))
+  const stands = useClock(clock, now => spanAt(spans, now.frame)?.from != null)
   const place = useClock(clock, now => { const seen = covered ? null : pictureAt(reel, now.frame); return seen && now.playing ? holdOf(reel, seen, now.frame) : seen && placeKey(seen, seen.frame) })
-  const [source, frame, fit, aim] = (place ?? '').split('/')
-  const still = useStill(net, reel.id, source ? { src: source, frame: +frame } : null, 90)
+  const [source, frame, fit, aim, shade] = (place ?? '').split('/')
+  const still = useStill(net, reel.id, source ? { src: source, frame: +frame, shade } : null, 90)
   useScale(box, layer)
 
   useEffect(() => {
@@ -152,9 +153,11 @@ export function Player({ net, reel, clock, video, loading, fontReady, t, childre
     return () => { live = false; cancelAnimationFrame(timer); element?.pause() }
   }, [playing, spans, reel.length, video?.url])
 
+  // Another colour has to be drawn first: until then the moment stands as the video has it.
+  const shown = covered || (stands && !still)
   return <div className="pl" ref={box} data-live="" data-playing={playing || undefined}>
     {still && !covered && <img alt="" src={still} style={standing({ fit, aim: aim?.split(',').map(Number) }, reel.stage)} />}
-    {video && <video ref={film} src={video.url} playsInline preload="auto" style={{ visibility: covered ? 'visible' : 'hidden' }} />}
+    {video && <video ref={film} src={video.url} playsInline preload="auto" style={{ visibility: shown ? 'visible' : 'hidden' }} />}
     <div className="gr" ref={layer} aria-hidden="true" />
     {loading != null && <span className="tag old">{t('videoLoading', loading)}</span>}
     {children}
@@ -169,7 +172,7 @@ function holdOf(reel, seen, frame) {
   const first = insert ? insert.in : clip ? clip.first : seen.frame
   return placeKey(seen, first)
 }
-const placeKey = (seen, frame) => `${seen.src}/${frame}/${seen.fit ?? 'cover'}/${(seen.aim ?? [0.5, 0.5]).join()}`
+const placeKey = (seen, frame) => `${seen.src}/${frame}/${seen.fit ?? 'cover'}/${(seen.aim ?? [0.5, 0.5]).join()}/${seen.shade ?? ''}`
 
 export function useSeekBar(clock, length) {
   return event => {

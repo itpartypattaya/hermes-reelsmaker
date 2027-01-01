@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { describe, dropClip, marks, moveOver, pictureAt, plan, shiftClip, shiftMusic, short, shots, standing, stepOver, textOf, trimClip, withCard, written } from '../model.js'
+import { describe, dropClip, marks, moveOver, pictureAt, plan, sameColour, shiftClip, shiftMusic, short, shots, standing, stepOver, textOf, toneOf, trimClip, withCard, written } from '../model.js'
 import { STRINGS } from '../strings.js'
 
 // c1: words w1..w4 of s1; c2: a silent shot; c3: words w9..w11 of s1. 10 frames a word.
@@ -304,4 +304,31 @@ test('hidden captions are one place to give back, with all their words', () => {
   ]
   assert.deepEqual(written(words).map(each => each.hidden ?? each.id), ['w1', ['w2', 'w3', 'w4'], 'w5', ['w6']])
   assert.deepEqual(written(words.slice(1, 3)).map(each => each.hidden), [['w2', 'w3', 'w4']])
+})
+
+test('a still picture is shown while the video has another colour', () => {
+  const clip = { clip: 'c1', src: 's1', first: 10, at: 0, n: 60, shade: '20.0.0.0.0' }
+  const reel = { clips: [clip], inserts: [{ id: 'i1', start: 30, end: 40, shade: '' }] }
+  const video = { pieces: [{ ...clip, shade: '20.0.0.0.0' }], shades: { i1: '' } }
+  assert.ok(sameColour(reel, video, 5))
+  assert.ok(sameColour(reel, video, 35))
+  const old = { pieces: [{ ...clip, shade: '' }], shades: { i1: '5.0.0.0.0' } }
+  assert.ok(!sameColour(reel, old, 5))
+  assert.ok(!sameColour(reel, old, 35), 'an insert has a colour of its own')
+  assert.ok(sameColour(reel, old, 80), 'the card after the last clip has none')
+  assert.equal(pictureAt(reel, 5).shade, '20.0.0.0.0')
+})
+
+test('a zero is sent only where it takes away what the reel has', () => {
+  assert.equal(toneOf(0, undefined), null)
+  assert.equal(toneOf(0, 20), 0)
+  assert.equal(toneOf(-15, undefined), -15)
+  assert.equal(toneOf(false, true), false)
+})
+
+test('an edit of the colour is told in words', () => {
+  const t = key => key
+  assert.equal(describe(t, [{ op: 'set', fields: { color: { warmth: 5 } } }]), 'colourOfReel')
+  assert.equal(describe(t, [{ op: 'set', fields: { color: null } }]), 'colourGone')
+  assert.equal(describe(t, [{ op: 'look', clip: 'c1', color: true }]), 'colourOfOne')
 })

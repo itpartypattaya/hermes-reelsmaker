@@ -33,6 +33,7 @@
 | `reelsmaker/letters.py` | scripts without spaces between words, like Chinese, Japanese and Thai: where a space goes, how long a text is |
 | `reelsmaker/repeats.py`, `cutting.py` | repeated takes, phrases, the offered cut |
 | `reelsmaker/faces.py`, `framing.py` | where the faces are, what part of the film is shown and how the camera moves |
+| `reelsmaker/color.py` | the colour: what is set, what the light of a film needs, the one filter that all pictures go through |
 | `reelsmaker/brand.py`, `fonts.py` | brands and their rules, the letters a font has |
 | `reelsmaker/texts.py` | what is written in the picture, in which font and when |
 | `reelsmaker/noto.py` | writing that Inter does not have: which Noto Sans it needs, its download |

@@ -18,7 +18,7 @@ from .letters import SIGN
 SCHEMA = 1
 
 # What a task of the instruction may point at besides the ids of clips, scenes and inserts.
-REEL_FIELDS = ("lang", "brand", "layout", "max_frames", "captions", "cover", "music")
+REEL_FIELDS = ("lang", "brand", "layout", "max_frames", "captions", "cover", "music", "color")
 
 
 class Invalid(ValueError):
@@ -186,6 +186,15 @@ def address(value: Any, where: str) -> None:
         clip_address(value, where)
 
 
+def tone(value: Any, where: str) -> None:
+    whole(value, where)
+    if not -100 <= value <= 100:
+        raise Invalid(f"{where}: goes from -100 to 100, 0 is as filmed, got {value!r}")
+
+
+# What each means is told in `color.py`. `auto`: chosen by what the film itself needs.
+COLOR = {"auto": flag, "warmth": tone, "tint": tone}
+COLOR |= {"saturation": tone, "brightness": tone, "contrast": tone}
 LOOK = {
     # `over`: the frames of the source that the zoom was made for. A divided clip keeps them, so
     # its second half goes on from where the first one stopped.
@@ -193,6 +202,7 @@ LOOK = {
     "fit": one_of("cover", "contain"),
     "move": one_of("none", "push"),
     "sound": one_of("on", "off"),
+    "color": shape({}, COLOR),
     "speed": one_of(1),
 }
 CLIP = {"id": ident, "src": ident, "in": frame, "out": frame, "trim": pair_of(whole)}
@@ -241,7 +251,7 @@ REEL = shape(
         "inserts": list_of(
             shape(
                 {"id": ident, "src": ident, "in": frame, "out": frame, "at": clip_address},
-                {"fit": LOOK["fit"], "move": LOOK["move"], "sound": LOOK["sound"]},
+                {name: LOOK[name] for name in ("fit", "move", "sound", "color")},
             )
         ),
         "brief": shape(
@@ -269,6 +279,7 @@ REEL = shape(
         "max_frames": frame,
         "cover": COVER,
         "music": MUSIC,
+        "color": LOOK["color"],
         # false: no word stands out in the hook and on the cover, whatever has been chosen there.
         "accent": flag,
     },

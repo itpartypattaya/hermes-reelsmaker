@@ -723,12 +723,19 @@ def _look(draft: _Draft, args: dict) -> dict:
     if not fields:
         raise Invalid(f"name what to change: {', '.join(_LOOK_OF_CLIP)}")
     _can_sound(draft, {**clip, **fields}, f"clip {clip['id']}")
+    _recolour(clip, fields)
     for name, value in fields.items():
         clip.pop(name, None)
         if value is not None:
             clip[name] = value
     said = ", ".join(f"{name} {_look_in_words(name, value)}" for name, value in fields.items())
     return {"clip": clip["id"], "text": f"Clip {clip['id']}: {said}"}
+
+
+def _recolour(item: dict, fields: dict) -> None:
+    """A colour comes field by field, over what was set before: "still warmer" names one of them."""
+    if fields.get("color") is not None:
+        fields["color"] = _merged(item.get("color", {}), fields["color"]) or None
 
 
 def _can_sound(draft: _Draft, item: dict, what: str) -> None:
@@ -739,6 +746,11 @@ def _can_sound(draft: _Draft, item: dict, what: str) -> None:
 def _look_in_words(name: str, value: Any) -> str:
     if value is None:
         return "as usual"
+    if name == "color":
+        return ", ".join(
+            f"{tone} {'on' if number is True else 'off' if number is False else f'{number:+g}'}"
+            for tone, number in value.items()
+        )
     if name != "camera":
         return str(value)
     (a, b), focus = value["zoom"], value.get("focus", "face")
@@ -928,7 +940,11 @@ def _change_insert(draft: _Draft, args: dict) -> dict:
     draft.explicit.add(insert["id"])
     if "at" in args:
         draft.in_reel_at_once(args["at"])
-    insert.update(_without(args, "op", "insert"))
+    fields = _without(args, "op", "insert")
+    _recolour(insert, fields)
+    insert.update(fields)
+    if insert.get("color", 0) is None:
+        del insert["color"]
     if insert["src"] in draft.reel.sources:
         _can_sound(draft, insert, f"insert {insert['id']}")
     return {"insert": insert["id"], "text": f"Changed {_title(insert)}"}
@@ -977,6 +993,11 @@ def _set(draft: _Draft, args: dict) -> dict:
             if name == "cover":
                 _drop_accent(fields[name], args[name])
                 schema.accented(fields[name], name)
+    if "color" in fields:
+        _recolour(draft.data, fields)
+        # Nothing lies under it, so a zero says no more than its absence.
+        fields["color"] = {k: v for k, v in (fields["color"] or {}).items() if v} or None
+        _tell_own_colours(draft, args["color"] or {})
     draft.data.update(_merged(draft.data, fields))
     for name, value in fields.items():
         if value is None:
@@ -998,6 +1019,17 @@ def _set(draft: _Draft, args: dict) -> dict:
         "fields": sorted(_without(args, "op")),
         "text": f"Set {', '.join(_without(args, 'op'))}",
     }
+
+
+def _tell_own_colours(draft: _Draft, asked: dict) -> None:
+    own = [
+        item["id"]
+        for item in draft.data["inserts"] + [c for c in draft.order if c["id"] not in draft.off]
+        if set(asked) & set(item.get("color", {}))
+    ]
+    if own:
+        text = f"Colour set for {', '.join(own)} alone stays there as it was, above the reel's"
+        draft.notes.append(_note("own_color", own, text))
 
 
 def _track(draft: _Draft, music: dict) -> dict:
@@ -1171,7 +1203,7 @@ def _mark_for_recheck(before: Reel, after: Reel) -> list[str]:
 def _signatures(reel: Reel) -> dict[str, Any]:
     """For everything a task may point at: what a viewer sees of it, except its time."""
     data = reel.data
-    everywhere = [data.get(name) for name in ("lang", "brand", "layout", "accent")]
+    everywhere = [data.get(name) for name in ("lang", "brand", "layout", "accent", "color")]
     everywhere += [data["captions"].get(name) for name in ("style", "highlight")]
     signatures: dict[str, Any] = {name: data.get(name) for name in REEL_FIELDS}
     accent = schema.cover_accent(data)  # may come from the hook
@@ -1215,8 +1247,8 @@ _CAMERA = schema.shape(
     {"zoom": schema.pair_of(schema.closeness)},
     {"focus": schema.one_of("face", "center", "left", "right")},
 )
-_LOOK_OF_CLIP = {**{name: LOOK[name] for name in ("fit", "move", "sound")}, "camera": _CAMERA}
-_LOOK_OF_INSERT = {name: LOOK[name] for name in ("fit", "move", "sound")}
+_LOOK_OF_INSERT = {name: LOOK[name] for name in ("fit", "move", "sound", "color")}
+_LOOK_OF_CLIP = {**_LOOK_OF_INSERT, "camera": _CAMERA}
 # Checked as the titles are, and like them not in a file: an older one has to open.
 _COVER_FIELDS = {"at": schema.POINT, "text": schema.lines(4), "small": schema.lines(1)}
 _COVER_FIELDS["accent"] = schema.text
@@ -1231,6 +1263,7 @@ _MUSIC = schema.shape(
         "skip": schema.frame,
     },
 )
+_RECOLOUR = _or_null(schema.shape({}, {k: _or_null(v) for k, v in schema.COLOR.items()}))
 _STATE = schema.one_of("todo", "done", "failed")
 _TASK = {"state": _STATE, "by": schema.list_of(schema.name), "why": schema.text}
 
@@ -1264,7 +1297,10 @@ OPS: dict[str, tuple[Callable[[_Draft, dict], dict], Callable]] = {
         _look,
         _args(
             {"clip": schema.ident},
-            {name: _or_null(check) for name, check in _LOOK_OF_CLIP.items()},
+            {
+                **{name: _or_null(check) for name, check in _LOOK_OF_CLIP.items()},
+                "color": _RECOLOUR,
+            },
         ),
     ),
     "cut": (_cut, _args({"clip": schema.ident}, {**_RANGE, "why": schema.text})),
@@ -1329,6 +1365,7 @@ OPS: dict[str, tuple[Callable[[_Draft, dict], dict], Callable]] = {
                 "out": schema.frame,
                 "at": schema.clip_address,
                 **_LOOK_OF_INSERT,
+                "color": _RECOLOUR,
             },
         ),
     ),
@@ -1350,6 +1387,7 @@ OPS: dict[str, tuple[Callable[[_Draft, dict], dict], Callable]] = {
                     schema.shape({}, {k: _or_null(v) for k, v in _COVER_FIELDS.items()})
                 ),
                 "music": _or_null(_MUSIC),
+                "color": _RECOLOUR,
             },
         ),
     ),

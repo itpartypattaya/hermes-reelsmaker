@@ -253,6 +253,16 @@ def hand(bench: Bench) -> None:
     now = raw("music")["level"]
     ok("the music is quieter, by one edit", now == -25 and raw("rev") == rev + 1, str(now))
 
+    bench.ask(f"/mock/agent/{reel}", [{"op": "set", "music": {"level": -50}}])
+    page.wait_for_function(  # a page at rest asks for news every few seconds
+        "document.querySelector('.insp input[type=range]').value === '-50'", timeout=15000
+    )
+    page.locator(".insp input[type=range]").focus()
+    page.keyboard.press("ArrowRight")
+    page.wait_for_timeout(1100)
+    now = raw("music")["level"]
+    ok("very quiet music goes on from where it is", now == -49, str(now))
+
     said = drag(page, ".lane[data-l=music] .blk", 160, at=0.02)
     began = raw("music").get("at", 0)
     ok(
@@ -553,6 +563,82 @@ def no_files(bench: Bench) -> None:
     page.wait_for_selector(".reel-studio[data-phase=waiting]")
     ok("a file from here lets the reel go on", True)
     page.context.close()
+
+
+WARM = """() => {
+  const img = document.querySelector('.man-pl .pl > img'), video = document.querySelector('.man-pl video')
+  const seen = getComputedStyle(video).visibility === 'visible' ? video : img
+  const one = Object.assign(document.createElement('canvas'), { width: 1, height: 1 }).getContext('2d')
+  one.drawImage(seen, 0, 0, 1, 1)
+  const [r, , b] = one.getImageData(0, 0, 1, 1).data
+  return { seen: seen.tagName, warm: r - b }
+}"""
+
+
+# Moments at which the picture stood black: neither the video nor a still of it was there.
+BLACK = """() => {
+  window.black = 0
+  const look = () => {
+    const img = document.querySelector('.man-pl .pl > img'), video = document.querySelector('.man-pl video')
+    if (!img?.naturalWidth && getComputedStyle(video).visibility !== 'visible') window.black++
+    requestAnimationFrame(look)
+  }
+  look()
+}"""
+
+
+def colour(bench: Bench) -> None:
+    reel = bench.reel()
+    raw = lambda name: bench.ask(f"/mock/file/{reel}/{name}")  # noqa: E731
+    page = bench.page(reel, "page", (1440, 900))
+    page.wait_for_selector(".pl[data-live] video")
+    page.click("[data-mode=manual]")
+    page.click(".blk[data-id=c1]")
+    page.wait_for_timeout(600)
+    before, rev = page.evaluate(WARM), raw("rev")
+    ok("the video is shown while its colour is right", before["seen"] == "VIDEO", str(before))
+    page.click(".colour summary")
+    knob = page.locator(".colour input[type=range]").first
+    page.wait_for_timeout(200)
+    panel, first = page.locator(".man-top .insp").bounding_box(), knob.bounding_box()
+    ok("the knobs open where they are seen", first["y"] + 60 < panel["y"] + panel["height"])
+    knob.focus()
+    page.evaluate(BLACK)
+    for _ in range(4):
+        page.keyboard.press("PageUp")
+    page.wait_for_timeout(1000)
+    own = next(clip.get("color") for clip in raw("clips") if clip["id"] == "c1")
+    ok("a clip gets warmer, by one edit", own["warmth"] > 0 and raw("rev") == rev + 1, str(own))
+    page.wait_for_function(f"({WARM})().seen === 'IMG'", timeout=15000)
+    page.wait_for_timeout(1500)
+    now = page.evaluate(WARM)
+    ok(
+        "the frame that stands is warmer at once",
+        now["warm"] > before["warm"] + 10,
+        f"{before} {now}",
+    )
+    ok("it is never black meanwhile", page.evaluate("window.black") == 0)
+    ok("the panel stays open", page.locator(".colour[open]").count() == 1)
+    bench.shot(page, "colour-clip")
+    page.click(".trans .play")
+    page.wait_for_timeout(500)
+    ok("it is played as the video has it", page.evaluate(WARM)["seen"] == "VIDEO")
+    page.click(".trans .play")
+    page.click("[data-act=plain]")
+    page.wait_for_timeout(600)
+    ok("one button takes it back", all("color" not in clip for clip in raw("clips")))
+    page.click("[data-act=whole]")
+    ok("the whole reel has its own knobs", page.locator(".colour[data-of=reel]").count() == 1)
+    if not page.locator(".colour[open]").count():
+        page.click(".colour summary")
+    page.click(".colour .tick input")
+    page.wait_for_timeout(600)
+    ok("the reel is corrected by itself", raw("color") == {"auto": True}, str(raw("color")))
+    ok("no mark on the music", page.locator(".blk[data-id=music][data-chg]").count() == 0)
+    bench.shot(page, "colour-reel")
+    page.click(".colour .tick input")
+    page.wait_for_timeout(600)
+    ok("and is not when the mark is taken off", raw("color") is None, str(raw("color")))
 
 
 def trouble(bench: Bench) -> None:
@@ -987,7 +1073,7 @@ return [0,...all.slice(1).map((e,i)=>Math.round(e.getBoundingClientRect().top-en
 # Text that is hard to tell from what is behind it, and text that lies over other text.
 SEEN = """()=>{const s=document.querySelector('.reel-studio .studio'),out=[],x=document.createElement('canvas').getContext('2d',{willReadFrequently:true})
 const lum=()=>[...x.getImageData(0,0,1,1).data].slice(0,3).map(v=>(v/=255)<=.04045?v/12.92:((v+.055)/1.055)**2.4).reduce((s,v,i)=>s+v*[.2126,.7152,.0722][i],0),put=c=>{x.fillStyle=c;x.fillRect(0,0,1,1)}
-const boxes=[],w=document.createTreeWalker(s,4);while(w.nextNode()){const t=w.currentNode,e=t.parentElement;if(!t.data.trim()||e.closest('.pl,.offstage,.scroll,button:disabled'))continue
+const boxes=[],w=document.createTreeWalker(s,4);while(w.nextNode()){const t=w.currentNode,e=t.parentElement;if(!t.data.trim()||e.closest('.pl,.offstage,.scroll,button:disabled')||!e.checkVisibility())continue
  const c=getComputedStyle(e);if(c.visibility==='hidden')continue
  const all=[];for(let p=e;p;p=p.parentElement)all.unshift(getComputedStyle(p).backgroundColor)
  ;['white',...all].forEach(put);const back=lum();put(c.color);const front=lum(),ratio=(Math.max(back,front)+.05)/(Math.min(back,front)+.05)
@@ -1069,9 +1155,12 @@ def life(bench: Bench) -> None:
                     arg=str(bench.look(reel)["rev"]),
                 )
                 tabs = [("auto", tab) for tab in ("edit", "text", "brief", "files")]
-                for mode, tab in [*tabs, ("manual", "edit")]:
+                for mode, tab in [*tabs, ("manual", "edit"), ("manual", "colour")]:
                     page.click(f"[data-mode={mode}]")
-                    page.click(f"[data-tab={tab}]")
+                    if tab == "colour":  # stands closed under the edit that was just looked at
+                        page.click(".colour summary")
+                    else:
+                        page.click(f"[data-tab={tab}]")
                     if tab == "edit" and mode == "auto":
                         for fold in page.locator(".fold[aria-expanded=false]").all():
                             fold.click()
@@ -1155,7 +1244,9 @@ def main() -> None:
     sys.stdout.reconfigure(encoding="utf-8")
     options = argparse.ArgumentParser()
     options.add_argument("address")
-    options.add_argument("what", choices=("light", "dark", "hand", "trouble", "calm", "life"))
+    options.add_argument(
+        "what", choices=("light", "dark", "hand", "colour", "trouble", "calm", "life")
+    )
     options.add_argument("--shots", type=Path)
     given = options.parse_args()
     began = time.time()
@@ -1165,7 +1256,8 @@ def main() -> None:
         if given.what in ("light", "dark"):
             layout(bench, given.what)
         else:
-            {"hand": hand, "trouble": trouble, "calm": calm, "life": life}[given.what](bench)
+            parts = {"hand": hand, "colour": colour, "trouble": trouble, "calm": calm, "life": life}
+            parts[given.what](bench)
         ok("no errors on the page", not bench.errors, str(bench.errors[:3]))
         browser.close()
     print(f"{round(time.time() - began)} s")
