@@ -43,6 +43,7 @@ LOGOS = {".png", ".jpg", ".jpeg", ".webp", ".svg"}
 LARGEST = 12 << 20  # bytes of a font or a logo
 LOGO_BOX = (800, 400)
 RULES = 20_000  # letters
+KEPT = re.compile(r"aux|con|nul|prn|(com|lpt)[0-9]")  # no folder of Windows is called so
 
 
 class BadBrand(ProjectError):
@@ -102,6 +103,8 @@ def folder(home: Path, slug: str) -> Path:
         raise BadBrand(str(error)) from error
     if slug == "default":  # the file beside the brands that names the one of new reels
         raise BadBrand("A brand cannot be called default, give it a name of its own.")
+    if KEPT.fullmatch(slug):  # on any machine: a brand is carried from one to another
+        raise BadBrand(f"Windows keeps the name {slug} for itself, take a longer one.")
     return home / "brands" / slug
 
 

@@ -190,6 +190,27 @@ def test_a_list_of_files_in_the_clothes_of_a_video_is_refused(films, tmp_path):
         media.probe(listing)
 
 
+def test_a_film_of_days_in_a_small_file_is_refused(empty, films, tmp_path):
+    """Two seconds of picture, and the sound begins in a hundred hours. All the silence before it
+    would be read into the memory of this machine: 23 GB."""
+    odd = tmp_path / "late.mp4"
+    both = ["-i", films / "Видео 1.mp4", "-itsoffset", 360_000, "-i", films / "Видео 1.mp4"]
+    ffmpeg(*both, "-map", "0:v", "-map", "1:a", "-c", "copy", odd)
+    with pytest.raises(media.BadFile, match="late.mp4 is 100 hours long.*6 hours"):
+        media.take(empty.project, odd)
+    assert list((empty.project.folder / "sources").iterdir()) == []
+
+
+def test_a_refusal_names_the_file_of_the_person_and_no_path_of_ours(empty, tmp_path):
+    for name in ("письмо.mp3", "письмо.mp4"):
+        (tmp_path / name).write_bytes(b"#EXTM3U\n#EXTINF:2.0,\nsong.mp3\n" * 40)
+        with pytest.raises(media.BadFile) as refused:
+            media.take(empty.project, tmp_path / name)
+        said = str(refused.value)
+        assert name in said
+        assert "sources" not in said and ".part" not in said, said
+
+
 def test_a_moment_after_the_end_is_said_in_words(films):
     with pytest.raises(media.BadFile, match="shorter"):
         media.still(films / "Видео 1.mp4", 9000)
@@ -233,6 +254,14 @@ def test_a_huge_photo_is_brought_down_to_what_the_reel_can_show(tmp_path):
     image = Image.new("RGB", (6000, 8000), "gray")
     png = media.upright(photo(tmp_path, "big.jpg", image))
     assert Image.open(io.BytesIO(png)).size == (2160, 2880)
+
+
+def test_a_photo_beyond_all_measure_is_refused_in_plain_words(tmp_path, monkeypatch):
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", 1_000_000)  # Pillow refuses twice as many
+    path = photo(tmp_path, "поле.jpg", Image.new("RGB", (2000, 1500)))
+    with pytest.raises(media.BadFile, match="поле.jpg is too large a photo.*2 megapixels") as said:
+        media.upright(path)
+    assert "attack" not in str(said.value)
 
 
 def test_the_sheet_shows_every_material(empty, films, tmp_path):

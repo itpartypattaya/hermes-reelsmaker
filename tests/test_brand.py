@@ -344,6 +344,13 @@ def test_a_brand_of_our_own_moves_to_another_machine_whole(home, tmp_path):
     assert (moved["contacts"], moved["words"]) == (fields["contacts"], fields["words"])
 
 
+@pytest.mark.parametrize("name", ["aux", "con", "nul", "prn", "com1", "lpt9"])
+def test_a_name_that_windows_keeps_for_itself_is_refused(home, name):
+    with pytest.raises(brand.BadBrand, match="Windows"):
+        brand.folder(home, name)
+    assert brand.folder(home, f"{name}-tea").name == f"{name}-tea"
+
+
 def test_a_default_brand_of_the_alpha_is_still_the_default(home):
     brand.save(home, "kettle", {"colors": GREEN})
     (home / "brands" / "default").write_bytes(b"kettle")
