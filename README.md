@@ -10,7 +10,7 @@
 
 It is made for people who film themselves on a phone and do not want to open a video editor.
 
-> **An early version.** It has been tried in Hermes 1.1.2 for Windows, with an agent on the same computer and with one on a Linux server, there through Telegram too. What has not been tried yet is said [below](#not-tried-yet).
+> **Version 0.1.0**, the first full release. It has been tried in Hermes 1.1.2 for Windows, with an agent on the same computer and with one on a Linux server, there through Telegram too. What has not been tried yet is said [below](#not-tried-yet).
 
 ## What it does
 
@@ -99,7 +99,7 @@ Open it from the side menu, by "Reel Studio" in the command search, or from the 
 
 **Look which reel is open before you drop files into the Studio.** They go into that one, and it opens the last one by itself. A new reel is begun in the chat.
 
-![The Studio by hand: a player, the text and tracks for clips, titles, inserts, captions, sound and music](docs/img/studio-by-hand.png)
+![The Studio by hand: a player, the colour sliders, the text and tracks for clips, titles, inserts, captions, sound and music](docs/img/studio-by-hand.png)
 
 *Pictures of the Studio on its development page, outside Hermes Desktop, with the reel from above.*
 
@@ -136,6 +136,7 @@ A reel you want to go on with in Telegram has to be begun there: one begun in th
 ## Not tried yet
 
 - **A real reel from a link to a cloud disk.** Through Telegram a 52 MB original from a phone came by a direct link and a second clip in the chat itself; a draft, corrections in words and the final file followed. The disks were tried on other files only.
+- **Real screen recordings and HDR films.** Recordings of an uneven frame rate, ones where the screen stands still to the end, and HDR films were tried on files made by a script. The automatic colour was also tried on 17 films from phones, all without HDR.
 - **Rendering on a Mac.** The other tests run there on every change.
 - **Live English speech.** Russian was tried live, English with a computer voice. On two live Russian talks about software the lists of names almost never changed a word wrongly, but about half of the names there came out misspelt: read them in the captions.
 - **Recorded speech in Chinese, Japanese and Thai**, languages written without spaces between words. Captions and titles break between words and the spoken word is highlighted, but this was tried on written text only. A rare or compound word may still be split. The bundled font has none of these characters: the plugin offers to download Noto Sans for them. Until you agree, another font on your computer is used, and without a suitable one you will see empty boxes. Details are in the [Chinese README](README.zh-CN.md#中文支持的现状).
