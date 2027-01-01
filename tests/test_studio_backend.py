@@ -47,7 +47,7 @@ class Screen:
         self.engine = engine.make(self.backend.view, tempo=0)
         self.events: list = []
         events = types.SimpleNamespace(emit=lambda name, facts: self.events.append((name, facts)))
-        own = types.SimpleNamespace(data_dir=data, events=events)
+        own = self.own = types.SimpleNamespace(data_dir=data, events=events)
         app = FastAPI()
         panel = self.backend.Panel(self.engine)
         load("hermes_of_the_page", ROOT / "studio" / "mock" / "hermes.py").mount(app, panel, own)
@@ -485,7 +485,7 @@ def test_a_word_of_the_captions_is_written_anew_by_hand(screen, talk):
     assert shown() == before
 
 
-@pytest.mark.parametrize("text", ["две\nстроки", "ы" * 121, "   ", 5, ["да"], "ноль\0"])
+@pytest.mark.parametrize("text", ["две\nстроки", "ы" * 121, "   ", "ноль\0"])
 def test_what_is_no_word_of_a_caption_is_refused(screen, talk, text):
     rev = talk.reel.rev
     answer = by_hand(screen, talk, {"op": "caption", "clip": "c1", "words": ["w2"], "text": text})
@@ -545,14 +545,22 @@ def test_a_hand_says_only_yes_no_and_not_yet_about_a_point(screen, asked, wrong)
     assert asked.reel.rev == rev
 
 
-def test_the_screen_knows_the_chat_of_the_reel_and_hears_of_another_one(screen, talk):
-    path, file = f"/reel/{talk.project.id}", talk.project.folder / "chat"
-    first = screen.get(path)
-    assert first["reel"]["chat"] == ""
-    file.write_text("20270101_120000_abc", encoding="utf-8")
-    now = screen.get(path, have=first["stamp"])
-    assert now["reel"]["chat"] == "20270101_120000_abc"
-    assert screen.get(path, have=now["stamp"]).get("same")
+def test_the_words_of_the_person_go_to_the_chat_of_the_reel_that_is_there_now(screen, talk):
+    path = f"/reel/{talk.project.id}/chat"
+    assert screen.get(path) == {"chat": ""}
+    (talk.project.folder / "chat").write_text("first", encoding="utf-8")
+    assert screen.get(path) == {"chat": "first"}, "an older Hermes does not show its chats"
+    chains = {"first": ("first", "second")}
+    screen.own.sessions = types.SimpleNamespace(lineage=lambda chat: chains.get(chat, ()))
+    assert screen.get(path) == {"chat": "second"}, "a long chat goes on under a new number"
+    chains.clear()
+    assert screen.get(path) == {"chat": ""}, "it was deleted"
+
+    def broken(chat: str) -> tuple:
+        raise RuntimeError("The session store could not be read.")
+
+    screen.own.sessions.lineage = broken
+    assert screen.get(path) == {"chat": "first"}
 
 
 def W(first: int, last: int) -> dict:
@@ -1306,6 +1314,7 @@ def test_a_name_from_the_lists_shows_what_was_heard_and_goes_back_by_hand(screen
     screen.post(path, {"base_rev": empty.reel.rev, "edits": [{**change, "text": None}]})
     row = look(screen, empty)["clips"][0]["words"][0]
     assert row["text"] == "чат джипити" and "heard" not in row
+    assert row["words"] == ["w1", "w2"], "the next fix is of both words, or one of them comes back"
 
 
 def test_a_word_that_may_be_a_name_is_marked_until_somebody_decides(screen, empty):

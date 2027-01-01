@@ -2,33 +2,44 @@
 // there, and the Studio has no second chat with a history of its own.
 import { wait } from './net.js'
 
-const PATIENCE = 15000 // ms for a chat to open and to be read
+const OPENS = 30000 // ms for a chat to be read and bound to its agent: one on a server may be asleep
+const SETTLE = 300 // ms from there until its field listens
 
-// Put this chat on the screen, or a new one when there is none, and give its address.
-export async function bring(host, chat) {
+// Put this chat on the screen, or a new one when there is none, and give its address. Throws when
+// the chat does not open: what was written belongs to it, so it goes to no other one.
+export async function bring(host, chat, settle = SETTLE) {
   const profile = host.state.profile?.get()
   if (chat) {
     // An agent that is named shows the chats of all of them in the list, so only another one is.
     const owner = profile && profile !== host.state.gatewayProfile?.get() ? { profile } : {}
-    try {
-      await host.openSession(chat, { ...owner, intent: 'stack', awaitHydration: true, expectHistory: true, hydrationTimeoutMs: PATIENCE })
-      return chat
-    } catch { /* it was deleted, or its agent does not answer */ }
-  }
-  await host.newChat(profile)
-  return 'new'
+    // History alone is painted before the field takes anything; without `expectHistory` Hermes waits
+    // for the whole chat. One that is open and read already is only brought to the front.
+    await host.openSession(chat, { ...owner, intent: 'stack', awaitHydration: true, hydrationTimeoutMs: OPENS })
+  } else await Promise.race([host.newChat(profile), wait(OPENS).then(() => { throw new Error('no new chat') })])
+  await wait(settle)
+  return chat || 'new'
 }
 
-// To the chat of the reel; when there is none, to the one on the screen. True when it was taken.
-// Hermes lets nothing into a chat that nobody sees, so that one is opened first.
-export async function send(host, chat, text, tries = 25, pause = 200) {
+// 'sent', 'failed', or 'unsure': Hermes says "yes" for a field that is on the screen and does not
+// listen yet, so the agent has to be seen at work. It is never sent again by itself.
+export async function send(host, chat, text, { settle = SETTLE, tries = 25, pause = 200 } = {}) {
+  let stop = () => {}
   try {
-    if (host.composer.submit(chat || null, text)) return true
-    const at = await bring(host, chat)
-    for (; tries > 0; tries--) { // the field of a chat that was just opened comes a moment later
-      if (host.composer.submit(at, text)) return true
-      await wait(pause)
+    const { busy } = host.state, given = at => host.composer.submit(at, text)
+    let begun = false
+    const watch = () => { stop(); begun = busy.get(); stop = busy.listen(now => { begun ||= now }) } // the words wait for an agent at work, or go in at once
+    watch()
+    if (chat || !given('new')) { // an empty new chat beside the Studio is taken as it is
+      const at = await bring(host, chat, settle)
+      watch()
+      for (let left = tries; !given(at); left--) {
+        if (left <= 0) return 'failed'
+        await wait(pause)
+      }
     }
-  } catch { /* an older Hermes, or one without a connection */ }
-  return false
+    for (let left = tries; !begun && left > 0; left--) await wait(pause)
+    return begun ? 'sent' : 'unsure'
+  } catch {
+    return 'failed'
+  } finally { stop() }
 }

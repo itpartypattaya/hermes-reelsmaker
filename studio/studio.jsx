@@ -31,7 +31,7 @@ export function Studio({ ctx, net, news, aside }) {
   const [selected, select] = useState(null), [word, setWord] = useState(''), [zoom, setZoom] = useState(1)
   const [video, setVideo] = useState(null), [loading, setLoading] = useState(null), [fontReady, setFontReady] = useState(''), [attempt, setAttempt] = useState(0), [fontTry, setFontTry] = useState(0)
   const [saving, setSaving] = useState(false), [saved, setSaved] = useState(null), [uploads, setUploads] = useState([]), [touch, setTouch] = useState(Boolean(coarse?.matches))
-  const line = useLine(id), [telling, setTelling] = useState(false), [pointed, setPointed] = useState(0)
+  const line = useLine(id), [pointed, setPointed] = useState(0)
   const clock = useMemo(() => new Clock(), []), box = useRef(null), opener = useRef(null), body = useRef(null), stamp = useRef(''), look = useRef(() => {}), controls = useRef(new Map()), leaving = useRef([]), fontFails = useRef(0), going = useRef(null)
   const phase = reel?.phase ?? 'empty', say = (text, tone, act) => setMessage({ text, tone, act })
   const fail = (what, is) => setFailed(old => (Boolean(old[what]) === is ? old : { ...old, [what]: is }))
@@ -105,7 +105,7 @@ export function Studio({ ctx, net, news, aside }) {
     ask()
     return () => { live = false; clearTimeout(timer) }
   }, [id, every, net, take])
-  useEffect(() => { stamp.current = ''; setTrouble(''); setFailed({}); setReel(null); select(null); setWord(''); setMessage(null); setVideo(null); setPointed(0); lines.mark = ''; clock.play(false); clock.seek(0); if (id) ctx.storage.set('reel', id) }, [id])
+  useEffect(() => { stamp.current = ''; setTrouble(''); setFailed({}); setReel(null); select(null); setWord(''); setMessage(null); setVideo(null); setPointed(0); clock.play(false); clock.seek(0); if (id) ctx.storage.set('reel', id) }, [id])
   useEffect(() => news(facts => {
     if (!facts?.project || facts.project === id) return look.current()
     net.reels().then(found => { setList(found); const other = found.find(each => each.id === facts.project); if (other && id) say(t('otherReel', other.title || t('reel', other.id)), '', { label: t('show'), run: () => setId(other.id) }) }, () => {})
@@ -204,35 +204,35 @@ export function Studio({ ctx, net, news, aside }) {
   // The press is the person's yes to a large download: it stands beside its size, never by itself.
   const install = () => act(async () => { const to = here.current; return net.make(to, 'setup', (await net.look(to)).reel.rev) })
   const mark = (frame, text, tell) => {
-    const next = `${clockText(frame)} ${text}`
-    lines.set(id, withMark(lines.all[id] ?? '', lines.mark, next))
-    lines.mark = next
+    lines.set(id, withMark(lines.of(id), `${clockText(frame)} ${text}`))
     if (tell || !touch) setPointed(count => count + 1) // on a phone the keyboard would hide the frame
   }
-  // The page gives its place to the chat: this Studio is gone then, and only Hermes can say it.
+  // `act` gets the chat of this reel: the one that its agent worked in last, else the one beside the
+  // panel. The page gives its place to the chat; only Hermes can say what went wrong then.
   const toChat = async act => {
-    setTelling(true)
+    const about = id, beside = aside ? '' : host.state.focusedStoredSessionId?.get() ?? ''
+    if (lines.of(about).sending) return 'failed'
+    lines.set(about, { sending: true })
     setMessage(null)
-    const done = await act()
-    setTelling(false)
-    if (!done) mounted.current ? say(t('notSent'), 'bad') : host.notify?.({ kind: 'error', message: t('notSent') })
+    let done = 'failed'
+    try {
+      const chat = (await net.chat(about)) || beside
+      aside?.(about)
+      done = await act(chat)
+    } catch { /* the agent or the chat does not answer */ } finally { lines.set(about, { sending: false }) }
+    const bad = { failed: 'notSent', unsure: 'notSure' }[done]
+    if (bad) mounted.current ? say(t(bad), 'bad') : host.notify?.({ kind: 'error', message: t(bad) })
     return done
   }
-  const openChat = () => toChat(async () => {
-    aside?.(id)
-    try { host.composer.focus(await bring(host, reel?.chat || host.state.focusedStoredSessionId?.get())); return true } catch { return false }
-  })
-  const tell = text => toChat(async () => {
-    aside?.(id)
-    const done = await send(host, reel?.chat, t('toAgent', id, text))
-    if (done) say(t('sent'), '', { label: t('openChat'), run: openChat })
+  const openChat = () => toChat(async chat => host.composer.focus(await bring(host, chat)))
+  const tell = async text => {
+    const done = await toChat(chat => send(host, chat, t('toAgent', id, text)))
+    if (done === 'sent') say(t('sent'), '', { label: t('openChat'), run: openChat })
     return done
-  })
+  }
   const sendLine = async text => {
     const about = id
-    if (!(await tell(text)) || lines.all[about]?.trim() !== text) return // it stays where it was written
-    lines.set(about, '')
-    lines.mark = ''
+    if (await tell(text) === 'sent') lines.set(about, { text: '', mark: '' }) // else it stays where it was written
   }
   const download = async () => {
     const stop = new AbortController()
@@ -280,7 +280,7 @@ export function Studio({ ctx, net, news, aside }) {
 
   const open = Boolean(reel?.clips.length) && !offline && !agentBusy && !BUSY.includes(phase), editable = open && !saving
   const title = reel ? reel.title || t('reel', reel.id) : t('studio')
-  const studio = { t, lang, reel, work, phase, net, clock, video: video?.address.startsWith(`${id}/`) ? video : null, loading, fontReady: Boolean(fonts) && fontReady === fonts, editable, offline, agentBusy, saving, tell, telling }
+  const studio = { t, lang, reel, work, phase, net, clock, video: video?.address.startsWith(`${id}/`) ? video : null, loading, fontReady: Boolean(fonts) && fontReady === fonts, editable, offline, agentBusy, saving, tell, telling: line.sending }
   const turn = value => { setMode(value); ctx.storage.set('mode', value); setTab('edit') }
   const turnTo = value => { setTab(value); if (value === 'brief' || value === 'files') clock.play(false); if (body.current) body.current.scrollTop = 0 }
 
@@ -304,9 +304,11 @@ export function Studio({ ctx, net, news, aside }) {
   else content = <Auto studio={studio} note={note} toBrief={() => turnTo('brief')} onPick={shot => { select(shot.id); mark(shot.start, `${nameOf(t, find(reel, shot.id))}: `) }} />
 
   const working = phase === 'fetch' || phase === 'transcribe' || phase === 'work'
+  // An undo takes back what was done to the reel and passes the marks by: under the points it would
+  // be pressed to take back a mark, and the last cut would go. They have "Open again".
   const foot = !reel || phase === 'empty' ? null
     : working || phase === 'setup' || phase === 'render' ? <button className="btn grow" disabled={offline || saving} onClick={() => act(() => net.stop(reel.id, work?.launch))}>{t(phase === 'render' ? 'cancel' : 'stop')}</button>
-      : !reel.clips.length ? null : <><button className="btn" data-act="undo" disabled={!(beingSaved ? open : editable && reel.can_undo)} onClick={undo}>{t(phase === 'final' ? 'undoEdit' : 'undo')}</button>
+      : !reel.clips.length ? null : <>{tab !== 'brief' && <button className="btn" data-act="undo" disabled={!(beingSaved ? open : editable && reel.can_undo)} onClick={undo}>{t(phase === 'final' ? 'undoEdit' : 'undo')}</button>}
         {phase === 'final' ? <button className="btn pri" data-act="download" disabled={offline || Boolean(saved?.percent != null)} onClick={download}>{saved?.percent != null ? t('downloading', saved.percent) : t('download')}</button>
           : !reel.video ? <button className="btn pri" data-act="draft" disabled={!editable} onClick={() => make('draft')}>{t('makeDraft')}</button>
             : <button className="btn pri" data-act="final" disabled={!editable} onClick={() => make('final')}>{t('makeFinal')}</button>}</>
@@ -333,7 +335,7 @@ export function Studio({ ctx, net, news, aside }) {
     {[['video', setAttempt], ['fonts', setFontTry]].map(([what, retry]) => reel && failed[what] && <div className="say" role="alert" data-tone="bad" data-failed={what} key={what}><span>{t(`${what}Failed`)}</span><button className="link" onClick={() => retry(count => count + 1)}>{t('again')}</button></div>)}
     <div className="st-body" ref={body} data-tab={tab}>{content}</div>
     {reel?.clips.length > 0 && !working && phase !== 'setup' && !manual && (tab === 'edit' || tab === 'text') && <div className="trans"><Transport studio={studio} /><Strip studio={studio} /></div>}
-    {reel && phase !== 'empty' && <Line t={t} text={line} onText={text => lines.set(id, text)} onSend={sendLine} onChat={openChat} off={offline || telling} touch={touch} focus={pointed} />}
+    {reel && phase !== 'empty' && <Line t={t} line={line} onText={text => lines.set(id, { text })} onSend={sendLine} onChat={openChat} offline={offline} touch={touch} focus={pointed} />}
     {foot && <footer className="st-foot">{foot}</footer>}
     {menu && list && <><div className="veil" onClick={close} /><div className="menu" role="menu" ref={into => { if (into && !into.contains(document.activeElement)) (into.querySelector('[aria-current]') ?? into.firstChild)?.focus() }} onKeyDown={walk}>{list.map(each => <button role="menuitem" key={each.id} aria-current={each.id === id || undefined} onClick={() => { setId(each.id); close() }}><span className="cut">{each.title || t('reel', each.id)}</span><span className="mono">{t(`phases.${each.phase}`)}</span></button>)}</div></>}
   </div></section>

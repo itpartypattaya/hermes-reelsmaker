@@ -40,7 +40,6 @@ def describe(project: Project, engine: Engine, seen: dict) -> dict:
     names = engine.names(project, reel)
     out["sources"] = [{**row, "names": names.get(row["id"], [])} for row in still["sources"]]
     out["lost"] = engine.lost(project)
-    out["chat"] = _chat(project)
     made = _Made(project, reel, work, engine)
     out["video"] = _video(project, reel.rev, made.edit, made.bases, engine)
     if made.new_font:  # Nothing was edited: the Studio says so.
@@ -55,12 +54,17 @@ def describe(project: Project, engine: Engine, seen: dict) -> dict:
     return out
 
 
-def _chat(project: Project) -> str:
-    """The chat of Hermes Desktop where this reel was talked about last, "" when there was none."""
+def chat(project: Project, sessions: Any) -> str:
+    """The chat of Hermes Desktop where this reel was talked about last, "" when there is none."""
     try:
-        return (project.folder / "chat").read_text(encoding="utf-8")
+        known = (project.folder / "chat").read_text(encoding="utf-8")
     except (OSError, ValueError):
         return ""
+    try:
+        # Hermes moves a long chat to a new number, and knows nothing of one that was deleted.
+        return (sessions.lineage(known) or ("",))[-1]
+    except (AttributeError, RuntimeError):  # Hermes 1.1.0 does not show its chats, or cannot now
+        return known
 
 
 def in_short(project: Project, engine: Engine) -> dict:
@@ -255,8 +259,9 @@ def _words(
         if fix:
             row["fixed"] = True
             heard = letters.joined(word.text for word in run)
+            row["words"] = fix["words"]  # the next fix is of them all
             if heard != fix["text"]:
-                row |= {"heard": heard, "words": fix["words"]}
+                row["heard"] = heard
         if letters.together(before, row["text"]):  # nobody writes a space here
             row["glue"] = True
         before = row["text"] or before

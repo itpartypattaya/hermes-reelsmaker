@@ -3,60 +3,68 @@ import test from 'node:test'
 import { send } from '../chat.js'
 import { isClosed, isOpen, scoreOf } from '../model.js'
 
-// Chats as Hermes has them: only the one on the screen takes a message, and one that was just
-// opened takes it a little later.
-function hermes({ seen = null, known = [], late = 0, profile = 'default' } = {}) {
-  const got = [], opened = []
-  let ready = 0
-  const show = id => { seen = id; ready = late }
+const QUICK = { settle: 0, tries: 5, pause: 0 }
+
+// Chats as Hermes has them. Only the one on the screen takes a message. One that is being read says
+// yes and takes nothing, and `openSession` waits for the end of that.
+function hermes({ seen = null, reading = false, late = 0, profile = 'default', busy = false, silent = false } = {}) {
+  const got = [], opened = [], heard = new Set()
+  const turn = now => { busy = now; for (const each of heard) each(now) }
   const host = {
-    state: { profile: { get: () => profile }, gatewayProfile: { get: () => 'default' } },
-    composer: { submit: (id, text) => { if (seen === null || (id ?? seen) !== seen || ready-- > 0) return false; got.push([seen, text]); return true } },
-    openSession: async (id, options) => { opened.push([id, options.profile]); if (!known.includes(id)) throw new Error('gone'); show(id) },
-    newChat: async () => { opened.push(['new']); show('new') }
+    state: { profile: { get: () => profile }, gatewayProfile: { get: () => 'default' }, busy: { get: () => busy, listen: each => { heard.add(each); return () => heard.delete(each) } } },
+    composer: { submit: (id, text) => {
+      if (seen === null || id !== seen || late-- > 0) return false
+      if (!reading) { got.push([seen, text]); if (!silent) setTimeout(() => { turn(true); turn(false) }, 0) }
+      return true
+    } },
+    openSession: async (id, options) => { opened.push([id, options.profile]); seen = id; reading = false },
+    newChat: async () => { opened.push(['new']); seen = 'new'; reading = false }
   }
-  return { host, got, opened }
+  return { host, got, opened, heard }
 }
 
 test('the words go to the chat of the reel, also when another one is on the screen', async () => {
-  const { host, got, opened } = hermes({ seen: 'other', known: ['own'], late: 3 })
-  assert.equal(await send(host, 'own', 'тише', 25, 0), true)
+  const { host, got, opened, heard } = hermes({ seen: 'other', late: 3 })
+  assert.equal(await send(host, 'own', 'тише', QUICK), 'sent')
+  assert.deepEqual([got, opened, heard.size], [[['own', 'тише']], [['own', undefined]], 0])
+})
+
+test('a chat on the screen that is still being read is waited for', async () => {
+  const { host, got } = hermes({ seen: 'own', reading: true })
+  assert.equal(await send(host, 'own', 'тише', QUICK), 'sent')
   assert.deepEqual(got, [['own', 'тише']])
-  assert.deepEqual(opened, [['own', undefined]])
 })
 
-test('a chat that is on the screen is not opened again', async () => {
-  const { host, got, opened } = hermes({ seen: 'own' })
-  assert.equal(await send(host, 'own', 'тише', 25, 0), true)
-  assert.deepEqual([got.length, opened.length], [1, 0])
+test('without a chat an empty one on the screen is taken, else a new one is begun', async () => {
+  const beside = hermes({ seen: 'new' }), alone = hermes()
+  assert.equal(await send(beside.host, '', 'тише', QUICK), 'sent')
+  assert.equal(await send(alone.host, '', 'тише', QUICK), 'sent')
+  assert.deepEqual([beside.opened.length, alone.opened.length], [0, 1])
+  assert.deepEqual([beside.got, alone.got], [[['new', 'тише']], [['new', 'тише']]])
 })
 
-test('a reel without a chat takes the one on the screen, and a new one when there is none', async () => {
-  const beside = hermes({ seen: 'other' }), alone = hermes({ late: 2 })
-  assert.equal(await send(beside.host, '', 'тише', 25, 0), true)
-  assert.equal(await send(alone.host, '', 'тише', 25, 0), true)
-  assert.deepEqual([beside.got, alone.got], [[['other', 'тише']], [['new', 'тише']]])
-})
-
-test('when the chat of the reel was deleted, a new one is begun', async () => {
+test('a chat that does not open gets nothing, and nobody else does', async () => {
   const { host, got } = hermes({ seen: 'other' })
-  assert.equal(await send(host, 'gone', 'тише', 25, 0), true)
-  assert.deepEqual(got, [['new', 'тише']])
+  host.openSession = async () => { throw new Error('Timed out loading') }
+  assert.equal(await send(host, 'own', 'тише', QUICK), 'failed')
+  assert.deepEqual(got, [])
+})
+
+test('a yes without an agent at work is not taken for sent, and not repeated', async () => {
+  const { host, got } = hermes({ silent: true })
+  assert.equal(await send(host, 'own', 'тише', QUICK), 'unsure')
+  assert.equal(got.length, 1)
+})
+
+test('an agent that is at work already hears it', async () => {
+  const { host } = hermes({ busy: true, silent: true })
+  assert.equal(await send(host, 'own', 'тише', QUICK), 'sent')
 })
 
 test('the chat of another agent is opened at that agent', async () => {
-  const { host, opened } = hermes({ known: ['own'], profile: 'second' })
-  await send(host, 'own', 'тише', 25, 0)
+  const { host, opened } = hermes({ profile: 'second' })
+  await send(host, 'own', 'тише', QUICK)
   assert.deepEqual(opened, [['own', 'second']])
-})
-
-test('what no chat has taken is told apart, and is never sent twice', async () => {
-  const never = hermes({ known: ['own'], late: 1000 })
-  assert.equal(await send(never.host, 'own', 'тише', 5, 0), false)
-  assert.equal(never.got.length, 0)
-  const broken = hermes()
-  broken.host.newChat = async () => { throw new Error('no connection') }
-  assert.equal(await send(broken.host, '', 'тише', 5, 0), false)
 })
 
 test('a point is closed by code, by the yes of the person, or when it is not needed', () => {

@@ -224,10 +224,14 @@ def test_the_reel_remembers_the_chat_of_the_desktop_it_is_talked_about_in(
         host.call_tool("reelsmaker_edit", {"rev": opened["rev"], "edits": edits})
         assert chat.read_text(encoding="utf-8") == "second"
 
+        for name, asked in (("reelsmaker_read", {}), ("reelsmaker_look", {"what": "sheet"})):
+            host._session = replace(host._session, session_id=name)
+            host.call_tool(name, asked)
+            assert chat.read_text(encoding="utf-8") == name
         monkeypatch.setattr(service, "in_delegated_child", lambda self, **_: True)
         host._session = replace(host._session, session_id="helper")
         host.call_tool("reelsmaker_open", {"project": opened["project"]})
-        assert chat.read_text(encoding="utf-8") == "second"
+        assert chat.read_text(encoding="utf-8") == "reelsmaker_look"
         monkeypatch.undo()
 
         host._session = replace(host._session, session_id="messenger")
@@ -239,6 +243,15 @@ def test_the_reel_remembers_the_chat_of_the_desktop_it_is_talked_about_in(
             service.origin = before
         assert mine["project"] != opened["project"]
         assert not (Path(mine["inbox"]).parent / "chat").exists()
+
+
+def test_the_agent_does_not_speak_for_the_person(host, photo):
+    text = "Вывеска первой"
+    opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo], "instruction": text})
+    point = {"op": "add_task", "quote": text, "check": "look", "state": "done"}
+    asked = {"rev": opened["rev"], "edits": [{**point, "agreed": True}]}
+    assert isinstance(host.call_tool("reelsmaker_edit", asked), ToolError)
+    assert not isinstance(host.call_tool("reelsmaker_edit", {**asked, "edits": [point]}), ToolError)
 
 
 def test_removing_a_reel_leaves_the_files_of_the_person(host, photo):

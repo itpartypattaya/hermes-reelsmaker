@@ -298,13 +298,17 @@ def test_what_the_person_has_agreed_to_is_not_checked_again(briefed):
     assert states(briefed)["b1"] == "done"
 
 
-def test_a_yes_goes_with_the_mark_it_was_given_to(briefed):
-    """The agent has marked the point anew since: the person has not seen that."""
+def test_a_yes_of_the_person_outlives_the_marks_of_the_agent(briefed):
+    """The agent marks all the points in one batch, those the person has closed among them."""
     done = {"op": "change_task", "task": "b1", "state": "done", "by": []}
     briefed.edit({**done, "agreed": True})
     briefed.edit(done)
     briefed.edit({"op": "cut", "clip": "c1", "from": "w6", "to": "w9"})
-    assert states(briefed)["b1"] == "recheck"
+    assert states(briefed)["b1"] == "done"
+    briefed.edit({**done, "state": "failed", "why": "нет фото"})
+    briefed.edit(done)
+    briefed.edit({"op": "undo"})
+    assert states(briefed)["b1"] == "recheck", "the yes was not to what stands there since"
 
 
 def test_a_point_that_is_not_needed_any_more_is_no_gap_and_no_work(briefed):
@@ -313,3 +317,13 @@ def test_a_point_that_is_not_needed_any_more_is_no_gap_and_no_work(briefed):
     briefed.edit({"op": "cut", "clip": "c1", "from": "w6", "to": "w9"})
     assert states(briefed)["b1"] == "skipped"
     assert briefed.reel.brief_gaps() == gaps
+
+
+@pytest.mark.parametrize("closed", [{"state": "done", "agreed": True}, {"state": "skipped"}])
+def test_a_point_closed_by_the_person_is_open_again_with_other_words(briefed, closed):
+    briefed.edit({"op": "change_task", "task": "b1", **closed})
+    briefed.edit({"op": "change_task", "task": "b1", "quote": "Фото первым", "by": ["c2"]})
+    assert states(briefed)["b1"] == closed["state"], "the same words"
+    briefed.edit({"op": "change_task", "task": "b1", "quote": "Фото"})
+    assert states(briefed)["b1"] == "todo"
+    assert "agreed" not in briefed.reel.data["brief"]["tasks"][0]

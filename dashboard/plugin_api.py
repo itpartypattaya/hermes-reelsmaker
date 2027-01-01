@@ -321,7 +321,6 @@ class Panel:
                 ) as error:  # a version is lost, or a note is half written
                     raise Refused("broken", str(error)) from error
                 names = ("rev", "phase", "video", "final", "findings", "cover", "written", "lost")
-                names += ("chat",)
                 # How far a work has come is no news about the reel: it goes by itself.
                 work = now["work"] or {}
                 facts = [now[name] for name in names]
@@ -392,6 +391,16 @@ class Panel:
                 project = opened(reel)
                 engine().forget_lost(project, number)
                 return {"reel": show(project)}
+
+            return answer(act)
+
+        @router.get("/reel/{reel}/chat")
+        def chat(reel: str) -> dict:
+            """Where the words of the person go, asked when there are some."""
+
+            def act() -> dict:
+                sessions = getattr(services.services, "sessions", None)
+                return {"chat": view.chat(opened(reel), sessions)}
 
             return answer(act)
 

@@ -105,6 +105,8 @@ export function connect(ctx) {
     make: (reel, what, rev) => post(`/reel/${reel}/make`, { what, rev }),
     // `launch` is the work on the screen: another one may have begun since.
     stop: (reel, launch) => post(`/reel/${reel}/stop`, { launch: launch ?? '' }),
+    // '' when there is none, and from an older plugin at a remote agent, which has no such question
+    chat: reel => ask(`/reel/${reel}/chat`).then(answer => answer.chat, error => { if (statusOf(error) === 404) return ''; throw error }),
     forgetLost: (reel, lost) => post(`/reel/${reel}/lost/${lost}/forget`),
     // A font has a name of its own content, so what was loaded once serves every reel.
     font(reel, name, load) {

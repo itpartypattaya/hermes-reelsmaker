@@ -1127,9 +1127,11 @@ def _change_task(draft: _Draft, args: dict) -> dict:
     task = draft.element("tasks", args["task"])
     if "quote" in args:
         _check_quote(draft, args["quote"])
+        if args["quote"] != task["quote"] and (task.pop("agreed", 0) or task["state"] == "skipped"):
+            task["state"] = "todo"  # the person has closed another point than this
     if args.get("state", "failed") != "failed":
         task.pop("why", None)
-    if "state" in args:  # a yes was to what stood there then
+    if args.get("state", "done") != "done":  # marked as done once more it keeps the yes
         task.pop("agreed", None)
     args, lost = _only_known(draft, args)
     task.update(_without(args, "op", "task"))

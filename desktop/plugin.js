@@ -620,6 +620,11 @@ function connect(ctx) {
     edit: (reel, rev, edit) => post(`/reel/${reel}/edit`, { base_rev: rev, edits: [edit] }),
     make: (reel, what, rev) => post(`/reel/${reel}/make`, { what, rev }),
     stop: (reel, launch) => post(`/reel/${reel}/stop`, { launch: launch ?? "" }),
+    chat: (reel) => ask(`/reel/${reel}/chat`).then((answer) => answer.chat, (error) => {
+      if (statusOf(error) === 404)
+        return "";
+      throw error;
+    }),
     forgetLost: (reel, lost) => post(`/reel/${reel}/lost/${lost}/forget`),
     font(reel, name, load) {
       const bring = async () => {
@@ -2063,7 +2068,6 @@ function Task({ studio, task, edit }) {
     onClick: () => edit({ op: "change_task", task: task.id, ...facts }),
     children: t(act)
   });
-  const back = closed && (kind === "off" || task.agreed);
   return /* @__PURE__ */ jsxs3("li", {
     className: kind,
     "data-task": task.id,
@@ -2085,9 +2089,9 @@ function Task({ studio, task, edit }) {
         className: "why",
         children: why
       }),
-      edit && (!closed || back) && /* @__PURE__ */ jsx3("div", {
+      edit && /* @__PURE__ */ jsx3("div", {
         className: "row acts",
-        children: back ? set("pointBack", { state: "todo" }) : /* @__PURE__ */ jsxs3(Fragment2, {
+        children: closed ? set("pointBack", { state: "todo" }) : /* @__PURE__ */ jsxs3(Fragment2, {
           children: [
             /* @__PURE__ */ jsx3("button", {
               className: "btn sm",
@@ -2104,13 +2108,16 @@ function Task({ studio, task, edit }) {
     ]
   });
 }
-var FinishAll = ({ studio: { t, reel, offline, telling, tell } }) => reel.brief.tasks.some(isOpen) && /* @__PURE__ */ jsx3("button", {
-  className: "btn sm",
-  "data-act": "finishAll",
-  disabled: offline || telling,
-  onClick: () => tell(t("finishPoints")),
-  children: t("finishAll")
-});
+function FinishAll({ studio: { t, reel, offline, telling, tell } }) {
+  const open = reel.brief.tasks.filter(isOpen).map((task) => task.quote);
+  return open.length > 0 && /* @__PURE__ */ jsx3("button", {
+    className: "btn sm",
+    "data-act": "finishAll",
+    disabled: offline || telling,
+    onClick: () => tell(t("finishPoints", open)),
+    children: t("finishAll")
+  });
+}
 function BeforeAfter({ studio }) {
   const { t, reel, net, fontReady } = studio;
   const last = reel.last, moment = last?.frame;
@@ -2571,31 +2578,50 @@ function Materials({ studio }) {
 }
 
 // studio/chat.js
-var PATIENCE = 15000;
-async function bring(host, chat) {
+var OPENS2 = 30000;
+var SETTLE = 300;
+async function bring(host, chat, settle = SETTLE) {
   const profile = host.state.profile?.get();
   if (chat) {
     const owner = profile && profile !== host.state.gatewayProfile?.get() ? { profile } : {};
-    try {
-      await host.openSession(chat, { ...owner, intent: "stack", awaitHydration: true, expectHistory: true, hydrationTimeoutMs: PATIENCE });
-      return chat;
-    } catch {}
-  }
-  await host.newChat(profile);
-  return "new";
+    await host.openSession(chat, { ...owner, intent: "stack", awaitHydration: true, hydrationTimeoutMs: OPENS2 });
+  } else
+    await Promise.race([host.newChat(profile), wait(OPENS2).then(() => {
+      throw new Error("no new chat");
+    })]);
+  await wait(settle);
+  return chat || "new";
 }
-async function send(host, chat, text, tries = 25, pause = 200) {
+async function send(host, chat, text, { settle = SETTLE, tries = 25, pause = 200 } = {}) {
+  let stop = () => {};
   try {
-    if (host.composer.submit(chat || null, text))
-      return true;
-    const at = await bring(host, chat);
-    for (;tries > 0; tries--) {
-      if (host.composer.submit(at, text))
-        return true;
-      await wait(pause);
+    const { busy } = host.state, given = (at) => host.composer.submit(at, text);
+    let begun = false;
+    const watch = () => {
+      stop();
+      begun = busy.get();
+      stop = busy.listen((now) => {
+        begun ||= now;
+      });
+    };
+    watch();
+    if (chat || !given("new")) {
+      const at = await bring(host, chat, settle);
+      watch();
+      for (let left = tries;!given(at); left--) {
+        if (left <= 0)
+          return "failed";
+        await wait(pause);
+      }
     }
-  } catch {}
-  return false;
+    for (let left = tries;!begun && left > 0; left--)
+      await wait(pause);
+    return begun ? "sent" : "unsure";
+  } catch {
+    return "failed";
+  } finally {
+    stop();
+  }
 }
 
 // studio/manual.jsx
@@ -4024,27 +4050,28 @@ function Knob({ name, said, min, max, value, editable, send }) {
 // studio/line.jsx
 import { useEffect as useEffect4, useRef as useRef4, useSyncExternalStore } from "react";
 import { jsx as jsx6, jsxs as jsxs6 } from "react/jsx-runtime";
+var NEW = { text: "", mark: "", sending: false };
 var lines = {
   all: {},
   heard: new Set,
-  mark: "",
   get: () => lines.all,
   listen: (each) => {
     lines.heard.add(each);
     return () => lines.heard.delete(each);
   },
-  set(reel, text) {
-    lines.all = { ...lines.all, [reel]: text };
+  of: (reel) => lines.all[reel] ?? NEW,
+  set(reel, facts) {
+    lines.all = { ...lines.all, [reel]: { ...lines.of(reel), ...facts } };
     for (const each of lines.heard)
       each();
   }
 };
-var useLine = (reel) => useSyncExternalStore(lines.listen, lines.get)[reel] ?? "";
-function withMark(line, before, next) {
-  before = before.trimEnd();
-  return next + (before && line.startsWith(before) ? line.slice(before.length).trimStart() : line);
+var useLine = (reel) => useSyncExternalStore(lines.listen, lines.get)[reel] ?? NEW;
+function withMark({ text, mark }, next) {
+  const before = mark.trimEnd();
+  return { text: next + (before && text.startsWith(before) ? text.slice(before.length).trimStart() : text), mark: next };
 }
-function Line({ t, text, onText, onSend, onChat, off, touch, focus }) {
+function Line({ t, line: { text, mark, sending }, onText, onSend, onChat, offline, touch, focus }) {
   const box = useRef4(null);
   useEffect4(() => {
     if (focus) {
@@ -4052,7 +4079,7 @@ function Line({ t, text, onText, onSend, onChat, off, touch, focus }) {
       box.current.setSelectionRange(text.length, text.length);
     }
   }, [focus]);
-  const empty = !text.trim() || text.trim() === lines.mark.trim();
+  const empty = !text.trim() || text.trim() === mark.trim(), off = offline || sending;
   const send = (event) => {
     event.preventDefault();
     if (!empty && !off)
@@ -4070,6 +4097,7 @@ function Line({ t, text, onText, onSend, onChat, off, touch, focus }) {
         ref: box,
         rows: 1,
         value: text,
+        readOnly: sending,
         onChange: (event) => onText(event.target.value),
         onKeyDown: keys,
         placeholder: t("whatToFix"),
@@ -4079,10 +4107,11 @@ function Line({ t, text, onText, onSend, onChat, off, touch, focus }) {
         className: "btn sq pri",
         "data-act": "send",
         disabled: empty || off,
-        "aria-label": t("send"),
-        title: t("send"),
+        "aria-label": t(sending ? "sending" : "send"),
+        title: t(sending ? "sending" : "send"),
         children: /* @__PURE__ */ jsx6(Icon, {
-          name: "send"
+          name: sending ? "spin" : "send",
+          className: sending ? "spin" : ""
         })
       }),
       /* @__PURE__ */ jsxs6("button", {
@@ -4129,7 +4158,7 @@ function Studio({ ctx, net, news, aside }) {
   const [selected, select] = useState5(null), [word, setWord] = useState5(""), [zoom, setZoom] = useState5(1);
   const [video, setVideo] = useState5(null), [loading, setLoading] = useState5(null), [fontReady, setFontReady] = useState5(""), [attempt, setAttempt] = useState5(0), [fontTry, setFontTry] = useState5(0);
   const [saving, setSaving] = useState5(false), [saved, setSaved] = useState5(null), [uploads, setUploads] = useState5([]), [touch, setTouch] = useState5(Boolean(coarse?.matches));
-  const line = useLine(id), [telling, setTelling] = useState5(false), [pointed, setPointed] = useState5(0);
+  const line = useLine(id), [pointed, setPointed] = useState5(0);
   const clock2 = useMemo5(() => new Clock, []), box = useRef5(null), opener = useRef5(null), body = useRef5(null), stamp = useRef5(""), look = useRef5(() => {}), controls = useRef5(new Map), leaving = useRef5([]), fontFails = useRef5(0), going = useRef5(null);
   const phase = reel?.phase ?? "empty", say = (text, tone, act) => setMessage({ text, tone, act });
   const fail = (what, is) => setFailed((old) => Boolean(old[what]) === is ? old : { ...old, [what]: is });
@@ -4250,7 +4279,6 @@ function Studio({ ctx, net, news, aside }) {
     setMessage(null);
     setVideo(null);
     setPointed(0);
-    lines.mark = "";
     clock2.play(false);
     clock2.seek(0);
     if (id)
@@ -4388,43 +4416,40 @@ function Studio({ ctx, net, news, aside }) {
     return net.make(to, "setup", (await net.look(to)).reel.rev);
   });
   const mark = (frame, text, tell) => {
-    const next = `${clock(frame)} ${text}`;
-    lines.set(id, withMark(lines.all[id] ?? "", lines.mark, next));
-    lines.mark = next;
+    lines.set(id, withMark(lines.of(id), `${clock(frame)} ${text}`));
     if (tell || !touch)
       setPointed((count) => count + 1);
   };
   const toChat = async (act) => {
-    setTelling(true);
+    const about = id, beside = aside ? "" : host.state.focusedStoredSessionId?.get() ?? "";
+    if (lines.of(about).sending)
+      return "failed";
+    lines.set(about, { sending: true });
     setMessage(null);
-    const done = await act();
-    setTelling(false);
-    if (!done)
-      mounted.current ? say(t("notSent"), "bad") : host.notify?.({ kind: "error", message: t("notSent") });
+    let done = "failed";
+    try {
+      const chat = await net.chat(about) || beside;
+      aside?.(about);
+      done = await act(chat);
+    } catch {} finally {
+      lines.set(about, { sending: false });
+    }
+    const bad = { failed: "notSent", unsure: "notSure" }[done];
+    if (bad)
+      mounted.current ? say(t(bad), "bad") : host.notify?.({ kind: "error", message: t(bad) });
     return done;
   };
-  const openChat = () => toChat(async () => {
-    aside?.(id);
-    try {
-      host.composer.focus(await bring(host, reel?.chat || host.state.focusedStoredSessionId?.get()));
-      return true;
-    } catch {
-      return false;
-    }
-  });
-  const tell = (text) => toChat(async () => {
-    aside?.(id);
-    const done = await send(host, reel?.chat, t("toAgent", id, text));
-    if (done)
+  const openChat = () => toChat(async (chat) => host.composer.focus(await bring(host, chat)));
+  const tell = async (text) => {
+    const done = await toChat((chat) => send(host, chat, t("toAgent", id, text)));
+    if (done === "sent")
       say(t("sent"), "", { label: t("openChat"), run: openChat });
     return done;
-  });
+  };
   const sendLine = async (text) => {
     const about = id;
-    if (!await tell(text) || lines.all[about]?.trim() !== text)
-      return;
-    lines.set(about, "");
-    lines.mark = "";
+    if (await tell(text) === "sent")
+      lines.set(about, { text: "", mark: "" });
   };
   const download = async () => {
     const stop = new AbortController;
@@ -4496,7 +4521,7 @@ function Studio({ ctx, net, news, aside }) {
   };
   const open = Boolean(reel?.clips.length) && !offline && !agentBusy && !BUSY.includes(phase), editable = open && !saving;
   const title = reel ? reel.title || t("reel", reel.id) : t("studio");
-  const studio = { t, lang, reel, work, phase, net, clock: clock2, video: video?.address.startsWith(`${id}/`) ? video : null, loading, fontReady: Boolean(fonts) && fontReady === fonts, editable, offline, agentBusy, saving, tell, telling };
+  const studio = { t, lang, reel, work, phase, net, clock: clock2, video: video?.address.startsWith(`${id}/`) ? video : null, loading, fontReady: Boolean(fonts) && fontReady === fonts, editable, offline, agentBusy, saving, tell, telling: line.sending };
   const turn = (value) => {
     setMode(value);
     ctx.storage.set("mode", value);
@@ -4648,7 +4673,7 @@ function Studio({ ctx, net, news, aside }) {
     children: t(phase === "render" ? "cancel" : "stop")
   }) : !reel.clips.length ? null : /* @__PURE__ */ jsxs7(Fragment6, {
     children: [
-      /* @__PURE__ */ jsx7("button", {
+      tab !== "brief" && /* @__PURE__ */ jsx7("button", {
         className: "btn",
         "data-act": "undo",
         disabled: !(beingSaved ? open : editable && reel.can_undo),
@@ -4870,11 +4895,11 @@ function Studio({ ctx, net, news, aside }) {
         }),
         reel && phase !== "empty" && /* @__PURE__ */ jsx7(Line, {
           t,
-          text: line,
-          onText: (text) => lines.set(id, text),
+          line,
+          onText: (text) => lines.set(id, { text }),
           onSend: sendLine,
           onChat: openChat,
-          off: offline || telling,
+          offline,
           touch,
           focus: pointed
         }),
@@ -5436,7 +5461,9 @@ var STRINGS = {
     otherReel: (name) => `The agent is working on another reel: ${name}`,
     show: "Show",
     close: "Close",
-    notSent: "The message did not reach a chat. Open one beside the Studio and send it again.",
+    notSent: "The chat did not open, and nothing was sent. Try once more.",
+    notSure: "It may not have reached the chat. Look there before you send it again.",
+    sending: "Sending…",
     sent: "Sent. The agent answers in the chat.",
     whatToFix: "What to change?",
     send: "Send",
@@ -5487,7 +5514,7 @@ var STRINGS = {
     finishAll: "Finish everything",
     markYourself: "Mark them yourself",
     finishPoint: (quote) => `check this point of the instruction: “${quote}”. Finish it if it is not done, then mark it.`,
-    finishPoints: "check the points of the instruction that are still open. Finish what is not done, then mark each of them.",
+    finishPoints: (quotes) => `check these points of the instruction: ${quotes.map((quote) => `“${quote}”`).join("; ")}. Finish what is not done, then mark each of them.`,
     failed: "It did not work out.",
     drop: "Drop videos, photos and music here",
     choose: "Choose files",
@@ -5783,7 +5810,9 @@ var STRINGS = {
     otherReel: (name) => `Агент работает над другим роликом: ${name}`,
     show: "Показать",
     close: "Закрыть",
-    notSent: "Сообщение не дошло до чата. Открой чат рядом со Студией и отправь ещё раз.",
+    notSent: "Чат не открылся, сообщение не отправлено. Попробуй ещё раз.",
+    notSure: "Не видно, дошло ли сообщение. Посмотри в чате, прежде чем отправлять ещё раз.",
+    sending: "Отправляю…",
     sent: "Отправлено. Агент ответит в чате.",
     whatToFix: "Что поправить?",
     send: "Отправить",
@@ -5834,7 +5863,7 @@ var STRINGS = {
     finishAll: "Доделать всё",
     markYourself: "Отметить самому",
     finishPoint: (quote) => `проверь пункт инструкции «${quote}». Если он не готов, доделай, потом отметь его.`,
-    finishPoints: "проверь пункты инструкции, которые ещё не закрыты. Что не готово, доделай, потом отметь каждый.",
+    finishPoints: (quotes) => `проверь пункты инструкции: ${quotes.map((quote) => `«${quote}»`).join("; ")}. Что не готово, доделай, потом отметь каждый.`,
     failed: "Не вышло.",
     drop: "Перетащи сюда видео, фото и музыку",
     choose: "Выбрать файлы",

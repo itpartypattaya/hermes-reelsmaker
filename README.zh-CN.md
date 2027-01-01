@@ -118,7 +118,7 @@ ffmpeg 和 Chromium 直接使用 Hermes 自带的。装好音视频库之后，�
 
 **不用离开 Studio 也能修改。**
 
-- 底部的 **What to change?**：写下想改的地方，这句话会发到这个视频的聊天里，智能体也在那里回答。**Chat** 会在 Studio 旁边打开聊天。先点一下某个画面，它的时间就会写在你的话前面。
+- 底部的 **What to change?**：写下想改的地方，这句话会发到 Hermes Desktop 里最近处理这个视频的聊天；如果没有，就发到旁边打开的聊天。智能体也在那里回答。**Chat** 会在 Studio 旁边打开聊天。先点一下某个画面，它的时间就会写在你的话前面。
 - **Captions（字幕）**：点一个词，改成屏幕上应该显示的样子，也可以把它隐藏。声音不会变。
 - **Instruction（说明）**：每一条都可以用 **Finish** 交回给智能体，也可以自己标记为 **Done**（已完成）或 **Not needed**（不需要）。**Finish everything** 针对所有还没完成的条目。“The agent has not marked whether it is done” 只表示智能体没有标记：先看看视频，也许已经做好了。
 

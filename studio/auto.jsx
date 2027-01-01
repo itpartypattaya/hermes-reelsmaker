@@ -60,16 +60,19 @@ export function Task({ studio, task, edit }) {
   const waits = task.state === 'recheck' ? 'recheck' : reel.clips.length ? 'unmarked' : 'todo'
   const why = task.why || { off: t('notNeeded'), eye: t('checkYourself'), bad: t('failed'), ok: task.agreed ? t('youSaid') : '', wait: t(waits) }[kind]
   const set = (act, facts) => <button className="btn sm" data-act={act} disabled={!editable} onClick={() => edit({ op: 'change_task', task: task.id, ...facts })}>{t(act)}</button>
-  const back = closed && (kind === 'off' || task.agreed)
   return <li className={kind} data-task={task.id}><Icon name={{ ok: 'ok', bad: 'warn', eye: 'eye', wait: 'wait', off: 'minus' }[kind]} /><span className="t">{task.quote}</span>
     {task.at != null && <button className="chip" onClick={() => clock.seek(task.at)} aria-label={t('goTo', clockText(task.at))}>{clockText(task.at)}</button>}
     {why && <span className="why">{why}</span>}
-    {edit && (!closed || back) && <div className="row acts">{back ? set('pointBack', { state: 'todo' }) : <>
+    {edit && <div className="row acts">{closed ? set('pointBack', { state: 'todo' }) : <>
       <button className="btn sm" data-act="finish" disabled={offline || telling} onClick={() => tell(t('finishPoint', task.quote))}>{t('finish')}</button>
       {set('pointDone', { state: 'done', agreed: true })}{isOpen(task) && set('pointSkip', { state: 'skipped' })}</>}</div>}</li>
 }
 
-export const FinishAll = ({ studio: { t, reel, offline, telling, tell } }) => reel.brief.tasks.some(isOpen) && <button className="btn sm" data-act="finishAll" disabled={offline || telling} onClick={() => tell(t('finishPoints'))}>{t('finishAll')}</button>
+// The failed ones too: the agent has told the reason and would not come back to them by itself.
+export function FinishAll({ studio: { t, reel, offline, telling, tell } }) {
+  const open = reel.brief.tasks.filter(isOpen).map(task => task.quote)
+  return open.length > 0 && <button className="btn sm" data-act="finishAll" disabled={offline || telling} onClick={() => tell(t('finishPoints', open))}>{t('finishAll')}</button>
+}
 
 function BeforeAfter({ studio }) {
   const { t, reel, net, fontReady } = studio

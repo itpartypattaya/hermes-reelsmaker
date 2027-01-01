@@ -24,20 +24,30 @@ export const translate = (key, ...args) => {
 export const usePluginI18n = () => { useValue(lang); return React.useCallback(translate, [lang.get()]) }
 export const useI18n = () => ({ locale: useValue(lang) })
 
-// The chats of the page: one is on the screen, or none. `given` is what each of them has got.
-export const chats = { known: ['first'], seen: 'first', draft: '', given: [], opened: [], slow: 0, drafts: 0 }
-const wait = ms => new Promise(done => setTimeout(done, ms))
-const shown = id => (id === 'new' ? chats.seen === '' : chats.seen != null && (id == null || id === chats.seen))
+// The chats of the page: one is on the screen, or none (null), '' is a new one. `given` is what each
+// of them has got. One that is `deaf` is on the screen and not read yet: it says yes and takes nothing.
+const wait = ms => new Promise(done => setTimeout(done, ms)), seen = atom('first')
+export const chats = {
+  given: [], opened: [], panels: 0, slow: 0, deaf: false, broken: false,
+  get seen() { return seen.get() }, set seen(id) { seen.set(id) }
+}
+const shown = id => seen.get() != null && (id === 'new' ? seen.get() === '' : id == null || id === seen.get())
 export const composer = {
-  submit: (id, text) => { if (!shown(id) || !text.trim()) return false; chats.given.push([chats.seen, text]); return true },
+  submit: (id, text) => {
+    if (!shown(id) || !text.trim()) return false
+    if (chats.deaf) return true
+    chats.given.push([seen.get(), text])
+    if (!busy.get()) { busy.set(true); setTimeout(() => busy.set(false), 400) }
+    return true
+  },
   focus: id => { chats.focused = id }
 }
-const showChat = async id => { chats.seen = null; await wait(chats.slow); chats.seen = id; globalThis.leavePage?.() }
+const showChat = async id => { await wait(chats.slow); if (chats.broken) throw new Error("Timed out loading default's session history."); globalThis.leavePage(); seen.set(id); chats.deaf = false }
 export const host = {
-  state: { busy, profile: atom('default'), gatewayProfile: atom('default'), focusedStoredSessionId: atom(null) },
+  state: { busy, profile: atom('default'), gatewayProfile: atom('default'), focusedStoredSessionId: { get: () => seen.get() || null, listen: seen.listen } },
   composer,
   notify: said => { chats.notice = said.message },
-  openSession: async (id, options) => { chats.opened.push([id, options]); if (!chats.known.includes(id)) throw new Error(`Timed out loading default's session history.`); await showChat(id) },
-  newChat: async () => { if (chats.broken) throw new Error('no connection'); chats.drafts++; await showChat('') },
+  openSession: async (id, options) => { chats.opened.push([id, options]); await showChat(id) },
+  newChat: () => showChat(''),
   openWorkspace: (id, options) => globalThis.openStudio(options.render)
 }

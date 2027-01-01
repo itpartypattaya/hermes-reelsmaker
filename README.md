@@ -99,9 +99,9 @@ Open it from the side menu, by "Reel Studio" in the command search, or from the 
 
 **To change something, stay where you are.**
 
-- **What to change?** at the bottom takes your words to the agent: they go into the chat of this reel, and the answer comes there. **Chat** opens it beside the Studio. Press a frame first, and its time stands in front of your words.
+- **What to change?** at the bottom takes your words to the agent: they go into the chat of Hermes Desktop where this reel was worked on last, or into the one beside the Studio when there is none, and the answer comes there. **Chat** opens it beside the Studio. Press a frame first, and its time stands in front of your words.
 - **Captions.** Press a word, write it as it should stand on the screen, or hide it. What is said does not change.
-- **Instruction.** Each point can be sent back to the agent by **Finish**, or closed by you: **Done** or **Not needed**. **Finish everything** is about all the open ones. "The agent has not marked whether it is done" means just that: look at the reel, it may well be there.
+- **Instruction.** Each point can be sent back to the agent by **Finish**, or closed by you: **Done** or **Not needed**. A closed one is opened again by **Open again**. **Finish everything** is about all the open ones. "The agent has not marked whether it is done" means just that: look at the reel, it may well be there.
 
 **Look which reel is open before you drop files into the Studio.** They go into that one, and it opens the last one by itself. A new reel is begun in the chat.
 
