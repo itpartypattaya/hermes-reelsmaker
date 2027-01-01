@@ -252,7 +252,9 @@ def hand(bench: Bench) -> None:
     ok("the music is quieter, by one edit", now == -25 and raw("rev") == rev + 1, str(now))
 
     bench.ask(f"/mock/agent/{reel}", [{"op": "set", "music": {"level": -50}}])
-    page.wait_for_function("document.querySelector('.insp input[type=range]').value === '-50'")
+    page.wait_for_function(  # a page at rest asks for news every few seconds
+        "document.querySelector('.insp input[type=range]').value === '-50'", timeout=15000
+    )
     page.locator(".insp input[type=range]").focus()
     page.keyboard.press("ArrowRight")
     page.wait_for_timeout(1100)

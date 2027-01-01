@@ -131,6 +131,7 @@ def test_the_whole_job_is_drawn_with_one_look(branded, home, monkeypatch):  # no
         return {"used": [], "texts": [], "title": None}
 
     monkeypatch.setattr(render, "render", slow)
+    monkeypatch.setattr(jobs.color, "find", lambda *_: None)  # there is no film here
     monkeypatch.setattr(
         render, "job_of", lambda project, reel, look: {"look": look, "stage": {"fonts": {}}}
     )
