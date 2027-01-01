@@ -1,6 +1,6 @@
 [project]
 name = "hermes-reelsmaker"
-version = "0.1.0"
+version = "0.1.1"
 description = "Hermes Agent plugin: edit Reels, Shorts and TikTok videos by chatting."
 readme = "README.md"
 license = "MIT"
