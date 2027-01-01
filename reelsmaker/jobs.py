@@ -620,8 +620,8 @@ def _fetch(project: Project, state: dict, say: _Reporter) -> dict:
             state["options"].setdefault("code", error.code)  # of the first one, for the screen
         before += found["size"]
         links.pop(0)
-    why = {"code": state["options"]["code"]} if refused else {}
-    return {"taken": taken, "refused": refused, **why}
+    code = state["options"].get("code")  # none in a download begun by an older version
+    return {"taken": taken, "refused": refused, **({"code": code} if code else {})}
 
 
 def _render(project: Project, state: dict, say: _Reporter) -> dict:
