@@ -7,6 +7,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,7 @@ from test_noto import borrowed, comes, covering
 
 from reelsmaker import brand
 from reelsmaker.jobs import result_path
+from reelsmaker.ops import EditRefused
 
 pytest.importorskip("fastapi", reason="the backend of the panel needs FastAPI, Hermes brings it")
 pytest.importorskip("httpx", reason="the test client of FastAPI needs httpx")
@@ -394,6 +396,19 @@ def test_the_studio_makes_only_the_edits_of_a_hand(screen, talk, edit):
     before = talk.reel.rev
     assert by_hand(screen, talk, edit)["refused"]["code"] == "refused"
     assert talk.reel.rev == before
+
+
+def test_the_slider_of_the_music_reaches_as_far_as_the_agent(screen, talk):
+    """Quieter music than the slider knew stood at its end, and one press of a key jumped away."""
+    talk.edit({"op": "set", "music": {"file": "sources/m.mp3", "level": -22}})
+    said = (ROOT / "studio" / "model.js").read_text("utf-8")
+    low, high = json.loads(re.search(r"export const LOUD = (\[.+?\])", said)[1])
+    for level in (low, high):
+        assert "refused" not in by_hand(screen, talk, {"op": "set", "music": {"level": level}})
+        assert talk.reel.data["music"]["level"] == level
+    for level in (low - 1, high + 1):
+        with pytest.raises(EditRefused, match="level"):
+            talk.edit({"op": "set", "music": {"level": level}})
 
 
 def test_a_photo_cannot_be_stretched_until_hermes_runs_out_of_memory(screen, stock):
@@ -791,6 +806,63 @@ def test_the_music_is_moved_by_hand_undone_and_taken_out(screen, song):
     assert entry["by"] == "person", "the agent sees who did it"
     assert by_hand(screen, song, {"op": "undo"})["reel"]["music"]["at"] == 0
     assert by_hand(screen, song, {"op": "set", "music": None})["reel"]["music"] is None
+
+
+def test_the_colour_is_set_by_hand_for_the_reel_and_for_one_clip(screen, talk):
+    at = {"clip": "c1", "from": "w2", "to": "w4"}
+    talk.edit({"op": "add_insert", "src": "s3", "in": 0, "out": 90, "at": at})
+    reel = by_hand(screen, talk, {"op": "set", "color": {"warmth": 20}})["reel"]
+    assert reel["color"] == {"warmth": 20} and reel["clips"][0]["color"] == {}
+    assert reel["clips"][0]["shade"] == reel["inserts"][0]["shade"] == "20.0.0.0.0"
+    assert reel["last"]["changes"][0]["fields"] == {"color": {"warmth": 20}}
+    one = {"op": "look", "clip": "c1", "color": {"warmth": 0, "contrast": 10}}
+    reel = by_hand(screen, talk, one)["reel"]
+    assert reel["clips"][0]["shade"] == "0.0.0.0.10"
+    assert reel["last"]["changes"][0]["color"] is True
+    assert reel["last"]["before"]["pieces"][0]["shade"] == "20.0.0.0.0", "before and after"
+    over = {"op": "change_insert", "insert": "i1", "color": {"saturation": -100}}
+    assert by_hand(screen, talk, over)["reel"]["inserts"][0]["shade"] == "20.0.-100.0.0"
+    reel = by_hand(screen, talk, {"op": "look", "clip": "c1", "color": None})["reel"]
+    assert reel["clips"][0]["shade"] == "20.0.0.0.0"
+    for wrong in (
+        {"op": "set", "color": {"warmth": 500}},
+        {"op": "set", "color": {"warmth": 5}, "music": None},
+        {"op": "look", "clip": "c1", "camera": {"zoom": [1, 1.2]}},
+        {"op": "look", "clip": "c1", "color": "warm"},
+    ):
+        assert by_hand(screen, talk, wrong)["refused"]["code"] == "refused"
+
+
+def test_the_video_says_which_colours_it_was_made_with(screen, talk):
+    """So that the screen knows on a pause whether to show it or a fresh still."""
+    talk.edit({"op": "set", "color": {"warmth": 20}})
+    video(talk, "base", talk.reel.rev, b"film")
+    talk.edit({"op": "set", "color": {"warmth": -20}})
+    reel = screen.get(f"/reel/{talk.project.id}")["reel"]
+    assert reel["video"]["pieces"][0]["shade"] == "20.0.0.0.0"
+    assert reel["clips"][0]["shade"] == "-20.0.0.0.0"
+
+
+def test_a_picture_in_colour_is_another_picture(screen, stock):
+    asked = []
+
+    def stills(project, wanted):
+        asked.extend(str(frame) for _, frame, _ in wanted)
+        for _, frame, out in wanted:
+            out.write_bytes(str(frame).encode())
+
+    screen.engine.stills = stills
+    path = f"/reel/{stock.project.id}/stills"
+    want = "s1:30,s1:30:-20.0.0.10.0,s1:30:100.-100.0.0.0"
+    pictures = screen.get(path, want=want)["pictures"]
+    assert [base64.b64decode(pictures[name]).decode() for name in want.split(",")] == [
+        "30",
+        "30:-20.0.0.10.0",
+        "30:100.-100.0.0.0",
+    ]
+    assert len(asked) == 3
+    for bad in ("s1:30:", "s1:30:1.2.3", "s1:30:101.0.0.0.0", "s1:30:0.0.0.0.0;x", "s1::0.0.0.0.0"):
+        assert screen.get(path, want=bad)["refused"]["code"] == "not_found"
 
 
 def test_music_dropped_into_a_silent_reel_is_its_music(screen, talk):

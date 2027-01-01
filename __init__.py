@@ -16,6 +16,7 @@ from pydantic import Field
 from .reelsmaker import (
     brand,
     checks,
+    color,
     cutting,
     environment,
     faces,
@@ -622,8 +623,15 @@ def _edit_now(ctx: ToolCall, project: Project, reel: Reel, page: int) -> dict:
         start = reel.starts[clip["id"]]
         first, last = reel.span(clip)
         row = {"clip": clip["id"], "source": clip["src"], "at": _clock(start)}
-        row |= {name: clip[name] for name in ("camera", "fit", "move", "sound") if name in clip}
+        row |= {
+            name: clip[name] for name in ("camera", "color", "fit", "move", "sound") if name in clip
+        }
         row["seconds"] = round((last - first) / FPS, 1)
+        if color.wanted(reel, clip).get("auto"):
+            source = reel.sources[clip["src"]]
+            seen = color.light(project, source, first, last)
+            nothing = "nothing to correct" if seen else "measured with the next draft"
+            row["auto_color"] = color.chosen(project, source, first, last) or nothing
         if "from" in clip:
             words, (lo, hi) = reel.words_of(clip), reel.units(clip)
             row |= {"from": clip["from"], "to": clip["to"], "text": words.text(lo, hi)}
@@ -648,7 +656,7 @@ def _edit_now(ctx: ToolCall, project: Project, reel: Reel, page: int) -> dict:
     out |= {"length_seconds": round(reel.length / FPS, 1), "inserts": reel.data["inserts"]}
     out |= {
         name: reel.data[name]
-        for name in ("layout", "music", "cover", "accent")
+        for name in ("layout", "music", "cover", "accent", "color")
         if name in reel.data
     }
     out["highlight"] = reel.data["captions"].get("highlight", False)
@@ -700,8 +708,8 @@ def reelsmaker_edit(
     project: THE_ONE = "",
 ) -> dict | ToolError:
     """Edit the vertical video: cut, restore, move, tighten pauses, fix captions, add clips,
-    inserts, titles and the final card, the camera, the frame, music, the cover, tasks of the
-    instruction, undo. Tell the person what `notes` say."""
+    inserts, titles and the final card, the camera, the colour, the frame, music, the cover, tasks
+    of the instruction, undo. Tell the person what `notes` say."""
     try:
         opened = _the_one(ctx, project)
         for each in edits:

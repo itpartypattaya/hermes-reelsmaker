@@ -68,11 +68,14 @@ BY_HAND = {
     "join": {"clip"},
     "caption": {"clip", "words", "text"},
     "change_scene": {"scene", "at"},
-    "change_insert": {"insert", "at"},
-    "set": {"music"},
+    "look": {"clip", "color"},
+    "change_insert": {"insert", "at", "color"},
+    "set": {"music", "color"},
     "undo": set(),
 }
 LEVEL = (-60, 0)  # dB
+# A frame of a source, and the five numbers of its colour when it has one.
+PLACE = re.compile(r"(\d{1,9})(:-?(?:100|\d\d?)(?:\.-?(?:100|\d\d?)){4})?")
 SHIFT = 10 * 60 * 30  # frames an edge moves at most: a photo has no end of its own to stop it
 
 
@@ -121,7 +124,9 @@ def _check_by_hand(edits: list[dict], offered: dict[str, list[dict]]) -> None:
             if isinstance(trim, list) and any(isinstance(v, int) and abs(v) > SHIFT for v in trim):
                 raise Refused("refused", "An edge cannot be moved that far.")
         if each["op"] == "set":
-            music = each.get("music", 0)
+            if set(each) == {"op", "color"}:  # its numbers are checked by the edit
+                continue
+            music = each.get("music", 0) if "color" not in each else 0
             if music is None:  # taken out
                 continue
             if not isinstance(music, dict) or len(music) != 1 or not set(music) <= {"level", "at"}:
@@ -311,7 +316,7 @@ class Panel:
                 _check_by_hand(body.edits, others)
                 music = now.data.get("music")
                 for each in body.edits:
-                    if each["op"] == "set":
+                    if each["op"] == "set" and "music" in each:
                         if not music:
                             raise Refused("refused", "There is no music in the reel.")
                 with self.acting:
@@ -359,7 +364,7 @@ class Panel:
 
             return answer(act)
 
-        def draw(project: Any, missing: list[tuple[Path, int, Path]]) -> None:
+        def draw(project: Any, missing: list[tuple[Path, int | str, Path]]) -> None:
             """All together; when that breaks, file by file, so a damaged one hides only itself.
             When the machine is too slow, no file is to blame, and more processes make it slower."""
             try:
@@ -377,9 +382,9 @@ class Panel:
                     draw(project, [each for each in missing if each[0] == file])
 
         @router.get("/reel/{reel}/stills")
-        def stills(reel: str, want: str = Query(max_length=400)) -> dict:
+        def stills(reel: str, want: str = Query(max_length=900)) -> dict:
             """Pictures of the sources, want=s1:30,s2:0. They are made together, by one process, and
-            kept: a source never changes."""
+            kept: a source never changes. After a frame may stand the `shade` it is shown in."""
 
             def act() -> dict:
                 project = opened(reel)
@@ -390,16 +395,18 @@ class Panel:
                 if len(names) > 24:
                     raise Refused("refused", "Too many pictures at once.")
                 for name in names:
-                    source, _, frame = name.partition(":")
-                    if source not in sources or not re.fullmatch(r"\d{1,9}", frame):
+                    source, _, place = name.partition(":")
+                    if source not in sources or not (found := PLACE.fullmatch(place)):
                         raise Refused("not_found", f"There is no picture {name}.")
                     known = sources[source]
                     # a photo is the same in every frame
-                    place = min(int(frame), known.get("frames", 1) - 1)
-                    path = folder / f"{known['sha256'][:16]}-{place}.jpg"
-                    asked[name] = (project.folder / known["file"], place, path)
+                    place = min(int(found[1]), known.get("frames", 1) - 1)
+                    shade = found[2] or ""
+                    path = folder / f"{known['sha256'][:16]}-{place}{shade.replace(':', '-')}.jpg"
+                    frame = f"{place}{shade}" if shade else place
+                    asked[name] = (project.folder / known["file"], frame, path)
 
-                def lacking() -> list[tuple[Path, int, Path]]:
+                def lacking() -> list[tuple[Path, int | str, Path]]:
                     since = time.time() - DOUBT
                     return [
                         each

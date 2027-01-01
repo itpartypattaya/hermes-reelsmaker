@@ -14,6 +14,7 @@ import { useEffect as useEffect2, useMemo as useMemo2, useState as useState2 } f
 
 // studio/model.js
 var FPS = 30;
+var LOUD = [-60, 0];
 var KEEP = 15;
 var clock = (frames) => {
   const seconds = Math.max(0, Math.floor(frames / FPS + 0.000001));
@@ -92,7 +93,7 @@ function shots(reel) {
 }
 function pictureAt(edit, frame) {
   const insert = edit.inserts.find((each) => frame >= each.start && frame < each.end);
-  const shown = (from, at) => ({ src: from.src, frame: from.kind === "photo" ? 0 : at, fit: from.fit, aim: from.aim });
+  const shown = (from, at) => ({ src: from.src, frame: from.kind === "photo" ? 0 : at, fit: from.fit, aim: from.aim, ...from.shade && { shade: from.shade } });
   if (insert)
     return shown(insert, insert.in + frame - insert.start);
   const piece = (edit.pieces ?? edit.clips).find((each) => frame >= each.at && frame < each.at + each.n);
@@ -127,6 +128,17 @@ function plan(clips, pieces) {
   }
   return out;
 }
+function sameColour(reel, video, frame) {
+  const insert = reel.inserts.find((each) => frame >= each.start && frame < each.end);
+  if (insert)
+    return (video.shades?.[insert.id] ?? insert.shade) === insert.shade;
+  const clip = reel.clips.find((each) => frame >= each.at && frame < each.at + each.n);
+  const source = clip && clip.first + frame - clip.at;
+  const pieces = clip ? video.pieces.filter((each) => each.src === clip.src && source >= each.first && source < each.first + each.n) : [];
+  const piece = pieces.find((each) => each.clip === clip.clip) ?? pieces[0];
+  return !piece || piece.shade === clip.shade;
+}
+var toneOf = (value, under) => value || under ? value : null;
 var withCard = (spans, reel, video) => {
   const n = reel.length - reel.footage;
   if (!n || !video)
@@ -237,6 +249,10 @@ function describe(t, changes) {
       return t(fields.names === "russian" ? "namesRussian" : fields.names === "heard" ? "namesHeard" : "namesOwn");
     if ("highlight" in fields)
       return t(fields.highlight === false ? "markOff" : "markOn");
+    if ("color" in fields)
+      return t(fields.color ? "colourOfReel" : "colourGone");
+    if (change.color)
+      return t("colourOfOne");
     if ("brand" in fields || "layout" in fields)
       return t("brandChanged");
     if (change.op === "caption" && !change.said?.trim())
@@ -1386,15 +1402,15 @@ function useScale(box, layer) {
 }
 var LATE = 10;
 function useStill(net, reel, place, late = 0) {
-  const key = place ? `${place.src}/${place.frame}` : "";
+  const key = place ? `${place.src}/${place.frame}/${place.shade ?? ""}` : "";
   const [found, setFound] = useState({ reel: "", key: "", url: "" });
   useEffect(() => {
     if (!key)
-      return;
+      return setFound((none) => none.url ? { reel: "", key: "", url: "" } : none);
     let live = true, tries = 0, timer = 0;
-    const [source, frame] = key.split("/");
+    const [source, frame, shade] = key.split("/");
     const show = (url) => live && setFound({ reel, key, url });
-    const ask = () => net.still(reel, source, +frame).then(show, (error) => {
+    const ask = () => net.still(reel, source, +frame, shade).then(show, (error) => {
       if (live && error.later && ++tries < LATE)
         timer = setTimeout(ask, Math.min(60000, 2500 * 2 ** tries));
       else
@@ -1462,13 +1478,14 @@ function Player({ net, reel, clock, video, loading, fontReady, t, children, big 
   const content = contentOf(reel);
   const spans = useMemo(() => video ? withCard(plan(reel.clips, video.pieces), reel, video) : [], [content, video]);
   const playing = useClock(clock, (now) => now.playing);
-  const covered = useClock(clock, (now) => Boolean(spanAt(spans, now.frame)?.from != null));
+  const covered = useClock(clock, (now) => spanAt(spans, now.frame)?.from != null && (now.playing || sameColour(reel, video, now.frame)));
+  const stands = useClock(clock, (now) => spanAt(spans, now.frame)?.from != null);
   const place = useClock(clock, (now) => {
     const seen = covered ? null : pictureAt(reel, now.frame);
     return seen && now.playing ? holdOf(reel, seen, now.frame) : seen && placeKey(seen, seen.frame);
   });
-  const [source, frame, fit, aim] = (place ?? "").split("/");
-  const still = useStill(net, reel.id, source ? { src: source, frame: +frame } : null, 90);
+  const [source, frame, fit, aim, shade] = (place ?? "").split("/");
+  const still = useStill(net, reel.id, source ? { src: source, frame: +frame, shade } : null, 90);
   useScale(box, layer);
   useEffect(() => {
     if (!fontReady || !reel.stage) {
@@ -1554,6 +1571,7 @@ function Player({ net, reel, clock, video, loading, fontReady, t, children, big 
       element?.pause();
     };
   }, [playing, spans, reel.length, video?.url]);
+  const shown = covered || stands && !still;
   return /* @__PURE__ */ jsxs2("div", {
     className: "pl",
     ref: box,
@@ -1570,7 +1588,7 @@ function Player({ net, reel, clock, video, loading, fontReady, t, children, big 
         src: video.url,
         playsInline: true,
         preload: "auto",
-        style: { visibility: covered ? "visible" : "hidden" }
+        style: { visibility: shown ? "visible" : "hidden" }
       }),
       /* @__PURE__ */ jsx2("div", {
         className: "gr",
@@ -1601,7 +1619,7 @@ function holdOf(reel, seen, frame) {
   const first = insert ? insert.in : clip ? clip.first : seen.frame;
   return placeKey(seen, first);
 }
-var placeKey = (seen, frame) => `${seen.src}/${frame}/${seen.fit ?? "cover"}/${(seen.aim ?? [0.5, 0.5]).join()}`;
+var placeKey = (seen, frame) => `${seen.src}/${frame}/${seen.fit ?? "cover"}/${(seen.aim ?? [0.5, 0.5]).join()}/${seen.shade ?? ""}`;
 function useSeekBar(clock, length) {
   return (event) => {
     if (event.button)
@@ -2787,7 +2805,7 @@ function Block({ item, id, from, to, length, label, name, selected, changed, edi
   });
 }
 function ClipBlock({ studio, clip, ...rest }) {
-  const url = useStill(studio.net, studio.reel.id, { src: clip.src, frame: clip.first + Math.floor(Math.min(20, clip.n / 2)) });
+  const url = useStill(studio.net, studio.reel.id, { src: clip.src, frame: clip.first + Math.floor(Math.min(20, clip.n / 2)), shade: clip.shade });
   return /* @__PURE__ */ jsx5(Block, {
     ...rest,
     back: url ? { backgroundImage: `url(${url})` } : undefined
@@ -2799,7 +2817,7 @@ function Manual({ studio, note, selected, select, zoom, setZoom, edit, mark, goT
   const [hint, setHint] = useState4("");
   open.current = editable;
   const wave = useWave(reel, video), length = Math.max(1, reel.length), item = find(reel, selected);
-  const changed = useMemo4(() => new Set((dirty ? reel.last?.changes ?? [] : []).map((each) => each.op === "set" ? "music" : each.clip ?? each.insert ?? each.scene)), [reel, dirty]);
+  const changed = useMemo4(() => new Set((dirty ? reel.last?.changes ?? [] : []).map((each) => each.op === "set" ? "music" in (each.fields ?? {}) && "music" : each.clip ?? each.insert ?? each.scene)), [reel, dirty]);
   const seek = useSeekBar(clock2, length), second = useClock(clock2, (now) => Math.floor(now.frame / 30));
   const card = hasCard(reel) && find(reel, reel.scenes.find((scene) => scene.fixed === "end")?.id);
   useEffect3(() => {
@@ -3004,6 +3022,7 @@ function Manual({ studio, note, selected, select, zoom, setZoom, edit, mark, goT
           /* @__PURE__ */ jsx5(Inspector, {
             studio,
             item,
+            select,
             edit,
             nudge,
             mark
@@ -3177,12 +3196,21 @@ function Strip({ studio }) {
     ]
   });
 }
-function Inspector({ studio, item, edit, nudge, mark }) {
-  const { t, reel, editable, lang, offline, agentBusy, phase } = studio;
+function Inspector({ studio, item, select, edit, nudge, mark }) {
+  const { t, reel, editable, lang, offline, agentBusy, phase } = studio, [open, setOpen] = useState4(false);
+  const colour = /* @__PURE__ */ jsx5(Colour, {
+    studio,
+    item,
+    edit,
+    open,
+    setOpen,
+    whole: () => select(null)
+  });
   if (!item)
     return /* @__PURE__ */ jsxs5("div", {
       className: "insp",
       children: [
+        reel.clips.length > 0 && colour,
         /* @__PURE__ */ jsx5("h3", {
           children: t(editable ? "move" : "lookOnly")
         }),
@@ -3278,6 +3306,7 @@ function Inspector({ studio, item, edit, nudge, mark }) {
             })
           ]
         }),
+        colour,
         write
       ]
     });
@@ -3404,22 +3433,91 @@ function Inspector({ studio, item, edit, nudge, mark }) {
           step(1, "later", "right")
         ]
       }),
+      item.type === "insert" && colour,
       write
     ]
   });
 }
-function Level({ t, level, editable, edit }) {
-  const [now, setNow] = useState4(level), timer = useRef3(0), sent = useRef3(false);
-  useEffect3(() => setNow(level), [level]);
+var TONES = ["warmth", "tint", "saturation", "brightness", "contrast"];
+function Colour({ studio, item, edit, open, setOpen, whole }) {
+  const { t, reel, editable } = studio, own = (item ?? reel).color ?? {}, under = item ? reel.color ?? {} : {}, now = { ...under, ...own };
+  const box = useRef3(null);
+  useEffect3(() => {
+    if (open)
+      box.current.parentElement.scrollTop = box.current.offsetTop - box.current.parentElement.offsetTop;
+  }, [open, item?.id]);
+  const send = (color) => edit(!item ? { op: "set", color } : item.type === "clip" ? { op: "look", clip: item.id, color } : { op: "change_insert", insert: item.id, color });
+  return /* @__PURE__ */ jsxs5("details", {
+    className: "colour",
+    "data-of": item?.id ?? "reel",
+    ref: box,
+    open,
+    onToggle: (event) => setOpen(event.currentTarget.open),
+    children: [
+      /* @__PURE__ */ jsxs5("summary", {
+        children: [
+          t(item ? "colour" : "colourAll"),
+          Object.keys(own).length > 0 && /* @__PURE__ */ jsx5("i", {})
+        ]
+      }),
+      /* @__PURE__ */ jsxs5("label", {
+        className: "tick",
+        children: [
+          /* @__PURE__ */ jsx5("input", {
+            type: "checkbox",
+            checked: Boolean(now.auto),
+            disabled: !editable,
+            onChange: (event) => send({ auto: toneOf(event.target.checked, under.auto) })
+          }),
+          t("tones.auto")
+        ]
+      }),
+      TONES.map((name) => /* @__PURE__ */ jsx5(Knob, {
+        name: t(`tones.${name}`),
+        said: (value) => value > 0 ? `+${value}` : value < 0 ? `−${-value}` : "0",
+        min: -100,
+        max: 100,
+        value: now[name] ?? 0,
+        editable,
+        send: (value) => send({ [name]: toneOf(value, under[name]) })
+      }, `${item?.id}/${name}`)),
+      /* @__PURE__ */ jsx5("button", {
+        className: "btn sm",
+        "data-act": "plain",
+        disabled: !editable || !Object.keys(own).length,
+        onClick: () => send(null),
+        children: t(item && Object.keys(under).length ? "colourAsReel" : "colourAsFilmed")
+      }),
+      item && /* @__PURE__ */ jsx5("button", {
+        className: "link",
+        "data-act": "whole",
+        onClick: whole,
+        children: t("colourAll")
+      })
+    ]
+  });
+}
+var Level = ({ t, level, editable, edit }) => /* @__PURE__ */ jsx5(Knob, {
+  name: t("level"),
+  said: (value) => t("db", value),
+  min: LOUD[0],
+  max: LOUD[1],
+  value: level,
+  editable,
+  send: (value) => edit({ op: "set", music: { level: value } })
+});
+function Knob({ name, said, min, max, value, editable, send }) {
+  const [now, setNow] = useState4(value), timer = useRef3(0), sent = useRef3(false);
+  useEffect3(() => setNow(value), [value]);
   const save = async () => {
     clearTimeout(timer.current);
-    if (now === level || sent.current)
+    if (now === value || sent.current)
       return;
     if (!editable)
-      return setNow(level);
+      return setNow(value);
     sent.current = true;
-    if (!await edit({ op: "set", music: { level: now } }))
-      setNow(level);
+    if (!await send(now))
+      setNow(value);
     sent.current = false;
   };
   const last = useRef3(save);
@@ -3431,13 +3529,13 @@ function Level({ t, level, editable, edit }) {
   useEffect3(() => () => clearTimeout(timer.current), []);
   return /* @__PURE__ */ jsxs5("label", {
     children: [
-      t("level"),
+      name,
       ": ",
-      t("db", now),
+      said(now),
       /* @__PURE__ */ jsx5("input", {
         type: "range",
-        min: -40,
-        max: -4,
+        min,
+        max,
         value: now,
         disabled: !editable && !sent.current,
         onChange: (event) => setNow(+event.target.value),
@@ -3564,8 +3662,8 @@ function connect(ctx) {
       return fonts.get(name);
     },
     cover: (reel) => ask(`/reel/${reel}/cover`, { timeoutMs: 60000 }).then((answer) => `data:image/jpeg;base64,${answer.data}`),
-    still(reel, source, frame) {
-      const name = `${source}:${Math.max(0, Math.round(frame))}`, key = `${reel}/${name}`;
+    still(reel, source, frame, shade = "") {
+      const name = `${source}:${Math.max(0, Math.round(frame))}${shade && `:${shade}`}`, key = `${reel}/${name}`;
       if (!pictures.has(key)) {
         const asked = new Promise((done, fail) => wanted.push({ reel, name, done, fail }));
         asked.catch(() => pictures.delete(key));
@@ -4669,7 +4767,7 @@ var STRINGS = {
     renderNote: "You can close the Studio, the work goes on.",
     finalNote: "If you change something, the final has to be made again.",
     finalSize: (length, size) => `1080×1920 · ${length} · ${size}`,
-    staleNote: "Captions, titles and the order of clips are already new. Inserts, camera and sound change after an update.",
+    staleNote: "Captions, titles and the order of clips are already new. Inserts, camera and sound change after an update. A new colour shows on a pause, and in motion after an update.",
     newFontNote: "The font is here. The draft was made before it: update it, and every letter will be there.",
     update: "Update the draft",
     offlineNote: "Showing the last thing that came. If something was being made, it goes on at the agent. Connecting again…",
@@ -4735,7 +4833,13 @@ var STRINGS = {
       forbidden: (what) => `“${what}”: the brand does not say this.`,
       brand: () => "The brand cannot be read, the reel is drawn without it.",
       music_again: () => "The music is shorter than the reel and begins anew.",
-      music_late: () => "The music begins after the end of the reel."
+      music_late: () => "The music begins after the end of the reel.",
+      dark: () => "The picture is dark. If it is not meant so, make it brighter under Colour.",
+      yellow: () => "The picture is very yellow. If it is not meant so, make it colder under Colour.",
+      green: () => "The picture is green. Move the tint to pink under Colour.",
+      pink: () => "The picture is pink. Move the tint to green under Colour.",
+      no_light: () => "The colour of this film could not be measured, so Auto does nothing there. The knobs work.",
+      auto_nothing: () => "Auto has found nothing to correct. It leaves a blue light alone: add warmth by the slider."
     },
     noChanges: "First version",
     stop: "Stop",
@@ -4768,6 +4872,11 @@ var STRINGS = {
     endLater: "End later",
     earlier: "Move earlier",
     later: "Move later",
+    colour: "Colour",
+    colourAll: "Colour of the whole reel",
+    colourAsFilmed: "As filmed",
+    colourAsReel: "As the whole reel",
+    tones: { auto: "Auto", warmth: "Warmth", tint: "Tint, green to pink", saturation: "Saturation", brightness: "Brightness", contrast: "Contrast" },
     cut: "Cut out",
     restore: "Return",
     level: "Level",
@@ -4814,6 +4923,9 @@ var STRINGS = {
     musicAdded: "Music added",
     musicGone: "Music taken out",
     coverChanged: "Cover changed",
+    colourOfReel: "Colour of the reel changed",
+    colourOfOne: "Colour of one piece changed",
+    colourGone: "Colour of the reel as filmed",
     markOn: "The spoken word is marked",
     markOff: "The spoken word is not marked",
     accentOn: "Accent in the hook is on",
@@ -4832,7 +4944,8 @@ var STRINGS = {
       word_let_in: (said) => `The edge lets in other words: “${said}”.`,
       caption_lost: () => "A caption fix was removed: its words are on both sides of the cut.",
       also_in: () => "The same words are still said in another place.",
-      empty: () => "The reel is empty now."
+      empty: () => "The reel is empty now.",
+      own_color: () => "Clips and inserts with a colour of their own keep it."
     },
     refused: {
       conflict: (rev) => `The reel has changed meanwhile, here is version ${rev}. Your edit was not made: repeat it if it still makes sense.`,
@@ -4953,7 +5066,7 @@ var STRINGS = {
     renderNote: "Студию можно закрыть, сборка не остановится.",
     finalNote: "Если что-то поменяешь, финал нужно будет собрать заново.",
     finalSize: (length, size) => `1080×1920 · ${length} · ${size}`,
-    staleNote: "Субтитры, титры и порядок кусков уже новые. Вставки, камера и звук обновятся после пересборки.",
+    staleNote: "Субтитры, титры и порядок кусков уже новые. Вставки, камера и звук обновятся после пересборки. Новый цвет виден на паузе, а в движении — после обновления.",
     newFontNote: "Шрифт загружен, а черновик собран до него. Обнови черновик, и все буквы встанут на место.",
     update: "Обновить черновик",
     offlineNote: "Показываю последнее, что успел загрузить. Если шла сборка, она продолжается у агента. Подключаюсь снова…",
@@ -5019,7 +5132,13 @@ var STRINGS = {
       forbidden: (what) => `«${what}»: бренд так не говорит.`,
       brand: () => "Бренд не читается, ролик нарисован без него.",
       music_again: () => "Музыка короче ролика и начинается заново.",
-      music_late: () => "Музыка вступает после конца ролика."
+      music_late: () => "Музыка вступает после конца ролика.",
+      dark: () => "Картинка тёмная. Если так не задумано, добавь яркости в блоке «Цвет».",
+      yellow: () => "Картинка сильно жёлтая. Если так не задумано, убавь теплоту в блоке «Цвет».",
+      green: () => "Картинка зелёная. Сдвинь оттенок к розовому в блоке «Цвет».",
+      pink: () => "Картинка розовая. Сдвинь оттенок к зелёному в блоке «Цвет».",
+      no_light: () => "Цвет этого видео измерить не удалось, «Авто» на нём не работает. Ползунки работают.",
+      auto_nothing: () => "«Авто» не нашло, что исправить. Синий свет оно не трогает: добавь теплоты ползунком."
     },
     noChanges: "Первая версия",
     stop: "Остановить",
@@ -5052,6 +5171,11 @@ var STRINGS = {
     endLater: "Закончить позже",
     earlier: "Переставить раньше",
     later: "Переставить позже",
+    colour: "Цвет",
+    colourAll: "Цвет всего ролика",
+    colourAsFilmed: "Как снято",
+    colourAsReel: "Как у всего ролика",
+    tones: { auto: "Авто", warmth: "Теплота", tint: "Оттенок, зелёный — розовый", saturation: "Насыщенность", brightness: "Яркость", contrast: "Контраст" },
     cut: "Вырезать",
     restore: "Вернуть",
     level: "Громкость",
@@ -5098,6 +5222,9 @@ var STRINGS = {
     musicAdded: "Добавлена музыка",
     musicGone: "Музыка убрана",
     coverChanged: "Изменена обложка",
+    colourOfReel: "Изменён цвет ролика",
+    colourOfOne: "Изменён цвет куска",
+    colourGone: "Цвет ролика снова как снято",
     markOn: "Подсветка слова включена",
     markOff: "Подсветка слова выключена",
     accentOn: "Акцент в хуке включён",
@@ -5116,7 +5243,8 @@ var STRINGS = {
       word_let_in: (said) => `Край впускает чужие слова: «${said}».`,
       caption_lost: () => "Правка субтитров снята: её слова оказались по обе стороны разреза.",
       also_in: () => "Те же слова ещё звучат в другом месте.",
-      empty: () => "Ролик теперь пустой."
+      empty: () => "Ролик теперь пустой.",
+      own_color: () => "Куски и вставки со своим цветом остались при нём."
     },
     refused: {
       conflict: (rev) => `Ролик успел измениться, показываю версию ${rev}. Твоя правка не сделана: повтори её, если она ещё нужна.`,
@@ -5384,6 +5512,11 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 .insp p{line-height:1.4;color:var(--portal-text-secondary);display:-webkit-box;-webkit-line-clamp:3;-webkit-box-orient:vertical;overflow:hidden}
 .stepper{display:grid;grid-template-columns:1fr 28px 28px;gap:4px;align-items:center}
 .stepper span b{display:block;font:400 12px/1.2 var(--portal-font-mono)}
+.colour summary{cursor:pointer;min-height:28px;display:flex;align-items:center;gap:6px}
+.colour summary::before{content:'';width:6px;height:6px;border:solid currentColor;border-width:0 1.5px 1.5px 0;transform:rotate(-45deg)}
+.colour[open] summary::before{transform:rotate(45deg)}
+.colour summary i{width:6px;height:6px;border-radius:50%;background:var(--portal-text-brand)}
+.colour .tick{display:flex;align-items:center;gap:8px;min-height:28px}
 .insp input[type=range]{width:100%;accent-color:var(--portal-text-brand);height:24px;margin:0}
 .man .trans{padding:0;border:0}
 .man .trans .sp{flex:1}

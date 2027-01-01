@@ -17,13 +17,14 @@ It is made for people who film themselves on a phone and do not want to open a v
 - **Works from your instruction.** Several videos, photos, music and your words go in. The instruction is kept word for word and split into points, and with each draft you hear which are done, which are not and why.
 - **Cuts speech.** It finds repeated takes and long pauses. Two takes that differ in a price or a "not" are shown to you instead of being cut silently.
 - **Makes it look finished.** Captions with the spoken word marked, a hook, short titles, a final card, a cover, photos and video over the speech, a camera that follows the face, your music quieter under the voice, even loudness.
+- **Corrects the colour when you ask.** "Warmer", "too yellow", "brighter", "fix the colour yourself": for the whole reel or for one clip. The automatic correction is gentle and leaves a blue light alone, because a sky in the window looks the same: ask for "warmer". Titles and captions keep the colours of your brand.
 - **Takes corrections in plain words.** "Move the third one to the start", "bring back the bit about the price", "write colour the British way".
 - **Remembers your brand.** Colours, fonts, logo, closing words, and rules such as "never write in capitals".
 - **Looks before you do.** A text on a face, a number nobody said, words said twice, a title that leaves too early: you hear about it with the draft.
 
 ![Frames of the reel: the hook, captions, the photo of the sign, the final card and the cover](docs/img/result.jpg)
 
-What it does not do: publish anywhere, take stock footage, generate video or voices, correct colours, change the speed, cut long recordings into clips.
+What it does not do: publish anywhere, take stock footage, generate video or voices, change the speed, cut long recordings into clips.
 
 ## How it works
 
@@ -94,7 +95,7 @@ Open it from the side menu, by "Reel Studio" in the command search, or from the 
 
 ![The Studio in Auto mode: before and after a corrected caption, frames of the reel, the cover](docs/img/studio-auto.png)
 
-**By hand** is for moving things yourself: clips, titles, inserts and music on tracks. Clips can be trimmed at the edges, whatever was cut can be put back. An edit is saved at once; **Update the draft** renders it, without the model. The agent sees your edits, and either of you can undo.
+**By hand** is for moving things yourself: clips, titles, inserts and music on tracks. Clips can be trimmed at the edges, whatever was cut can be put back. Under **Colour** are five sliders and Auto, for one clip or for the whole reel; on a pause the frame shows the new colour at once. An edit is saved at once; **Update the draft** renders it, without the model. The agent sees your edits, and either of you can undo.
 
 **Look which reel is open before you drop files into the Studio.** They go into that one, and it opens the last one by itself. A new reel is begun in the chat.
 

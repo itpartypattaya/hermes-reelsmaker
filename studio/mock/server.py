@@ -126,7 +126,7 @@ def app(data: Path, tempo: float, tokens: Path | None, real: bool = False):
 
     @page.get("/mock/file/{reel}/{name}")
     def raw(reel: str, name: str):
-        return backend.Project.open(projects, reel).load().data[name]
+        return backend.Project.open(projects, reel).load().data.get(name)
 
     @page.get("/{path:path}")
     def file(path: str):

@@ -1,6 +1,7 @@
 // The arithmetic of the screen, without the screen: what is where, what a drag means, which frame
 // of the old video shows a place of the new edit. Time is in frames, 30 a second, as in the project.
 export const FPS = 30
+export const LOUD = [-60, 0] // dB, how loud music may be: as `schema.loudness` has it
 export const KEEP = 15 // frames that a trim always leaves of a clip
 
 export const clock = frames => {
@@ -84,7 +85,7 @@ export function shots(reel) {
 // What is seen in one frame of an edit: `pieces` and `inserts` of the reel or of its last version.
 export function pictureAt(edit, frame) {
   const insert = edit.inserts.find(each => frame >= each.start && frame < each.end)
-  const shown = (from, at) => ({ src: from.src, frame: from.kind === 'photo' ? 0 : at, fit: from.fit, aim: from.aim })
+  const shown = (from, at) => ({ src: from.src, frame: from.kind === 'photo' ? 0 : at, fit: from.fit, aim: from.aim, ...(from.shade && { shade: from.shade }) })
   if (insert) return shown(insert, insert.in + frame - insert.start)
   const piece = (edit.pieces ?? edit.clips).find(each => frame >= each.at && frame < each.at + each.n)
   return piece ? shown(piece, piece.first + frame - piece.at) : null
@@ -123,6 +124,21 @@ export function plan(clips, pieces) {
   }
   return out
 }
+
+// Whether the old video has the colour of the new edit in this frame. It has the sound too, so it is
+// played as it is; while it stands, a still picture in the new colour is shown instead.
+export function sameColour(reel, video, frame) {
+  const insert = reel.inserts.find(each => frame >= each.start && frame < each.end)
+  if (insert) return (video.shades?.[insert.id] ?? insert.shade) === insert.shade
+  const clip = reel.clips.find(each => frame >= each.at && frame < each.at + each.n)
+  const source = clip && clip.first + frame - clip.at
+  const pieces = clip ? video.pieces.filter(each => each.src === clip.src && source >= each.first && source < each.first + each.n) : []
+  const piece = pieces.find(each => each.clip === clip.clip) ?? pieces[0]
+  return !piece || piece.shade === clip.shade
+}
+
+// What the hand sends for one number of a colour. A zero that takes nothing away is not kept.
+export const toneOf = (value, under) => (value || under ? value : null)
 
 // The card after the last clip has a sound of its own, the end of the music: the old video gives it.
 export const withCard = (spans, reel, video) => {
@@ -241,6 +257,8 @@ export function describe(t, changes) {
     if ('accent' in fields) return t(fields.accent === false ? 'accentOff' : 'accentOn')
     if ('names' in fields) return t(fields.names === 'russian' ? 'namesRussian' : fields.names === 'heard' ? 'namesHeard' : 'namesOwn')
     if ('highlight' in fields) return t(fields.highlight === false ? 'markOff' : 'markOn')
+    if ('color' in fields) return t(fields.color ? 'colourOfReel' : 'colourGone')
+    if (change.color) return t('colourOfOne')
     if ('brand' in fields || 'layout' in fields) return t('brandChanged')
     if (change.op === 'caption' && !change.said?.trim()) return t(change.said == null ? 'captionsHeard' : 'captionsHidden')
     const text = t(`did.${change.op}`, change.op === 'undo' ? change.to : change.said ?? '')
