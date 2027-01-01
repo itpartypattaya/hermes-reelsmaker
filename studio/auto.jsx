@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react'
 import { Bar, findingOf, Icon, nameOf } from './bits.jsx'
-import { clock as clockText, contentOf, describe, find, pictureAt, shots, tenths } from './model.js'
+import { clock as clockText, contentOf, describe, find, isClosed, isOpen, pictureAt, scoreOf, shots, tenths } from './model.js'
 import { Refused } from './net.js'
 import { Picture, Player, useClock, useDrawings } from './player.jsx'
 
@@ -52,16 +52,27 @@ export function Storyboard({ studio, limit, onPick }) {
   })}</ul></>
 }
 
-export function Task({ studio, task }) {
-  const { t, clock } = studio
-  const kind = task.state === 'done' ? (task.check === 'code' ? 'ok' : 'eye') : task.state === 'failed' ? 'bad' : 'wait'
-  const why = task.why || { eye: t('checkYourself'), bad: t('failed'), ok: '', wait: t(task.state === 'recheck' ? 'recheck' : 'todo') }[kind]
-  return <li className={kind}><Icon name={{ ok: 'ok', bad: 'warn', eye: 'eye', wait: 'wait' }[kind]} /><span className="t">{task.quote}</span>
+// With `edit` the person marks the point here, and sends the agent back to it.
+export function Task({ studio, task, edit }) {
+  const { t, reel, clock, editable, tell, offline, telling } = studio, closed = isClosed(task)
+  const kind = task.state === 'skipped' ? 'off' : task.state === 'done' ? (closed ? 'ok' : 'eye') : task.state === 'failed' ? 'bad' : 'wait'
+  // The agent makes the cut and then forgets to mark the points: that is no proof of either.
+  const waits = task.state === 'recheck' ? 'recheck' : reel.clips.length ? 'unmarked' : 'todo'
+  const why = task.why || { off: t('notNeeded'), eye: t('checkYourself'), bad: t('failed'), ok: task.agreed ? t('youSaid') : '', wait: t(waits) }[kind]
+  const set = (act, facts) => <button className="btn sm" data-act={act} disabled={!editable} onClick={() => edit({ op: 'change_task', task: task.id, ...facts })}>{t(act)}</button>
+  return <li className={kind} data-task={task.id}><Icon name={{ ok: 'ok', bad: 'warn', eye: 'eye', wait: 'wait', off: 'minus' }[kind]} /><span className="t">{task.quote}</span>
     {task.at != null && <button className="chip" onClick={() => clock.seek(task.at)} aria-label={t('goTo', clockText(task.at))}>{clockText(task.at)}</button>}
-    {why && <span className="why">{why}</span>}</li>
+    {why && <span className="why">{why}</span>}
+    {edit && <div className="row acts">{closed ? set('pointBack', { state: 'todo' }) : <>
+      <button className="btn sm" data-act="finish" disabled={offline || telling} onClick={() => tell(t('finishPoint', task.quote))}>{t('finish')}</button>
+      {set('pointDone', { state: 'done', agreed: true })}{isOpen(task) && set('pointSkip', { state: 'skipped' })}</>}</div>}</li>
 }
 
-export const doneTasks = reel => reel.brief.tasks.filter(task => task.state === 'done' && task.check === 'code')
+// The failed ones too: the agent has told the reason and would not come back to them by itself.
+export function FinishAll({ studio: { t, reel, offline, telling, tell } }) {
+  const open = reel.brief.tasks.filter(isOpen).map(task => task.quote)
+  return open.length > 0 && <button className="btn sm" data-act="finishAll" disabled={offline || telling} onClick={() => tell(t('finishPoints', open))}>{t('finishAll')}</button>
+}
 
 function BeforeAfter({ studio }) {
   const { t, reel, net, fontReady } = studio
@@ -104,7 +115,7 @@ function Cover({ studio: { t, reel }, url, aside }) {
     <a className="btn sm" data-act="cover" href={url} download={`${(reel.title || reel.id).replace(/[\\/:*?"<>|…]+/g, ' ').trim()}.jpg`}>{t('downloadCover')}</a></div></div>
 }
 
-export function Auto({ studio, note, onPick }) {
+export function Auto({ studio, note, onPick, toBrief }) {
   const { t, reel, work, phase, lang, agentBusy } = studio
   const [done, setDone] = useState(false), [past, setPast] = useState(false), cover = useCover(studio)
   if (phase === 'setup') return <div className="auto"><div className="now" role="status"><div className="l"><b>{t('setupTitle')}</b><span className="mono">{t('percent', work.percent ?? 0)}</span></div><Bar value={work.percent ?? 0} /><p>{t(work.kind === 'font' ? 'setupFont' : (work.step ?? '').startsWith('downloading') ? 'setupModel' : 'setupLibraries')}</p><p className="dim">{t('setupNote')}</p></div></div>
@@ -116,7 +127,7 @@ export function Auto({ studio, note, onPick }) {
       <div className="frames">{reel.clips.length ? <Storyboard studio={studio} limit={limit} /> : <><Materials studio={studio} /><p className="hint">{t('firstFrames')}</p></>}</div><Steps t={t} now={now} /></div>
   }
   if (!reel.video && !reel.clips.length) return <div className="auto">{note && <div className="nt">{note}</div>}<div className="now"><div className="l"><b>{t('waitingTitle')}</b></div><p className="dim">{t('waitingText')}</p></div><div className="frames"><Materials studio={studio} /></div></div>
-  const ready = doneTasks(reel), need = reel.brief.tasks.filter(task => !ready.includes(task))
+  const ready = reel.brief.tasks.filter(isClosed), need = reel.brief.tasks.filter(task => !isClosed(task))
   const cut = reel.cuts.reduce((sum, each) => sum + each.n, 0)
   // Two columns that do not wait for each other where there is room, one below the other elsewhere.
   return <div className="auto whole"><div className="col">{note}<BeforeAfter studio={studio} />
@@ -126,13 +137,14 @@ export function Auto({ studio, note, onPick }) {
     <Cover studio={studio} url={cover} />
     {reel.brief.tasks.length > 0 && <div className="attn"><div className="sec"><h3>{t('yourInstruction')}</h3><Score t={t} brief={reel.brief} /></div>
       <ul className="list points">{reel.brief.gaps.map(gap => <Gap t={t} text={gap} key={gap} />)}{need.map(task => <Task studio={studio} task={task} key={task.id} />)}{done && ready.map(task => <Task studio={studio} task={task} key={task.id} />)}</ul>
+      {need.length > 0 && <div className="row"><FinishAll studio={studio} /><button className="link" data-act="points" onClick={toBrief}>{t('markYourself')}</button></div>}
       {ready.length > 0 && <button className="fold" onClick={() => setDone(!done)} aria-expanded={done}><Icon name="right" />{done ? t('hideDone') : t('moreDone', ready.length)}</button>}</div>}
     {reel.history.length > 0 && <div className="histo"><button className="fold" onClick={() => setPast(!past)} aria-expanded={past}><Icon name="right" />{t('history')}</button>
       {past && <ol className="steps past">{reel.history.map(each => <li key={each.rev}><span className="mono">{each.rev}</span><span>{describe(t, each.changes)}</span><span className="mono">{t(each.by === 'person' ? 'byPerson' : 'byAgent')}</span></li>)}</ol>}</div>}</div></div>
 }
 
 // How many of the tasks are done. What got into none of them is no task, so it is counted apart.
-export const Score = ({ t, brief: { tasks, gaps } }) => <span className="mono">{t('doneOf', tasks.filter(task => task.state === 'done').length, tasks.length)}{gaps.length > 0 && ` · ${t('unclear', gaps.length)}`}</span>
+export const Score = ({ t, brief: { tasks, gaps } }) => <span className="mono">{t('doneOf', ...scoreOf(tasks))}{gaps.length > 0 && ` · ${t('unclear', gaps.length)}`}</span>
 
 export const Gap = ({ t, text }) => <li className="bad"><Icon name="warn" /><span className="t">«{text.replace(/^[\s.,;:–—-]+|[\s,;:–—-]+$/g, '')}»</span><span className="why">{t('notUnderstood')}</span></li>
 

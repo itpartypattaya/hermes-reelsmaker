@@ -3,11 +3,11 @@ import { host as host2, PALETTE_AREA, ROUTES_AREA, SIDEBAR_NAV_AREA, TOOL_MEDIA_
 
 // studio/card.jsx
 import { usePluginI18n as usePluginI18n2 } from "@hermes/plugin-sdk";
-import { useEffect as useEffect5, useState as useState6 } from "react";
+import { useEffect as useEffect6, useState as useState6 } from "react";
 
 // studio/studio.jsx
 import { host, usePluginI18n, useI18n, useValue } from "@hermes/plugin-sdk";
-import { useCallback as useCallback2, useEffect as useEffect4, useMemo as useMemo5, useRef as useRef4, useState as useState5 } from "react";
+import { useCallback as useCallback2, useEffect as useEffect5, useMemo as useMemo5, useRef as useRef5, useState as useState5 } from "react";
 
 // studio/auto.jsx
 import { useEffect as useEffect2, useMemo as useMemo2, useState as useState2 } from "react";
@@ -267,6 +267,9 @@ function stepOver(reel, item, step) {
   return null;
 }
 var restoring = (cut) => cut.clip ? { op: "join", clip: cut.clip } : { op: "restore", piece: cut.id };
+var isClosed = (task) => task.state === "skipped" || task.state === "done" && (task.check === "code" || Boolean(task.agreed));
+var isOpen = (task) => ["todo", "failed", "recheck"].includes(task.state);
+var scoreOf = (tasks) => [tasks.filter((task) => task.state === "done").length, tasks.filter((task) => task.state !== "skipped").length];
 function marks(length, most) {
   const step = [1, 2, 4, 5, 10, 15, 30, 60, 120, 300].find((each) => length / FPS / each <= most) ?? 600;
   const out = [];
@@ -453,6 +456,12 @@ var P = {
   }),
   x: /* @__PURE__ */ jsx("path", {
     d: "m6 6 12 12M18 6 6 18"
+  }),
+  send: /* @__PURE__ */ jsx("path", {
+    d: "M12 20V5M5.5 11.5 12 5l6.5 6.5"
+  }),
+  chat: /* @__PURE__ */ jsx("path", {
+    d: "M4 5h16v11.5H11L6.5 20v-3.5H4z"
   })
 };
 var Icon = ({ name, className = "" }) => /* @__PURE__ */ jsx("svg", {
@@ -611,6 +620,11 @@ function connect(ctx) {
     edit: (reel, rev, edit) => post(`/reel/${reel}/edit`, { base_rev: rev, edits: [edit] }),
     make: (reel, what, rev) => post(`/reel/${reel}/make`, { what, rev }),
     stop: (reel, launch) => post(`/reel/${reel}/stop`, { launch: launch ?? "" }),
+    chat: (reel) => ask(`/reel/${reel}/chat`).then((answer) => answer.chat, (error) => {
+      if (statusOf(error) === 404)
+        return "";
+      throw error;
+    }),
     forgetLost: (reel, lost) => post(`/reel/${reel}/lost/${lost}/forget`),
     font(reel, name, load) {
       const bring = async () => {
@@ -2042,15 +2056,24 @@ function Storyboard({ studio, limit, onPick }) {
     ]
   });
 }
-function Task({ studio, task }) {
-  const { t, clock: clock2 } = studio;
-  const kind = task.state === "done" ? task.check === "code" ? "ok" : "eye" : task.state === "failed" ? "bad" : "wait";
-  const why = task.why || { eye: t("checkYourself"), bad: t("failed"), ok: "", wait: t(task.state === "recheck" ? "recheck" : "todo") }[kind];
+function Task({ studio, task, edit }) {
+  const { t, reel, clock: clock2, editable, tell, offline, telling } = studio, closed = isClosed(task);
+  const kind = task.state === "skipped" ? "off" : task.state === "done" ? closed ? "ok" : "eye" : task.state === "failed" ? "bad" : "wait";
+  const waits = task.state === "recheck" ? "recheck" : reel.clips.length ? "unmarked" : "todo";
+  const why = task.why || { off: t("notNeeded"), eye: t("checkYourself"), bad: t("failed"), ok: task.agreed ? t("youSaid") : "", wait: t(waits) }[kind];
+  const set = (act, facts) => /* @__PURE__ */ jsx3("button", {
+    className: "btn sm",
+    "data-act": act,
+    disabled: !editable,
+    onClick: () => edit({ op: "change_task", task: task.id, ...facts }),
+    children: t(act)
+  });
   return /* @__PURE__ */ jsxs3("li", {
     className: kind,
+    "data-task": task.id,
     children: [
       /* @__PURE__ */ jsx3(Icon, {
-        name: { ok: "ok", bad: "warn", eye: "eye", wait: "wait" }[kind]
+        name: { ok: "ok", bad: "warn", eye: "eye", wait: "wait", off: "minus" }[kind]
       }),
       /* @__PURE__ */ jsx3("span", {
         className: "t",
@@ -2065,11 +2088,36 @@ function Task({ studio, task }) {
       why && /* @__PURE__ */ jsx3("span", {
         className: "why",
         children: why
+      }),
+      edit && /* @__PURE__ */ jsx3("div", {
+        className: "row acts",
+        children: closed ? set("pointBack", { state: "todo" }) : /* @__PURE__ */ jsxs3(Fragment2, {
+          children: [
+            /* @__PURE__ */ jsx3("button", {
+              className: "btn sm",
+              "data-act": "finish",
+              disabled: offline || telling,
+              onClick: () => tell(t("finishPoint", task.quote)),
+              children: t("finish")
+            }),
+            set("pointDone", { state: "done", agreed: true }),
+            isOpen(task) && set("pointSkip", { state: "skipped" })
+          ]
+        })
       })
     ]
   });
 }
-var doneTasks = (reel) => reel.brief.tasks.filter((task) => task.state === "done" && task.check === "code");
+function FinishAll({ studio: { t, reel, offline, telling, tell } }) {
+  const open = reel.brief.tasks.filter(isOpen).map((task) => task.quote);
+  return open.length > 0 && /* @__PURE__ */ jsx3("button", {
+    className: "btn sm",
+    "data-act": "finishAll",
+    disabled: offline || telling,
+    onClick: () => tell(t("finishPoints", open)),
+    children: t("finishAll")
+  });
+}
 function BeforeAfter({ studio }) {
   const { t, reel, net, fontReady } = studio;
   const last = reel.last, moment = last?.frame;
@@ -2210,7 +2258,7 @@ function Cover({ studio: { t, reel }, url, aside }) {
     ]
   });
 }
-function Auto({ studio, note, onPick }) {
+function Auto({ studio, note, onPick, toBrief }) {
   const { t, reel, work, phase, lang, agentBusy } = studio;
   const [done, setDone] = useState2(false), [past, setPast] = useState2(false), cover = useCover(studio);
   if (phase === "setup")
@@ -2328,7 +2376,7 @@ function Auto({ studio, note, onPick }) {
         })
       ]
     });
-  const ready = doneTasks(reel), need = reel.brief.tasks.filter((task) => !ready.includes(task));
+  const ready = reel.brief.tasks.filter(isClosed), need = reel.brief.tasks.filter((task) => !isClosed(task));
   const cut = reel.cuts.reduce((sum, each) => sum + each.n, 0);
   return /* @__PURE__ */ jsxs3("div", {
     className: "auto whole",
@@ -2410,6 +2458,20 @@ function Auto({ studio, note, onPick }) {
                   }, task.id))
                 ]
               }),
+              need.length > 0 && /* @__PURE__ */ jsxs3("div", {
+                className: "row",
+                children: [
+                  /* @__PURE__ */ jsx3(FinishAll, {
+                    studio
+                  }),
+                  /* @__PURE__ */ jsx3("button", {
+                    className: "link",
+                    "data-act": "points",
+                    onClick: toBrief,
+                    children: t("markYourself")
+                  })
+                ]
+              }),
               ready.length > 0 && /* @__PURE__ */ jsxs3("button", {
                 className: "fold",
                 onClick: () => setDone(!done),
@@ -2465,7 +2527,7 @@ function Auto({ studio, note, onPick }) {
 var Score = ({ t, brief: { tasks, gaps } }) => /* @__PURE__ */ jsxs3("span", {
   className: "mono",
   children: [
-    t("doneOf", tasks.filter((task) => task.state === "done").length, tasks.length),
+    t("doneOf", ...scoreOf(tasks)),
     gaps.length > 0 && ` · ${t("unclear", gaps.length)}`
   ]
 });
@@ -2515,13 +2577,87 @@ function Materials({ studio }) {
   });
 }
 
+// studio/chat.js
+var OPENS2 = 30000;
+var SETTLE = 300;
+async function bring(host, chat, settle = SETTLE) {
+  const profile = host.state.profile?.get();
+  if (chat) {
+    const owner = profile && profile !== host.state.gatewayProfile?.get() ? { profile } : {};
+    for (const expectHistory of [true, false])
+      await host.openSession(chat, { ...owner, intent: "stack", awaitHydration: true, expectHistory, hydrationTimeoutMs: OPENS2 });
+  } else
+    await Promise.race([host.newChat(profile), wait(OPENS2).then(() => {
+      throw new Error("no new chat");
+    })]);
+  await wait(settle);
+  return chat || "new";
+}
+async function send(host, chat, text, { page = false, settle = SETTLE, tries = 25, pause = 200 } = {}) {
+  let stop = () => {};
+  try {
+    const { busy } = host.state, given = (at) => host.composer.submit(at, text);
+    let begun = false;
+    const watch = () => {
+      stop();
+      begun = busy.get();
+      stop = busy.listen((now) => {
+        begun ||= now;
+      });
+    };
+    watch();
+    if (chat || page || !given("new")) {
+      const at = await bring(host, chat, settle);
+      watch();
+      for (let left = tries;!given(at); left--) {
+        if (left <= 0)
+          return "failed";
+        await wait(pause);
+      }
+    }
+    for (let left = tries;!begun && left > 0; left--)
+      await wait(pause);
+    return begun ? "sent" : "unsure";
+  } catch {
+    return "failed";
+  } finally {
+    stop();
+  }
+}
+
 // studio/manual.jsx
 import { useEffect as useEffect3, useLayoutEffect as useLayoutEffect2, useMemo as useMemo4, useRef as useRef3, useState as useState4 } from "react";
 
 // studio/tabs.jsx
 import { Fragment as Fragment3, useMemo as useMemo3, useRef as useRef2, useState as useState3 } from "react";
 import { jsx as jsx4, jsxs as jsxs4, Fragment as Fragment4 } from "react/jsx-runtime";
-function Read({ studio, side, word, setWord, cuts = true, onCut, mark, edit }) {
+function Fix({ t, word, editable, save }) {
+  const [text, setText] = useState3(word.text), next = text.trim();
+  return /* @__PURE__ */ jsxs4("form", {
+    className: "fix",
+    onSubmit: (event) => {
+      event.preventDefault();
+      if (editable && next && next !== word.text)
+        save(next);
+    },
+    children: [
+      /* @__PURE__ */ jsx4("input", {
+        value: text,
+        maxLength: 120,
+        disabled: !editable,
+        onChange: (event) => setText(event.target.value),
+        "aria-label": t("onScreen")
+      }),
+      /* @__PURE__ */ jsx4("button", {
+        className: "btn sm pri",
+        "data-act": "saveWord",
+        disabled: !editable || !next || next === word.text,
+        children: t("save")
+      })
+    ]
+  });
+}
+function Read({ studio, side, word, setWord, cuts = true, onCut, edit }) {
   const { t, reel, clock: clock2, lang, editable } = studio;
   const now = useClock(clock2, (at) => {
     for (const clip of reel.clips)
@@ -2656,6 +2792,12 @@ function Read({ studio, side, word, setWord, cuts = true, onCut, mark, edit }) {
                 picked.maybe && /* @__PURE__ */ jsx4("span", {
                   children: t("maybeName", picked.maybe, placesOf(reel, picked.maybe))
                 }),
+                edit && /* @__PURE__ */ jsx4(Fix, {
+                  t,
+                  word: picked,
+                  editable,
+                  save: (text) => edit({ op: "caption", clip: clip.clip, words: picked.words ?? [picked.id], text })
+                }, `${word}/${picked.text}`),
                 /* @__PURE__ */ jsxs4("div", {
                   className: "row",
                   children: [
@@ -2675,6 +2817,13 @@ function Read({ studio, side, word, setWord, cuts = true, onCut, mark, edit }) {
                         t("listen")
                       ]
                     }),
+                    edit && /* @__PURE__ */ jsx4("button", {
+                      className: "btn sm",
+                      "data-act": "hideWord",
+                      disabled: !editable,
+                      onClick: () => edit({ op: "caption", clip: clip.clip, words: picked.words ?? [picked.id], text: "" }),
+                      children: t("hideWord")
+                    }),
                     picked.maybe && edit && [true, false].map((is) => /* @__PURE__ */ jsx4("button", {
                       className: "btn sm",
                       "data-act": is ? "isName" : "isWord",
@@ -2682,11 +2831,6 @@ function Read({ studio, side, word, setWord, cuts = true, onCut, mark, edit }) {
                       onClick: () => edit({ op: "set", meant: { [picked.maybe]: is } }),
                       children: t(is ? "isName" : "isWord", picked.maybe)
                     }, String(is))),
-                    /* @__PURE__ */ jsx4("button", {
-                      className: "btn sm",
-                      onClick: () => mark(picked.start, t("fixWord", picked.text), true),
-                      children: t("fixInChat")
-                    }),
                     picked.other && edit && /* @__PURE__ */ jsx4("button", {
                       className: "btn sm",
                       "data-act": "takeOther",
@@ -2794,7 +2938,7 @@ function TextTab(props) {
     ]
   });
 }
-function BriefTab({ studio }) {
+function BriefTab({ studio, edit }) {
   const { t, reel } = studio, { text, tasks, gaps } = reel.brief;
   if (!text)
     return /* @__PURE__ */ jsx4("p", {
@@ -2804,7 +2948,6 @@ function BriefTab({ studio }) {
   const pieces = (reel.brief.pieces ?? [[text, false]]).map(([words, missing], i) => missing ? /* @__PURE__ */ jsx4("mark", {
     children: words
   }, i) : words);
-  const ready = doneTasks(reel);
   return /* @__PURE__ */ jsxs4("div", {
     className: "wrap",
     children: [
@@ -2821,6 +2964,9 @@ function BriefTab({ studio }) {
           /* @__PURE__ */ jsx4(Score, {
             t,
             brief: reel.brief
+          }),
+          /* @__PURE__ */ jsx4(FinishAll, {
+            studio
           })
         ]
       }),
@@ -2831,9 +2977,10 @@ function BriefTab({ studio }) {
             t,
             text: gap
           }, gap)),
-          [...tasks].sort((a, b) => ready.includes(a) - ready.includes(b)).map((task) => /* @__PURE__ */ jsx4(Task, {
+          [...tasks].sort((a, b) => isClosed(a) - isClosed(b)).map((task) => /* @__PURE__ */ jsx4(Task, {
             studio,
-            task
+            task,
+            edit
           }, task.id))
         ]
       })
@@ -3901,8 +4048,96 @@ function Knob({ name, said, min, max, value, editable, send }) {
   });
 }
 
+// studio/line.jsx
+import { useEffect as useEffect4, useRef as useRef4, useSyncExternalStore } from "react";
+import { jsx as jsx6, jsxs as jsxs6 } from "react/jsx-runtime";
+var NEW = { text: "", mark: "", sending: false };
+var lines = {
+  all: {},
+  heard: new Set,
+  get: () => lines.all,
+  listen: (each) => {
+    lines.heard.add(each);
+    return () => lines.heard.delete(each);
+  },
+  of: (reel) => lines.all[reel] ?? NEW,
+  set(reel, facts) {
+    lines.all = { ...lines.all, [reel]: { ...lines.of(reel), ...facts } };
+    for (const each of lines.heard)
+      each();
+  }
+};
+var useLine = (reel) => useSyncExternalStore(lines.listen, lines.get)[reel] ?? NEW;
+function withMark({ text, mark }, next) {
+  const before = mark.trimEnd();
+  return { text: next + (before && text.startsWith(before) ? text.slice(before.length).trimStart() : text), mark: next };
+}
+function Line({ t, line: { text, mark, sending }, onText, onSend, onChat, offline, touch, focus }) {
+  const box = useRef4(null);
+  useEffect4(() => {
+    if (focus) {
+      box.current.focus();
+      box.current.setSelectionRange(text.length, text.length);
+    }
+  }, [focus]);
+  const empty = !text.trim() || text.trim() === mark.trim(), off = offline || sending;
+  const send = (event) => {
+    event.preventDefault();
+    if (!empty && !off)
+      onSend(text.trim());
+  };
+  const keys = (event) => {
+    if (event.key === "Enter" && !event.shiftKey && !touch && !event.nativeEvent.isComposing)
+      send(event);
+  };
+  return /* @__PURE__ */ jsxs6("form", {
+    className: "ask",
+    onSubmit: send,
+    children: [
+      /* @__PURE__ */ jsx6("textarea", {
+        ref: box,
+        rows: 1,
+        value: text,
+        readOnly: sending,
+        onChange: (event) => onText(event.target.value),
+        onKeyDown: keys,
+        placeholder: t("whatToFix"),
+        "aria-label": t("whatToFix")
+      }),
+      /* @__PURE__ */ jsx6("button", {
+        className: "btn sq pri",
+        "data-act": "send",
+        disabled: empty || off,
+        "aria-label": t(sending ? "sending" : "send"),
+        title: t(sending ? "sending" : "send"),
+        children: /* @__PURE__ */ jsx6(Icon, {
+          name: sending ? "spin" : "send",
+          className: sending ? "spin" : ""
+        })
+      }),
+      /* @__PURE__ */ jsxs6("button", {
+        className: "btn",
+        type: "button",
+        "data-act": "chat",
+        disabled: off,
+        onClick: onChat,
+        title: t("openChat"),
+        "aria-label": t("openChat"),
+        children: [
+          /* @__PURE__ */ jsx6(Icon, {
+            name: "chat"
+          }),
+          /* @__PURE__ */ jsx6("span", {
+            children: t("chat")
+          })
+        ]
+      })
+    ]
+  });
+}
+
 // studio/studio.jsx
-import { jsx as jsx6, jsxs as jsxs6, Fragment as Fragment6 } from "react/jsx-runtime";
+import { jsx as jsx7, jsxs as jsxs7, Fragment as Fragment6 } from "react/jsx-runtime";
 var ID = "hermes-reelsmaker";
 var BUSY = ["setup", "fetch", "transcribe", "work", "render"];
 var QUICK = 1000;
@@ -3915,7 +4150,7 @@ function show(reel) {
 }
 var never = { get: () => false, listen: () => () => {}, subscribe: () => () => {} };
 var coarse = typeof matchMedia === "function" ? matchMedia("(pointer: coarse)") : null;
-function Studio({ ctx, net, news }) {
+function Studio({ ctx, net, news, aside }) {
   const t = usePluginI18n(ID), { locale } = useI18n(), lang = locale.startsWith("ru") ? "ru" : "en";
   const agentBusy = Boolean(useValue(host.state?.busy ?? never));
   const [id, setId] = useState5(asked.reel || ctx.storage.get("reel", "") || null), [list, setList] = useState5(null), [reel, setReel] = useState5(null), [work, setWork] = useState5(null), [failed, setFailed] = useState5({});
@@ -3924,32 +4159,33 @@ function Studio({ ctx, net, news }) {
   const [selected, select] = useState5(null), [word, setWord] = useState5(""), [zoom, setZoom] = useState5(1);
   const [video, setVideo] = useState5(null), [loading, setLoading] = useState5(null), [fontReady, setFontReady] = useState5(""), [attempt, setAttempt] = useState5(0), [fontTry, setFontTry] = useState5(0);
   const [saving, setSaving] = useState5(false), [saved, setSaved] = useState5(null), [uploads, setUploads] = useState5([]), [touch, setTouch] = useState5(Boolean(coarse?.matches));
-  const clock2 = useMemo5(() => new Clock, []), box = useRef4(null), opener = useRef4(null), body = useRef4(null), stamp = useRef4(""), look = useRef4(() => {}), marked = useRef4(""), controls = useRef4(new Map), leaving = useRef4([]), fontFails = useRef4(0), going = useRef4(null);
+  const line = useLine(id), [pointed, setPointed] = useState5(0);
+  const clock2 = useMemo5(() => new Clock, []), box = useRef5(null), opener = useRef5(null), body = useRef5(null), stamp = useRef5(""), look = useRef5(() => {}), controls = useRef5(new Map), leaving = useRef5([]), fontFails = useRef5(0), going = useRef5(null);
   const phase = reel?.phase ?? "empty", say = (text, tone, act) => setMessage({ text, tone, act });
   const fail = (what, is) => setFailed((old) => Boolean(old[what]) === is ? old : { ...old, [what]: is });
   const oops = (error) => error instanceof Refused ? refused(error) : say(t(serverBroke(error) ? "serverNote" : "offline"), "bad");
-  useEffect4(() => {
+  useEffect5(() => {
     const change = () => setTouch(coarse.matches);
     coarse?.addEventListener("change", change);
     return () => coarse?.removeEventListener("change", change);
   }, []);
-  useEffect4(() => {
+  useEffect5(() => {
     asked.heard.add(setId);
     return () => asked.heard.delete(setId);
   }, []);
-  useEffect4(() => {
+  useEffect5(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
     };
   }, []);
-  useEffect4(() => () => {
+  useEffect5(() => () => {
     for (const control of controls.current.values())
       control.state = "leave";
     for (const stop of leaving.current)
       stop();
   }, []);
-  const here = useRef4(id), asking = useRef4(0), latest = useRef4({}), mounted = useRef4(true);
+  const here = useRef5(id), asking = useRef5(0), latest = useRef5({}), mounted = useRef5(true);
   here.current = id;
   const take = useCallback2((answer, ticket) => {
     const far = (next) => setWork((old) => JSON.stringify(old) === JSON.stringify(next) ? old : next);
@@ -3970,7 +4206,7 @@ function Studio({ ctx, net, news }) {
     }
   }, []);
   const every = BUSY.includes(phase) || agentBusy ? QUICK : SLOW;
-  useEffect4(() => {
+  useEffect5(() => {
     let live = true, timer = 0, fails = 0;
     const again = (ms) => {
       clearTimeout(timer);
@@ -4034,7 +4270,7 @@ function Studio({ ctx, net, news }) {
       clearTimeout(timer);
     };
   }, [id, every, net, take]);
-  useEffect4(() => {
+  useEffect5(() => {
     stamp.current = "";
     setTrouble("");
     setFailed({});
@@ -4043,12 +4279,13 @@ function Studio({ ctx, net, news }) {
     setWord("");
     setMessage(null);
     setVideo(null);
+    setPointed(0);
     clock2.play(false);
     clock2.seek(0);
     if (id)
       ctx.storage.set("reel", id);
   }, [id]);
-  useEffect4(() => news((facts) => {
+  useEffect5(() => news((facts) => {
     if (!facts?.project || facts.project === id)
       return look.current();
     net.reels().then((found) => {
@@ -4058,12 +4295,12 @@ function Studio({ ctx, net, news }) {
         say(t("otherReel", other.title || t("reel", other.id)), "", { label: t("show"), run: () => setId(other.id) });
     }, () => {});
   }), [id, net, t]);
-  useEffect4(() => {
+  useEffect5(() => {
     if ((reel || trouble) && !list)
       net.reels().then(setList, () => {});
   }, [reel?.id, trouble]);
   const wanted = reel?.video, address = wanted ? `${reel.id}/${wanted.file}/${wanted.size}` : "";
-  useEffect4(() => {
+  useEffect5(() => {
     if (!address)
       return;
     const stop = new AbortController;
@@ -4090,12 +4327,12 @@ function Studio({ ctx, net, news }) {
       stop.abort(new Error("another video"));
     };
   }, [address, net, attempt]);
-  useEffect4(() => {
+  useEffect5(() => {
     if (video)
       return () => setTimeout(() => URL.revokeObjectURL(video.url), 2000);
   }, [video]);
   const fonts = [...new Set([reel?.stage, reel?.last?.before?.stage].flatMap((stage) => stage ? Object.values(stage.fonts).flat() : []))].join();
-  useEffect4(() => {
+  useEffect5(() => {
     if (!fonts)
       return;
     let live = true;
@@ -4116,15 +4353,15 @@ function Studio({ ctx, net, news }) {
       live = false;
     };
   }, [id, fonts, fontTry]);
-  useEffect4(() => {
+  useEffect5(() => {
     if (reel?.last?.frame != null && mode === "auto" && !clock2.playing)
       clock2.seek(reel.last.frame);
   }, [reel?.id, reel?.last?.rev, mode]);
-  useEffect4(() => {
+  useEffect5(() => {
     if (reel && clock2.frame > reel.length)
       clock2.seek(reel.length - 1);
   }, [reel?.length]);
-  useEffect4(() => {
+  useEffect5(() => {
     if (reel && selected && !find(reel, selected))
       select(null);
   }, [reel]);
@@ -4158,7 +4395,8 @@ function Studio({ ctx, net, news }) {
     const answer = await going.current.answer;
     if (!answer)
       return;
-    setSaved(answer.rev);
+    if (change.op !== "change_task")
+      setSaved(answer.rev);
     if (change.op === "restore" || change.op === "cut")
       select(null);
     const notes = notesOf(t, answer.notes);
@@ -4178,16 +4416,41 @@ function Studio({ ctx, net, news }) {
     const to = here.current;
     return net.make(to, "setup", (await net.look(to)).reel.rev);
   });
-  const mark = async (frame, text, tell) => {
-    const next = `${clock(frame)} ${text}`, draft = await host.composer?.getDraft(null) ?? "", before = marked.current.trimEnd();
-    const typed = before && draft.startsWith(before) ? draft.slice(before.length).trimStart() : draft;
-    const done = await host.composer?.setDraft(null, next + typed);
-    if (done)
-      marked.current = next;
-    else if (tell)
-      say(t("noChat"));
-    if (done)
-      host.composer.focus(null);
+  const mark = (frame, text, tell) => {
+    lines.set(id, withMark(lines.of(id), `${clock(frame)} ${text}`));
+    if (tell || !touch)
+      setPointed((count) => count + 1);
+  };
+  const toChat = async (act) => {
+    const about = id, beside = aside ? "" : host.state.focusedStoredSessionId?.get() ?? "";
+    if (lines.of(about).sending)
+      return "failed";
+    lines.set(about, { sending: true });
+    setMessage(null);
+    let done = "failed";
+    try {
+      const chat = await net.chat(about) || beside;
+      aside?.(about);
+      done = await act(chat);
+    } catch {} finally {
+      lines.set(about, { sending: false });
+    }
+    const bad = { failed: "notSent", unsure: "notSure" }[done];
+    if (bad)
+      mounted.current ? say(t(bad), "bad") : host.notify?.({ kind: "error", message: t(bad) });
+    return done;
+  };
+  const openChat = () => toChat(async (chat) => host.composer.focus(await bring(host, chat)));
+  const tell = async (text) => {
+    const done = await toChat((chat) => send(host, chat, t("toAgent", id, text), { page: Boolean(aside) }));
+    if (done === "sent")
+      say(t("sent"), "", { label: t("openChat"), run: openChat });
+    return done;
+  };
+  const sendLine = async (text) => {
+    const about = id;
+    if (await tell(text) === "sent")
+      lines.set(about, { text: "", mark: "" });
   };
   const download = async () => {
     const stop = new AbortController;
@@ -4259,7 +4522,7 @@ function Studio({ ctx, net, news }) {
   };
   const open = Boolean(reel?.clips.length) && !offline && !agentBusy && !BUSY.includes(phase), editable = open && !saving;
   const title = reel ? reel.title || t("reel", reel.id) : t("studio");
-  const studio = { t, lang, reel, work, phase, net, clock: clock2, video: video?.address.startsWith(`${id}/`) ? video : null, loading, fontReady: Boolean(fonts) && fontReady === fonts, editable, offline, agentBusy, saving };
+  const studio = { t, lang, reel, work, phase, net, clock: clock2, video: video?.address.startsWith(`${id}/`) ? video : null, loading, fontReady: Boolean(fonts) && fontReady === fonts, editable, offline, agentBusy, saving, tell, telling: line.sending };
   const turn = (value) => {
     setMode(value);
     ctx.storage.set("mode", value);
@@ -4281,80 +4544,79 @@ function Studio({ ctx, net, news }) {
   const manual = mode === "manual" && tab === "edit";
   let content;
   if (trouble === "enable" || !reel && offline)
-    content = /* @__PURE__ */ jsx6(Trouble, {
+    content = /* @__PURE__ */ jsx7(Trouble, {
       t,
       text: t(trouble === "enable" ? "enable" : "offlineNote"),
       head: t("offline"),
       act: { label: t("again"), run: () => look.current() }
     });
   else if (trouble === "not_found")
-    content = /* @__PURE__ */ jsx6(Trouble, {
+    content = /* @__PURE__ */ jsx7(Trouble, {
       t,
       text: t("goneText"),
       head: t("errors.not_found"),
       act: { label: t("toOthers"), run: () => setId(null) }
     });
   else if (trouble && !reel)
-    content = /* @__PURE__ */ jsx6(Trouble, {
+    content = /* @__PURE__ */ jsx7(Trouble, {
       t,
       head: errorOf(t, trouble),
       text: t({ unknown_schema: "newerText", server: "serverNote" }[trouble] ?? "brokenText"),
       act: { label: t("again"), run: () => look.current() }
     });
   else if (!id && !list)
-    content = /* @__PURE__ */ jsx6("p", {
+    content = /* @__PURE__ */ jsx7("p", {
       className: "hint",
       children: t("loading")
     });
   else if (!id || reel && phase === "empty" && tab !== "files")
-    content = /* @__PURE__ */ jsxs6("div", {
+    content = /* @__PURE__ */ jsxs7("div", {
       className: "empty",
       children: [
-        /* @__PURE__ */ jsx6("h2", {
+        /* @__PURE__ */ jsx7("h2", {
           children: t("emptyTitle")
         }),
-        /* @__PURE__ */ jsx6("p", {
+        /* @__PURE__ */ jsx7("p", {
           children: t("emptyText")
         }),
-        /* @__PURE__ */ jsx6(Drop, {
+        /* @__PURE__ */ jsx7(Drop, {
           t,
           onFiles,
           first: true
         }),
-        /* @__PURE__ */ jsx6("p", {
+        /* @__PURE__ */ jsx7("p", {
           className: "small",
           children: t("emptyPrivacy")
         })
       ]
     });
   else if (!reel)
-    content = /* @__PURE__ */ jsx6("p", {
+    content = /* @__PURE__ */ jsx7("p", {
       className: "hint",
       children: t("loading")
     });
   else if (!reel.sources.length && phase === "error" && tab === "edit")
-    content = /* @__PURE__ */ jsxs6("div", {
+    content = /* @__PURE__ */ jsxs7("div", {
       className: "wrap",
       children: [
         note,
-        /* @__PURE__ */ jsx6(Drop, {
+        /* @__PURE__ */ jsx7(Drop, {
           t,
           onFiles,
           first: true
         }),
-        /* @__PURE__ */ jsx6("p", {
+        /* @__PURE__ */ jsx7("p", {
           className: "hint",
           children: t(work.kind === "fetch" ? "linkNext" : "noLibrariesNext")
         })
       ]
     });
   else if (tab === "text")
-    content = /* @__PURE__ */ jsx6(TextTab, {
+    content = /* @__PURE__ */ jsx7(TextTab, {
       studio,
       edit,
       word,
       setWord,
-      mark,
       onCut: (cut) => {
         turn("manual");
         select(cut);
@@ -4362,11 +4624,12 @@ function Studio({ ctx, net, news }) {
       }
     });
   else if (tab === "brief")
-    content = /* @__PURE__ */ jsx6(BriefTab, {
-      studio
+    content = /* @__PURE__ */ jsx7(BriefTab, {
+      studio,
+      edit
     });
   else if (tab === "files")
-    content = /* @__PURE__ */ jsx6(FilesTab, {
+    content = /* @__PURE__ */ jsx7(FilesTab, {
       studio,
       uploads: uploads.filter((each) => each.reel === reel.id),
       control,
@@ -4375,7 +4638,7 @@ function Studio({ ctx, net, news }) {
       closeLost
     });
   else if (mode === "manual")
-    content = /* @__PURE__ */ jsx6(Manual, {
+    content = /* @__PURE__ */ jsx7(Manual, {
       studio,
       note,
       selected,
@@ -4394,42 +4657,43 @@ function Studio({ ctx, net, news }) {
       }
     });
   else
-    content = /* @__PURE__ */ jsx6(Auto, {
+    content = /* @__PURE__ */ jsx7(Auto, {
       studio,
       note,
+      toBrief: () => turnTo("brief"),
       onPick: (shot) => {
         select(shot.id);
         mark(shot.start, `${nameOf(t, find(reel, shot.id))}: `);
       }
     });
   const working = phase === "fetch" || phase === "transcribe" || phase === "work";
-  const foot = !reel || phase === "empty" ? null : working || phase === "setup" || phase === "render" ? /* @__PURE__ */ jsx6("button", {
+  const foot = !reel || phase === "empty" ? null : working || phase === "setup" || phase === "render" ? /* @__PURE__ */ jsx7("button", {
     className: "btn grow",
     disabled: offline || saving,
     onClick: () => act(() => net.stop(reel.id, work?.launch)),
     children: t(phase === "render" ? "cancel" : "stop")
-  }) : !reel.clips.length ? null : /* @__PURE__ */ jsxs6(Fragment6, {
+  }) : !reel.clips.length ? null : /* @__PURE__ */ jsxs7(Fragment6, {
     children: [
-      /* @__PURE__ */ jsx6("button", {
+      tab !== "brief" && /* @__PURE__ */ jsx7("button", {
         className: "btn",
         "data-act": "undo",
         disabled: !(beingSaved ? open : editable && reel.can_undo),
         onClick: undo,
         children: t(phase === "final" ? "undoEdit" : "undo")
       }),
-      phase === "final" ? /* @__PURE__ */ jsx6("button", {
+      phase === "final" ? /* @__PURE__ */ jsx7("button", {
         className: "btn pri",
         "data-act": "download",
         disabled: offline || Boolean(saved?.percent != null),
         onClick: download,
         children: saved?.percent != null ? t("downloading", saved.percent) : t("download")
-      }) : !reel.video ? /* @__PURE__ */ jsx6("button", {
+      }) : !reel.video ? /* @__PURE__ */ jsx7("button", {
         className: "btn pri",
         "data-act": "draft",
         disabled: !editable,
         onClick: () => make("draft"),
         children: t("makeDraft")
-      }) : /* @__PURE__ */ jsx6("button", {
+      }) : /* @__PURE__ */ jsx7("button", {
         className: "btn pri",
         "data-act": "final",
         disabled: !editable,
@@ -4438,7 +4702,7 @@ function Studio({ ctx, net, news }) {
       })
     ]
   });
-  const tabs = [["edit", t(mode === "auto" ? "tabEdit" : "tabTracks")], ["text", t("tabText")], ["brief", t("tabBrief"), reel?.brief.tasks.length ? `${reel.brief.tasks.filter((task) => task.state === "done").length}/${reel.brief.tasks.length}` : ""], ["files", t("tabFiles"), reel ? String(reel.sources.length) : ""]];
+  const tabs = [["edit", t(mode === "auto" ? "tabEdit" : "tabTracks")], ["text", t("tabText")], ["brief", t("tabBrief"), reel?.brief.tasks.length ? scoreOf(reel.brief.tasks).join("/") : ""], ["files", t("tabFiles"), reel ? String(reel.sources.length) : ""]];
   const arrows = (event) => {
     const step = { ArrowLeft: -1, ArrowRight: 1 }[event.key];
     if (!step)
@@ -4470,7 +4734,7 @@ function Studio({ ctx, net, news }) {
       setWord("");
     }
   };
-  return /* @__PURE__ */ jsx6("section", {
+  return /* @__PURE__ */ jsx7("section", {
     className: "reel-studio",
     lang,
     "data-cyrillic": lang === "ru" || /[а-яё]/i.test(title + (reel?.brief.text ?? "")) || undefined,
@@ -4479,13 +4743,13 @@ function Studio({ ctx, net, news }) {
     "aria-label": t("studio"),
     ref: box,
     onKeyDown: escape,
-    children: /* @__PURE__ */ jsxs6("div", {
+    children: /* @__PURE__ */ jsxs7("div", {
       className: "studio",
       children: [
-        /* @__PURE__ */ jsxs6("header", {
+        /* @__PURE__ */ jsxs7("header", {
           className: "st-head",
           children: [
-            /* @__PURE__ */ jsxs6("button", {
+            /* @__PURE__ */ jsxs7("button", {
               className: "st-title",
               onClick: () => {
                 setMenu(!menu);
@@ -4497,19 +4761,19 @@ function Studio({ ctx, net, news }) {
               "aria-haspopup": "menu",
               "aria-label": reel ? t("otherReels", title) : title,
               children: [
-                /* @__PURE__ */ jsx6("b", {
+                /* @__PURE__ */ jsx7("b", {
                   children: title
                 }),
-                reel && /* @__PURE__ */ jsx6(Icon, {
+                reel && /* @__PURE__ */ jsx7(Icon, {
                   name: "down"
                 })
               ]
             }),
-            reel && /* @__PURE__ */ jsx6("div", {
+            reel && /* @__PURE__ */ jsx7("div", {
               className: "seg",
               role: "group",
               "aria-label": t("who"),
-              children: ["auto", "manual"].map((value) => /* @__PURE__ */ jsx6("button", {
+              children: ["auto", "manual"].map((value) => /* @__PURE__ */ jsx7("button", {
                 "data-mode": value,
                 onClick: () => turn(value),
                 "aria-pressed": mode === value,
@@ -4518,29 +4782,29 @@ function Studio({ ctx, net, news }) {
             })
           ]
         }),
-        (reel || offline) && /* @__PURE__ */ jsxs6("div", {
+        (reel || offline) && /* @__PURE__ */ jsxs7("div", {
           className: "st-status",
           style: { "--c": tone },
           "data-live": alive || undefined,
           children: [
-            /* @__PURE__ */ jsx6("span", {
+            /* @__PURE__ */ jsx7("span", {
               className: "dot"
             }),
-            /* @__PURE__ */ jsx6("span", {
+            /* @__PURE__ */ jsx7("span", {
               role: "status",
               children: state
             }),
-            /* @__PURE__ */ jsx6("span", {
+            /* @__PURE__ */ jsx7("span", {
               className: "mono",
               children: versions
             })
           ]
         }),
-        reel && /* @__PURE__ */ jsx6("nav", {
+        reel && /* @__PURE__ */ jsx7("nav", {
           className: "tabs",
           role: "tablist",
           onKeyDown: arrows,
-          children: tabs.map(([name, label, count]) => /* @__PURE__ */ jsxs6("button", {
+          children: tabs.map(([name, label, count]) => /* @__PURE__ */ jsxs7("button", {
             role: "tab",
             "data-tab": name,
             "aria-selected": tab === name,
@@ -4548,22 +4812,22 @@ function Studio({ ctx, net, news }) {
             onClick: () => turnTo(name),
             children: [
               label,
-              count && /* @__PURE__ */ jsx6("span", {
+              count && /* @__PURE__ */ jsx7("span", {
                 className: "n",
                 children: count
               })
             ]
           }, name))
         }),
-        message && /* @__PURE__ */ jsxs6("div", {
+        message && /* @__PURE__ */ jsxs7("div", {
           className: "say",
           role: "alert",
           "data-tone": message.tone,
           children: [
-            /* @__PURE__ */ jsx6("span", {
+            /* @__PURE__ */ jsx7("span", {
               children: message.text
             }),
-            message.act && /* @__PURE__ */ jsx6("button", {
+            message.act && /* @__PURE__ */ jsx7("button", {
               className: "link",
               onClick: () => {
                 message.act.run();
@@ -4571,76 +4835,86 @@ function Studio({ ctx, net, news }) {
               },
               children: message.act.label
             }),
-            /* @__PURE__ */ jsx6("button", {
+            /* @__PURE__ */ jsx7("button", {
               className: "play",
               onClick: () => setMessage(null),
               "aria-label": t("close"),
-              children: /* @__PURE__ */ jsx6(Icon, {
+              children: /* @__PURE__ */ jsx7(Icon, {
                 name: "x"
               })
             })
           ]
         }),
-        reel?.lost?.length > 0 && reel.sources.length > 0 && tab === "edit" && /* @__PURE__ */ jsxs6("div", {
+        reel?.lost?.length > 0 && reel.sources.length > 0 && tab === "edit" && /* @__PURE__ */ jsxs7("div", {
           className: "say",
           role: "status",
           "data-tone": "bad",
           "data-lost": "",
           children: [
-            /* @__PURE__ */ jsx6("span", {
+            /* @__PURE__ */ jsx7("span", {
               children: t("linksLost", reel.lost.length)
             }),
-            /* @__PURE__ */ jsx6("button", {
+            /* @__PURE__ */ jsx7("button", {
               className: "link",
               onClick: () => turnTo("files"),
               children: t("show")
             })
           ]
         }),
-        [["video", setAttempt], ["fonts", setFontTry]].map(([what, retry]) => reel && failed[what] && /* @__PURE__ */ jsxs6("div", {
+        [["video", setAttempt], ["fonts", setFontTry]].map(([what, retry]) => reel && failed[what] && /* @__PURE__ */ jsxs7("div", {
           className: "say",
           role: "alert",
           "data-tone": "bad",
           "data-failed": what,
           children: [
-            /* @__PURE__ */ jsx6("span", {
+            /* @__PURE__ */ jsx7("span", {
               children: t(`${what}Failed`)
             }),
-            /* @__PURE__ */ jsx6("button", {
+            /* @__PURE__ */ jsx7("button", {
               className: "link",
               onClick: () => retry((count) => count + 1),
               children: t("again")
             })
           ]
         }, what)),
-        /* @__PURE__ */ jsx6("div", {
+        /* @__PURE__ */ jsx7("div", {
           className: "st-body",
           ref: body,
           "data-tab": tab,
           children: content
         }),
-        reel?.clips.length > 0 && !working && phase !== "setup" && !manual && (tab === "edit" || tab === "text") && /* @__PURE__ */ jsxs6("div", {
+        reel?.clips.length > 0 && !working && phase !== "setup" && !manual && (tab === "edit" || tab === "text") && /* @__PURE__ */ jsxs7("div", {
           className: "trans",
           children: [
-            /* @__PURE__ */ jsx6(Transport, {
+            /* @__PURE__ */ jsx7(Transport, {
               studio
             }),
-            /* @__PURE__ */ jsx6(Strip, {
+            /* @__PURE__ */ jsx7(Strip, {
               studio
             })
           ]
         }),
-        foot && /* @__PURE__ */ jsx6("footer", {
+        reel && phase !== "empty" && /* @__PURE__ */ jsx7(Line, {
+          t,
+          line,
+          onText: (text) => lines.set(id, { text }),
+          onSend: sendLine,
+          onChat: openChat,
+          offline,
+          touch,
+          focus: pointed
+        }),
+        foot && /* @__PURE__ */ jsx7("footer", {
           className: "st-foot",
           children: foot
         }),
-        menu && list && /* @__PURE__ */ jsxs6(Fragment6, {
+        menu && list && /* @__PURE__ */ jsxs7(Fragment6, {
           children: [
-            /* @__PURE__ */ jsx6("div", {
+            /* @__PURE__ */ jsx7("div", {
               className: "veil",
               onClick: close
             }),
-            /* @__PURE__ */ jsx6("div", {
+            /* @__PURE__ */ jsx7("div", {
               className: "menu",
               role: "menu",
               ref: (into) => {
@@ -4648,7 +4922,7 @@ function Studio({ ctx, net, news }) {
                   (into.querySelector("[aria-current]") ?? into.firstChild)?.focus();
               },
               onKeyDown: walk,
-              children: list.map((each) => /* @__PURE__ */ jsxs6("button", {
+              children: list.map((each) => /* @__PURE__ */ jsxs7("button", {
                 role: "menuitem",
                 "aria-current": each.id === id || undefined,
                 onClick: () => {
@@ -4656,11 +4930,11 @@ function Studio({ ctx, net, news }) {
                   close();
                 },
                 children: [
-                  /* @__PURE__ */ jsx6("span", {
+                  /* @__PURE__ */ jsx7("span", {
                     className: "cut",
                     children: each.title || t("reel", each.id)
                   }),
-                  /* @__PURE__ */ jsx6("span", {
+                  /* @__PURE__ */ jsx7("span", {
                     className: "mono",
                     children: t(`phases.${each.phase}`)
                   })
@@ -4701,20 +4975,20 @@ function status(t, { reel, work, phase, offline, trouble, agentBusy, list }) {
 }
 function noteOf({ t, lang, reel, work, phase, offline, make, install, saving, retry, ask }) {
   if (offline)
-    return /* @__PURE__ */ jsxs6("div", {
+    return /* @__PURE__ */ jsxs7("div", {
       className: "note",
       role: "alert",
       children: [
-        /* @__PURE__ */ jsx6("b", {
+        /* @__PURE__ */ jsx7("b", {
           children: t("offline")
         }),
-        /* @__PURE__ */ jsx6("span", {
+        /* @__PURE__ */ jsx7("span", {
           className: "dim",
           children: t("offlineNote")
         }),
-        /* @__PURE__ */ jsx6("div", {
+        /* @__PURE__ */ jsx7("div", {
           className: "row",
-          children: /* @__PURE__ */ jsx6("button", {
+          children: /* @__PURE__ */ jsx7("button", {
             className: "btn sm",
             onClick: retry,
             children: t("reconnect")
@@ -4723,83 +4997,83 @@ function noteOf({ t, lang, reel, work, phase, offline, make, install, saving, re
       ]
     });
   if (phase === "render")
-    return /* @__PURE__ */ jsxs6("div", {
+    return /* @__PURE__ */ jsxs7("div", {
       className: "note",
       role: "status",
       children: [
-        /* @__PURE__ */ jsxs6("b", {
+        /* @__PURE__ */ jsxs7("b", {
           children: [
             t(work.kind === "final" ? "renderFinal" : "renderDraft"),
             ": ",
             t("percent", work.percent ?? 0)
           ]
         }),
-        /* @__PURE__ */ jsx6(Bar, {
+        /* @__PURE__ */ jsx7(Bar, {
           value: work.percent ?? 0
         }),
-        /* @__PURE__ */ jsx6("span", {
+        /* @__PURE__ */ jsx7("span", {
           className: "dim",
           children: t("renderNote")
         })
       ]
     });
   if (phase === "final")
-    return /* @__PURE__ */ jsxs6("div", {
+    return /* @__PURE__ */ jsxs7("div", {
       className: "note",
       role: "status",
       children: [
-        /* @__PURE__ */ jsx6("b", {
+        /* @__PURE__ */ jsx7("b", {
           children: t("final")
         }),
-        /* @__PURE__ */ jsx6("span", {
+        /* @__PURE__ */ jsx7("span", {
           className: "mono",
           children: t("finalSize", t("seconds", Math.round(reel.length / 30)), t("mb", megabytes(reel.final.size, lang)))
         }),
-        /* @__PURE__ */ jsx6("span", {
+        /* @__PURE__ */ jsx7("span", {
           className: "dim",
           children: t("finalNote")
         })
       ]
     });
   if (phase === "error")
-    return /* @__PURE__ */ jsxs6("div", {
+    return /* @__PURE__ */ jsxs7("div", {
       className: "note",
       "data-tone": "bad",
       role: "alert",
       children: [
-        /* @__PURE__ */ jsx6("b", {
+        /* @__PURE__ */ jsx7("b", {
           children: headOf(t, work)
         }),
-        work.kind === "setup" && /* @__PURE__ */ jsx6("span", {
+        work.kind === "setup" && /* @__PURE__ */ jsx7("span", {
           children: t("refused.no_libraries")
         }),
-        work.code === "little_memory" ? /* @__PURE__ */ jsx6("span", {
+        work.code === "little_memory" ? /* @__PURE__ */ jsx7("span", {
           children: t("littleMemory")
-        }) : reasonOf(t, work) ? /* @__PURE__ */ jsx6("span", {
+        }) : reasonOf(t, work) ? /* @__PURE__ */ jsx7("span", {
           children: reasonOf(t, work)
-        }) : work.error && /* @__PURE__ */ jsx6("span", {
+        }) : work.error && /* @__PURE__ */ jsx7("span", {
           className: "why",
           lang: "en",
           children: work.error
         }),
-        /* @__PURE__ */ jsxs6("div", {
+        /* @__PURE__ */ jsxs7("div", {
           className: "row",
           children: [
-            work.kind === "setup" && /* @__PURE__ */ jsx6("button", {
+            work.kind === "setup" && /* @__PURE__ */ jsx7("button", {
               className: "btn sm",
               "data-act": "install",
               disabled: saving,
               onClick: install,
               children: t("install")
             }),
-            ["draft", "final"].includes(work.kind) && /* @__PURE__ */ jsx6("button", {
+            ["draft", "final"].includes(work.kind) && /* @__PURE__ */ jsx7("button", {
               className: "btn sm",
               "data-act": "retry",
               disabled: saving,
               onClick: () => make(work.kind),
               children: t("again")
             }),
-            /* @__PURE__ */ jsx6("button", {
+            /* @__PURE__ */ jsx7("button", {
               className: "link",
               onClick: () => ask(`${headOf(t, work)}. `),
               children: t("askAgent")
@@ -4809,16 +5083,16 @@ function noteOf({ t, lang, reel, work, phase, offline, make, install, saving, re
       ]
     });
   if (phase === "stale")
-    return /* @__PURE__ */ jsxs6("div", {
+    return /* @__PURE__ */ jsxs7("div", {
       className: "note",
       role: "status",
       children: [
-        /* @__PURE__ */ jsx6("span", {
+        /* @__PURE__ */ jsx7("span", {
           children: t(staleBy(reel) === "font" ? "newFontNote" : "staleNote")
         }),
-        /* @__PURE__ */ jsx6("div", {
+        /* @__PURE__ */ jsx7("div", {
           className: "row",
-          children: /* @__PURE__ */ jsx6("button", {
+          children: /* @__PURE__ */ jsx7("button", {
             className: "btn sm",
             "data-act": "update",
             disabled: saving,
@@ -4829,26 +5103,26 @@ function noteOf({ t, lang, reel, work, phase, offline, make, install, saving, re
       ]
     });
   if (phase === "waiting" && reel.clips.length)
-    return /* @__PURE__ */ jsx6("div", {
+    return /* @__PURE__ */ jsx7("div", {
       className: "note",
       role: "status",
-      children: /* @__PURE__ */ jsx6("span", {
+      children: /* @__PURE__ */ jsx7("span", {
         children: t("assembledText")
       })
     });
   return null;
 }
-var Trouble = ({ head, text, act }) => /* @__PURE__ */ jsxs6("div", {
+var Trouble = ({ head, text, act }) => /* @__PURE__ */ jsxs7("div", {
   className: "empty",
   role: "alert",
   children: [
-    /* @__PURE__ */ jsx6("h2", {
+    /* @__PURE__ */ jsx7("h2", {
       children: head
     }),
-    /* @__PURE__ */ jsx6("p", {
+    /* @__PURE__ */ jsx7("p", {
       children: text
     }),
-    /* @__PURE__ */ jsx6("button", {
+    /* @__PURE__ */ jsx7("button", {
       className: "btn",
       onClick: act.run,
       children: act.label
@@ -4857,7 +5131,7 @@ var Trouble = ({ head, text, act }) => /* @__PURE__ */ jsxs6("div", {
 });
 
 // studio/card.jsx
-import { jsx as jsx7, jsxs as jsxs7 } from "react/jsx-runtime";
+import { jsx as jsx8, jsxs as jsxs8 } from "react/jsx-runtime";
 var facts = (result) => {
   try {
     return (typeof result === "string" ? JSON.parse(result) : result) ?? {};
@@ -4867,7 +5141,7 @@ var facts = (result) => {
 };
 function Card({ file, result, fallback, open }) {
   const t = usePluginI18n2(ID), [src, setSrc] = useState6(null);
-  useEffect5(() => {
+  useEffect6(() => {
     let live = true;
     file.resolveUrl().then((url) => live && setSrc(url), () => live && setSrc(""));
     return () => {
@@ -4877,32 +5151,32 @@ function Card({ file, result, fallback, open }) {
   const { project, rev, work } = facts(result);
   if (file.kind !== "video" || src === "" || !project)
     return fallback;
-  return /* @__PURE__ */ jsx7("div", {
+  return /* @__PURE__ */ jsx8("div", {
     className: "reel-studio reel-card",
-    children: /* @__PURE__ */ jsxs7("div", {
+    children: /* @__PURE__ */ jsxs8("div", {
       className: "rcard",
       children: [
-        src ? /* @__PURE__ */ jsx7("video", {
+        src ? /* @__PURE__ */ jsx8("video", {
           src,
           controls: true,
           playsInline: true,
           preload: "metadata"
-        }) : /* @__PURE__ */ jsx7("div", {
+        }) : /* @__PURE__ */ jsx8("div", {
           className: "ghost"
         }),
-        /* @__PURE__ */ jsxs7("div", {
+        /* @__PURE__ */ jsxs8("div", {
           className: "rc-b",
           children: [
-            /* @__PURE__ */ jsx7("b", {
+            /* @__PURE__ */ jsx8("b", {
               children: t(work?.kind === "final" ? "final" : "draftReel")
             }),
-            (work?.rev ?? rev) != null && /* @__PURE__ */ jsx7("span", {
+            (work?.rev ?? rev) != null && /* @__PURE__ */ jsx8("span", {
               className: "mono",
               children: t("version", work?.rev ?? rev)
             }),
-            /* @__PURE__ */ jsx7("div", {
+            /* @__PURE__ */ jsx8("div", {
               className: "rc-a",
-              children: /* @__PURE__ */ jsx7("button", {
+              children: /* @__PURE__ */ jsx8("button", {
                 className: "btn pri",
                 onClick: () => open(project),
                 children: t("open")
@@ -4995,8 +5269,8 @@ var STRINGS = {
     doneOf: (a, b) => `${a} of ${b}`,
     unclear: (n) => `not understood: ${n}`,
     points: "Tasks",
-    moreDone: (n) => `Done: ${n} more`,
-    hideDone: "Hide what is done",
+    moreDone: (n) => `Closed: ${n} more`,
+    hideDone: "Hide what is closed",
     history: "Versions",
     byAgent: "agent",
     byPerson: "you",
@@ -5188,7 +5462,15 @@ var STRINGS = {
     otherReel: (name) => `The agent is working on another reel: ${name}`,
     show: "Show",
     close: "Close",
-    noChat: "Open a chat next to the Studio and press once more.",
+    notSent: "The chat did not open, and nothing was sent. Try once more.",
+    notSure: "It may not have reached the chat. Look there before you send it again.",
+    sending: "Sending…",
+    sent: "Sent. The agent answers in the chat.",
+    whatToFix: "What to change?",
+    send: "Send",
+    chat: "Chat",
+    openChat: "Open the chat",
+    toAgent: (id, text) => `Reel ${id}: ${text}`,
     busyAgent: "The agent is answering in the chat, the tracks are closed meanwhile.",
     readFirst: "Read it before the final.",
     noCaptions: "This reel is made without captions. Here is what is said in it.",
@@ -5209,19 +5491,31 @@ var STRINGS = {
     otherwise: (said) => `Instead of “${said.heard}” a second model heard “${said.other}”. Listen who is right.`,
     takeOther: "Take the second one",
     listen: "Listen",
-    fixInChat: "Fix it in the chat",
+    onScreen: "On the screen",
+    save: "Save",
+    hideWord: "Hide",
     noWords: "no words",
     hiddenHere: "captions hidden",
     showAgain: "Show them again",
     textLater: "The text appears when the speech is read.",
-    fixWord: (said) => `fix the caption “${said}”: `,
     heardAs: (said) => `Heard: “${said}”.`,
     asHeard: "As it was heard",
     noBrief: "There is no instruction yet. Write in the chat what the reel should be.",
-    notUnderstood: "It is not a part of any task. Answer in the chat what is meant.",
+    notUnderstood: "It is not a part of any task. Write below what is meant.",
     checkYourself: "Code cannot check this, look yourself.",
-    recheck: "Changed after an edit, being checked again.",
+    recheck: "The reel has changed since, and the agent has not checked it again.",
     todo: "Not done yet.",
+    unmarked: "The agent has not marked whether it is done.",
+    notNeeded: "Not needed.",
+    youSaid: "Marked by you.",
+    finish: "Finish",
+    pointDone: "Done",
+    pointSkip: "Not needed",
+    pointBack: "Open again",
+    finishAll: "Finish everything",
+    markYourself: "Mark them yourself",
+    finishPoint: (quote) => `check this point of the instruction: “${quote}”. Finish it if it is not done, then mark it.`,
+    finishPoints: (quotes) => `check these points of the instruction: ${quotes.map((quote) => `“${quote}”`).join("; ")}. Finish what is not done, then mark each of them.`,
     failed: "It did not work out.",
     drop: "Drop videos, photos and music here",
     choose: "Choose files",
@@ -5324,8 +5618,8 @@ var STRINGS = {
     doneOf: (a, b) => `${a} из ${b}`,
     unclear: (n) => `не понято: ${n}`,
     points: "Пункты",
-    moreDone: (n) => `Сделано ещё ${n}`,
-    hideDone: "Свернуть сделанное",
+    moreDone: (n) => `Закрыто ещё ${n}`,
+    hideDone: "Свернуть закрытое",
     history: "Версии",
     byAgent: "агент",
     byPerson: "ты",
@@ -5517,7 +5811,15 @@ var STRINGS = {
     otherReel: (name) => `Агент работает над другим роликом: ${name}`,
     show: "Показать",
     close: "Закрыть",
-    noChat: "Открой чат рядом со Студией и нажми ещё раз.",
+    notSent: "Чат не открылся, сообщение не отправлено. Попробуй ещё раз.",
+    notSure: "Не видно, дошло ли сообщение. Посмотри в чате, прежде чем отправлять ещё раз.",
+    sending: "Отправляю…",
+    sent: "Отправлено. Агент ответит в чате.",
+    whatToFix: "Что поправить?",
+    send: "Отправить",
+    chat: "Чат",
+    openChat: "Открыть чат",
+    toAgent: (id, text) => `Ролик ${id}: ${text}`,
     busyAgent: "Агент отвечает в чате, дорожки пока закрыты.",
     readFirst: "Прочитай до финала.",
     noCaptions: "Этот ролик собирается без субтитров. Здесь видно, что в нём говорят.",
@@ -5538,19 +5840,31 @@ var STRINGS = {
     otherwise: (said) => `Вместо «${said.heard}» вторая модель услышала «${said.other}». Послушай, кто прав.`,
     takeOther: "Взять второе",
     listen: "Послушать",
-    fixInChat: "Исправить в чате",
+    onScreen: "На экране",
+    save: "Сохранить",
+    hideWord: "Не показывать",
     noWords: "без слов",
     hiddenHere: "субтитры убраны",
     showAgain: "Вернуть субтитры",
     textLater: "Текст появится, когда закончу расшифровку.",
-    fixWord: (said) => `исправь в субтитрах «${said}»: `,
     heardAs: (said) => `Услышано: «${said}».`,
     asHeard: "Как услышано",
     noBrief: "Инструкции пока нет. Напиши в чате, каким должен быть ролик.",
-    notUnderstood: "Не попало ни в один пункт. Ответь в чате, что имелось в виду.",
+    notUnderstood: "Не попало ни в один пункт. Напиши ниже, что имелось в виду.",
     checkYourself: "Кодом это не проверить, посмотри сам.",
-    recheck: "После правки проверяю заново.",
+    recheck: "Ролик с тех пор изменился, агент ещё не перепроверил.",
     todo: "Ещё не сделано.",
+    unmarked: "Агент не отметил, сделано ли это.",
+    notNeeded: "Не нужно.",
+    youSaid: "Отметил ты.",
+    finish: "Доделать",
+    pointDone: "Готово",
+    pointSkip: "Не нужно",
+    pointBack: "Вернуть",
+    finishAll: "Доделать всё",
+    markYourself: "Отметить самому",
+    finishPoint: (quote) => `проверь пункт инструкции «${quote}». Если он не готов, доделай, потом отметь его.`,
+    finishPoints: (quotes) => `проверь пункты инструкции: ${quotes.map((quote) => `«${quote}»`).join("; ")}. Что не готово, доделай, потом отметь каждый.`,
     failed: "Не вышло.",
     drop: "Перетащи сюда видео, фото и музыку",
     choose: "Выбрать файлы",
@@ -5656,6 +5970,13 @@ var studio_default = `/* The Studio. The colours, faces and corners are the role
 .st-body{container:body/size;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:12px 16px 16px;scrollbar-width:thin;scrollbar-color:var(--portal-stroke-control) transparent}
 .st-foot{display:flex;gap:8px;padding:10px 16px;border-top:1px solid var(--portal-stroke-hairline);flex:none}
 .st-foot .pri,.st-foot .grow{flex:1}
+/* строка «Что поправить?» */
+.ask{display:flex;align-items:end;gap:8px;padding:10px 16px;border-top:1px solid var(--portal-stroke-hairline);flex:none}
+.ask+.st-foot{border-top:0;padding-top:0}
+.studio textarea,.fix input{font:inherit;color:inherit;flex:1;min-width:0;border:0;border-radius:var(--portal-radius-control);background:var(--portal-surface-field);box-shadow:inset 0 0 0 1px var(--portal-stroke-field)}
+.studio textarea{display:block;resize:none;field-sizing:content;min-height:32px;max-height:96px;padding:6px 10px;scrollbar-width:thin}
+.studio textarea::placeholder{color:var(--portal-text-tertiary);opacity:1}
+.ask .btn.sq{width:32px;flex:none}
 
 /* сообщение о состоянии */
 .note{display:grid;gap:8px;padding:12px;margin-bottom:12px;border-radius:var(--portal-radius-card);background:var(--portal-surface-field);box-shadow:inset 0 0 0 1px var(--portal-stroke-hairline);font-size:13px}
@@ -5832,7 +6153,11 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 .onscr{display:flex;gap:6px;align-items:baseline;font-size:13px;line-height:1.35;color:var(--st-scene);margin-bottom:3px}
 .onscr b{font-weight:600}
 .pop{display:grid;gap:8px;padding:10px 12px;margin:6px 0;border-radius:var(--portal-radius-card);background:var(--portal-surface-floating);box-shadow:0 0 0 1px var(--portal-stroke-hairline),0 8px 24px rgb(0 0 0/.12);font-size:13px;line-height:1.4;grid-column:2}
-.pop .row{display:flex;gap:6px;flex-wrap:wrap}
+.pop .row,.list .acts,.attn>.row{display:flex;gap:6px 8px;flex-wrap:wrap;align-items:center}
+.fix{display:flex;gap:6px;flex-wrap:wrap}
+.fix input{flex:1 1 9rem;min-height:28px;padding:0 9px;font-size:14px}
+.list .acts{grid-column:2/-1;margin-top:5px}.attn>.row{margin-top:8px}
+.list .off .t{color:var(--portal-text-tertiary);text-decoration:line-through}
 
 /* Инструкция, Файлы */
 .quote{white-space:pre-line;font-size:14px;line-height:1.55;padding:0 0 12px;border-bottom:1px solid var(--portal-stroke-hairline);margin-bottom:2px}
@@ -5863,7 +6188,7 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
   .whole .cover{display:none}.whole .cover.aside{display:flex}
   .st-head{padding:22px 28px 0}.st-title b{font-size:38px;letter-spacing:-1px}.st-status,.tabs{padding-inline:28px}.tabs{gap:24px;margin-top:10px}.tabs button{font-size:14px;min-height:42px}
   .seg button{min-height:30px;padding:0 16px;font-size:14px}
-  .st-body{padding:20px 28px 28px}.trans{padding-inline:28px}.st-foot{padding:12px 28px;justify-content:flex-end}
+  .st-body{padding:20px 28px 28px}.trans,.ask{padding-inline:28px}.st-foot{padding:12px 28px;justify-content:flex-end}
   .st-foot .pri,.st-foot .grow{flex:none}.studio .btn{min-height:36px;padding:0 16px;font-size:14px}.studio .btn.sm{min-height:30px;padding:0 10px;font-size:13px}.studio .btn.sq{padding:0;width:30px}
   .auto{grid-template-columns:19rem minmax(0,1fr);gap:20px 32px;grid-template-rows:auto auto 1fr}
   .auto>.now{grid-column:1/-1}.auto>.steps{grid-column:1;grid-row:2}.now b{font-size:22px;font-weight:500;font-family:var(--portal-font-display);letter-spacing:-.2px}
@@ -5903,6 +6228,7 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 :scope[data-touch] .grip{width:24px}:scope[data-touch] .grip[data-e="0"]{left:-14px}:scope[data-touch] .grip[data-e="0"]::after{left:11px}:scope[data-touch] .grip[data-e="1"]{right:-14px}:scope[data-touch] .grip[data-e="1"]::after{right:11px}
 :scope[data-touch] .auto:not(:has(>.now)) .shots{grid-template-columns:repeat(4,minmax(0,1fr))}:scope[data-touch] .st-body{padding-bottom:20px}
 :scope[data-touch] .link{min-height:32px}
+:scope[data-touch] textarea,:scope[data-touch] .fix input{min-height:44px;font-size:16px}:scope[data-touch] textarea{padding-block:10px}:scope[data-touch] .ask .btn.sq{width:44px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 /* what the mock-up did not have */
 .offstage{position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;visibility:hidden}
@@ -5944,7 +6270,7 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 `;
 
 // studio/plugin.jsx
-import { jsx as jsx8 } from "react/jsx-runtime";
+import { jsx as jsx9 } from "react/jsx-runtime";
 var PATH = "/reel-studio";
 var plugin_default = {
   id: ID,
@@ -5964,10 +6290,16 @@ var plugin_default = {
       for (const listener of heard)
         listener(event?.payload);
     });
-    const render = () => /* @__PURE__ */ jsx8(Studio, {
+    const render = () => /* @__PURE__ */ jsx9(Studio, {
       ctx,
       net,
       news
+    });
+    const page = () => /* @__PURE__ */ jsx9(Studio, {
+      ctx,
+      net,
+      news,
+      aside: openReel
     });
     let closePanel;
     const openPanel = () => {
@@ -5979,8 +6311,8 @@ var plugin_default = {
       openPanel();
     };
     ctx.registerMany([
-      { id: "page", area: ROUTES_AREA, data: { path: PATH }, render },
-      { id: "card", area: TOOL_MEDIA_RENDERER_AREA, data: { tools: ["reelsmaker_open", "reelsmaker_make"], render: (props) => /* @__PURE__ */ jsx8(Card, {
+      { id: "page", area: ROUTES_AREA, data: { path: PATH }, render: page },
+      { id: "card", area: TOOL_MEDIA_RENDERER_AREA, data: { tools: ["reelsmaker_open", "reelsmaker_make"], render: (props) => /* @__PURE__ */ jsx9(Card, {
         ...props,
         open: openReel
       }) } }

@@ -24,13 +24,15 @@ export default {
     ctx.onEvent(`plugin.${ID}.changed`, event => { for (const listener of heard) listener(event?.payload) })
 
     const render = () => <Studio ctx={ctx} net={net} news={news} />
+    // A chat takes the place of the page, so the Studio goes on beside it.
+    const page = () => <Studio ctx={ctx} net={net} news={news} aside={openReel} />
     let closePanel
     const openPanel = () => { closePanel = host.openWorkspace(ID, { surface: 'tool-panel', title: ctx.i18n.t('studio'), minWidth: '22rem', render }) }
     // Hermes leaves the panel open when the plugin is reloaded or switched off, still with the old code in it
     ctx.onDispose(() => closePanel?.())
     const openReel = reel => { show(reel); openPanel() }
     ctx.registerMany([
-      { id: 'page', area: ROUTES_AREA, data: { path: PATH }, render },
+      { id: 'page', area: ROUTES_AREA, data: { path: PATH }, render: page },
       { id: 'card', area: TOOL_MEDIA_RENDERER_AREA, data: { tools: ['reelsmaker_open', 'reelsmaker_make'], render: props => <Card {...props} open={openReel} /> } }
     ])
     // the words of the menu are given once, so in another language they are given again

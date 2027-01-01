@@ -4,6 +4,7 @@ import importlib.util
 import json
 import sys
 import time
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -205,6 +206,52 @@ def test_nobody_sees_the_reels_of_another_person(plugin, photo):
             assert host.call_tool("reelsmaker_open", {})["project"] == mine
         finally:
             service.origin = before
+
+
+def test_the_reel_remembers_the_chat_of_the_desktop_it_is_talked_about_in(
+    plugin, photo, monkeypatch
+):
+    """The Studio sends there what the person writes in it. A chat of a messenger is not there."""
+    from hermes_sdk.services import SessionOrigin
+
+    with TestHost(plugin.plugin, services=FakeServices(session_id="first")) as host:
+        service = type(host._session)
+        opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
+        chat = Path(opened["inbox"]).parent / "chat"
+        assert chat.read_text(encoding="utf-8") == "first"
+        host._session = replace(host._session, session_id="second")
+        edits = [{"op": "add_clip", "src": "s1", "out": 90, "after": "end"}]
+        host.call_tool("reelsmaker_edit", {"rev": opened["rev"], "edits": edits})
+        assert chat.read_text(encoding="utf-8") == "second"
+
+        for name, asked in (("reelsmaker_read", {}), ("reelsmaker_look", {"what": "sheet"})):
+            host._session = replace(host._session, session_id=name)
+            host.call_tool(name, asked)
+            assert chat.read_text(encoding="utf-8") == name
+        monkeypatch.setattr(service, "in_delegated_child", lambda self, **_: True)
+        host._session = replace(host._session, session_id="helper")
+        host.call_tool("reelsmaker_open", {"project": opened["project"]})
+        assert chat.read_text(encoding="utf-8") == "reelsmaker_look"
+        monkeypatch.undo()
+
+        host._session = replace(host._session, session_id="messenger")
+        before = service.origin
+        service.origin = property(lambda self: SessionOrigin("telegram", "5", user_id="1"))
+        try:
+            mine = host.call_tool("reelsmaker_open", {"new": True, "files": [photo]})
+        finally:
+            service.origin = before
+        assert mine["project"] != opened["project"]
+        assert not (Path(mine["inbox"]).parent / "chat").exists()
+
+
+def test_the_agent_does_not_speak_for_the_person(host, photo):
+    text = "Вывеска первой"
+    opened = host.call_tool("reelsmaker_open", {"new": True, "files": [photo], "instruction": text})
+    point = {"op": "add_task", "quote": text, "check": "look", "state": "done"}
+    asked = {"rev": opened["rev"], "edits": [{**point, "agreed": True}]}
+    assert isinstance(host.call_tool("reelsmaker_edit", asked), ToolError)
+    assert not isinstance(host.call_tool("reelsmaker_edit", {**asked, "edits": [point]}), ToolError)
 
 
 def test_removing_a_reel_leaves_the_files_of_the_person(host, photo):

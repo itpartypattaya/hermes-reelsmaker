@@ -13,11 +13,11 @@
 <style>
 html,body{height:100%;margin:0}body{background:var(--portal-surface-canvas,#ededed);color:var(--portal-text-primary);font:500 14px/1.45 var(--portal-font-body)}
 #window{display:grid;height:100%;grid-template-columns:minmax(0,1fr) 352px}#window>*{min-width:0;min-height:0}
-#chat{display:flex;flex-direction:column;justify-content:flex-end;gap:12px;padding:16px}#chat textarea{font:inherit;height:90px}
-#studio{overflow:hidden;background:var(--portal-surface-stage)}
-[data-view=page] #window,[data-view=phone] #window{grid-template-columns:minmax(0,1fr)}[data-view=page] #chat,[data-view=phone] #chat{display:none}
+#chat{display:flex;flex-direction:column;justify-content:flex-end;gap:12px;padding:16px}
+#studio,#panel{overflow:hidden;background:var(--portal-surface-stage)}
+[data-view=page] #window,[data-view=phone] #window{grid-template-columns:minmax(0,1fr)}[data-view=page] #panel,[data-view=phone] #panel,[data-view=page] #chat,[data-view=phone] #chat{display:none}
 </style>
 <script type="importmap">{"imports":{"@hermes/plugin-sdk":"/sdk.js","react":"/react.js","react/jsx-runtime":"/jsx.js"}}</script>
 </head>
-<body><div id="window"><div id="chat"><div id="cards"></div><textarea id="composer" aria-label="Chat"></textarea></div><div id="studio"></div></div><script type="module" src="/page.js"></script></body>
+<body><div id="window"><div id="chat"><div id="cards"></div></div><div id="studio"></div></div><script type="module" src="/page.js"></script></body>
 </html>

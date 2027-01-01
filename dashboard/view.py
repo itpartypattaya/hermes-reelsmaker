@@ -54,6 +54,19 @@ def describe(project: Project, engine: Engine, seen: dict) -> dict:
     return out
 
 
+def chat(project: Project, sessions: Any) -> str:
+    """The chat of Hermes Desktop where this reel was talked about last, "" when there is none."""
+    try:
+        known = (project.folder / "chat").read_text(encoding="utf-8")
+    except (OSError, ValueError):
+        return ""
+    try:
+        # Hermes moves a long chat to a new number, and knows nothing of one that was deleted.
+        return (sessions.lineage(known) or ("",))[-1]
+    except (AttributeError, RuntimeError):  # Hermes 1.1.0 does not show its chats, or cannot now
+        return known
+
+
 def in_short(project: Project, engine: Engine) -> dict:
     """A reel as a row of the list. Nothing here goes through what is said in it: thirty reels are
     asked for at once, and the Studio waits for the answer."""
@@ -246,8 +259,9 @@ def _words(
         if fix:
             row["fixed"] = True
             heard = letters.joined(word.text for word in run)
+            row["words"] = fix["words"]  # the next fix is of them all
             if heard != fix["text"]:
-                row |= {"heard": heard, "words": fix["words"]}
+                row["heard"] = heard
         if letters.together(before, row["text"]):  # nobody writes a space here
             row["glue"] = True
         before = row["text"] or before
@@ -333,7 +347,9 @@ def _brief(reel: Reel, layout: dict) -> dict:
     tasks = []
     for task in reel.data["brief"]["tasks"]:
         row = {
-            name: task[name] for name in ("id", "quote", "state", "check", "why") if name in task
+            name: task[name]
+            for name in ("id", "quote", "state", "check", "why", "agreed")
+            if name in task
         }
         places = [where[name] for name in task["by"] if name in where]
         if places:

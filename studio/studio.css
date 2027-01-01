@@ -76,6 +76,13 @@
 .st-body{container:body/size;flex:1;min-height:0;overflow-y:auto;overflow-x:hidden;padding:12px 16px 16px;scrollbar-width:thin;scrollbar-color:var(--portal-stroke-control) transparent}
 .st-foot{display:flex;gap:8px;padding:10px 16px;border-top:1px solid var(--portal-stroke-hairline);flex:none}
 .st-foot .pri,.st-foot .grow{flex:1}
+/* строка «Что поправить?» */
+.ask{display:flex;align-items:end;gap:8px;padding:10px 16px;border-top:1px solid var(--portal-stroke-hairline);flex:none}
+.ask+.st-foot{border-top:0;padding-top:0}
+.studio textarea,.fix input{font:inherit;color:inherit;flex:1;min-width:0;border:0;border-radius:var(--portal-radius-control);background:var(--portal-surface-field);box-shadow:inset 0 0 0 1px var(--portal-stroke-field)}
+.studio textarea{display:block;resize:none;field-sizing:content;min-height:32px;max-height:96px;padding:6px 10px;scrollbar-width:thin}
+.studio textarea::placeholder{color:var(--portal-text-tertiary);opacity:1}
+.ask .btn.sq{width:32px;flex:none}
 
 /* сообщение о состоянии */
 .note{display:grid;gap:8px;padding:12px;margin-bottom:12px;border-radius:var(--portal-radius-card);background:var(--portal-surface-field);box-shadow:inset 0 0 0 1px var(--portal-stroke-hairline);font-size:13px}
@@ -252,7 +259,11 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 .onscr{display:flex;gap:6px;align-items:baseline;font-size:13px;line-height:1.35;color:var(--st-scene);margin-bottom:3px}
 .onscr b{font-weight:600}
 .pop{display:grid;gap:8px;padding:10px 12px;margin:6px 0;border-radius:var(--portal-radius-card);background:var(--portal-surface-floating);box-shadow:0 0 0 1px var(--portal-stroke-hairline),0 8px 24px rgb(0 0 0/.12);font-size:13px;line-height:1.4;grid-column:2}
-.pop .row{display:flex;gap:6px;flex-wrap:wrap}
+.pop .row,.list .acts,.attn>.row{display:flex;gap:6px 8px;flex-wrap:wrap;align-items:center}
+.fix{display:flex;gap:6px;flex-wrap:wrap}
+.fix input{flex:1 1 9rem;min-height:28px;padding:0 9px;font-size:14px}
+.list .acts{grid-column:2/-1;margin-top:5px}.attn>.row{margin-top:8px}
+.list .off .t{color:var(--portal-text-tertiary);text-decoration:line-through}
 
 /* Инструкция, Файлы */
 .quote{white-space:pre-line;font-size:14px;line-height:1.55;padding:0 0 12px;border-bottom:1px solid var(--portal-stroke-hairline);margin-bottom:2px}
@@ -283,7 +294,7 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
   .whole .cover{display:none}.whole .cover.aside{display:flex}
   .st-head{padding:22px 28px 0}.st-title b{font-size:38px;letter-spacing:-1px}.st-status,.tabs{padding-inline:28px}.tabs{gap:24px;margin-top:10px}.tabs button{font-size:14px;min-height:42px}
   .seg button{min-height:30px;padding:0 16px;font-size:14px}
-  .st-body{padding:20px 28px 28px}.trans{padding-inline:28px}.st-foot{padding:12px 28px;justify-content:flex-end}
+  .st-body{padding:20px 28px 28px}.trans,.ask{padding-inline:28px}.st-foot{padding:12px 28px;justify-content:flex-end}
   .st-foot .pri,.st-foot .grow{flex:none}.studio .btn{min-height:36px;padding:0 16px;font-size:14px}.studio .btn.sm{min-height:30px;padding:0 10px;font-size:13px}.studio .btn.sq{padding:0;width:30px}
   .auto{grid-template-columns:19rem minmax(0,1fr);gap:20px 32px;grid-template-rows:auto auto 1fr}
   .auto>.now{grid-column:1/-1}.auto>.steps{grid-column:1;grid-row:2}.now b{font-size:22px;font-weight:500;font-family:var(--portal-font-display);letter-spacing:-.2px}
@@ -323,6 +334,7 @@ button.chip:hover{background:var(--portal-surface-brand-selected);color:var(--po
 :scope[data-touch] .grip{width:24px}:scope[data-touch] .grip[data-e="0"]{left:-14px}:scope[data-touch] .grip[data-e="0"]::after{left:11px}:scope[data-touch] .grip[data-e="1"]{right:-14px}:scope[data-touch] .grip[data-e="1"]::after{right:11px}
 :scope[data-touch] .auto:not(:has(>.now)) .shots{grid-template-columns:repeat(4,minmax(0,1fr))}:scope[data-touch] .st-body{padding-bottom:20px}
 :scope[data-touch] .link{min-height:32px}
+:scope[data-touch] textarea,:scope[data-touch] .fix input{min-height:44px;font-size:16px}:scope[data-touch] textarea{padding-block:10px}:scope[data-touch] .ask .btn.sq{width:44px}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
 /* what the mock-up did not have */
 .offstage{position:absolute;left:0;top:0;width:0;height:0;overflow:hidden;visibility:hidden}

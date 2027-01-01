@@ -58,6 +58,7 @@ Data from outside is checked once, where it comes in.
 | A link | `fetch.py`: https and public addresses only; it connects to the very address it has checked. `check_fetch` of Hermes is asked about the link and each redirect |
 | A film, a photo, a font, a logo | opened outside of the process of Hermes, `__main__.py`; `media.py` names the containers it takes, ffmpeg may open files only |
 | A request of the Studio | `dashboard/plugin_api.py`: numbers of reels, files and revisions, never paths, and a short list of edits. Hermes checks who is asking |
+| Words written in the Studio to the agent | nothing is done with them here: `studio/chat.js` gives them to a chat of Hermes as a message of the person |
 | An edit | `schema.py` and `ops.py`; paths in a project cannot lead out of it |
 | Words of a person on the screen | put in as text, never as markup, `stage/stage.ts`; the browser of the renderer looks up no addresses, by its settings in `chrome.py` |
 | Libraries, models, Noto Sans | named versions; TinyASR, YuNet and Noto Sans are also checked by their sums. Packages of PyPI and Whisper are not |

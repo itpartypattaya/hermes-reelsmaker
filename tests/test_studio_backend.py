@@ -47,7 +47,7 @@ class Screen:
         self.engine = engine.make(self.backend.view, tempo=0)
         self.events: list = []
         events = types.SimpleNamespace(emit=lambda name, facts: self.events.append((name, facts)))
-        own = types.SimpleNamespace(data_dir=data, events=events)
+        own = self.own = types.SimpleNamespace(data_dir=data, events=events)
         app = FastAPI()
         panel = self.backend.Panel(self.engine)
         load("hermes_of_the_page", ROOT / "studio" / "mock" / "hermes.py").mount(app, panel, own)
@@ -468,6 +468,99 @@ def test_every_edit_by_hand_is_signed_by_the_person_and_undone_by_one_button(scr
         assert answer["reel"]["rev"] == cut.reel.rev
         by_hand(screen, cut, {"op": "undo"})
         assert cut.content() == before, each
+
+
+def test_a_word_of_the_captions_is_written_anew_by_hand(screen, talk):
+    shown = lambda: [word["text"] for word in look(screen, talk)["clips"][0]["words"]]  # noqa: E731
+    before, change = shown(), {"op": "caption", "clip": "c1", "words": ["w2"]}
+    assert "refused" not in by_hand(
+        screen, talk, {**change, "text": "«Своё, 5\u00a0да!» 👨\u200d👩\u200d👧"}
+    )
+    assert shown() == [before[0], "«Своё, 5\u00a0да!» 👨\u200d👩\u200d👧", *before[2:]]
+    assert talk.project.entry(talk.reel.rev)["by"] == "person"
+    assert "refused" not in by_hand(screen, talk, {**change, "text": ""})
+    assert shown() == [before[0], "", *before[2:]], "an empty text takes the word off the screen"
+    by_hand(screen, talk, {"op": "undo"})
+    by_hand(screen, talk, {"op": "undo"})
+    assert shown() == before
+
+
+@pytest.mark.parametrize("text", ["две\nстроки", "ы" * 121, "   ", "ноль\0"])
+def test_what_is_no_word_of_a_caption_is_refused(screen, talk, text):
+    rev = talk.reel.rev
+    answer = by_hand(screen, talk, {"op": "caption", "clip": "c1", "words": ["w2"], "text": text})
+    assert answer["refused"]["code"] == "refused"
+    assert talk.reel.rev == rev
+
+
+@pytest.fixture
+def asked(talk):
+    """A reel with a draft and two points of the instruction, one of them marked by the agent."""
+    talk.edit({"op": "add_brief", "text": "Вывеска первой. Музыка потише"})
+    talk.edit(
+        {"op": "add_task", "quote": "Вывеска первой", "check": "look", "state": "done"},
+        {"op": "add_task", "quote": "Музыка потише", "check": "look"},
+    )
+    video(talk, "base", talk.reel.rev)
+    video(talk, "final", talk.reel.rev)
+    return talk
+
+
+def points(screen, bench) -> list:
+    return [
+        (task["state"], task.get("agreed", False)) for task in look(screen, bench)["brief"]["tasks"]
+    ]
+
+
+def test_the_person_closes_the_points_of_the_instruction_and_opens_them_again(screen, asked):
+    assert points(screen, asked) == [("done", False), ("todo", False)]
+    yes = {"op": "change_task", "task": "b1", "state": "done", "agreed": True}
+    no = {"op": "change_task", "task": "b2", "state": "skipped"}
+    answer = by_hand(screen, asked, yes)
+    assert answer["reel"]["phase"] == "final", "a mark is no edit: nothing has to be made anew"
+    by_hand(screen, asked, no)
+    assert points(screen, asked) == [("done", True), ("skipped", False)]
+    by_hand(screen, asked, {"op": "trim", "clip": "c1", "trim": [0, -5]})
+    assert points(screen, asked) == [("done", True), ("skipped", False)]
+    for task in ("b1", "b2"):
+        by_hand(screen, asked, {"op": "change_task", "task": task, "state": "todo"})
+    assert points(screen, asked) == [("todo", False), ("todo", False)]
+
+
+@pytest.mark.parametrize(
+    "wrong",
+    [
+        {"state": "failed"},  # what has not come out is told by the agent, with the reason
+        {"state": "done"},  # a hand marks nothing for the agent
+        {"state": "skipped", "agreed": True},
+        {"state": "todo", "quote": "Вывеска"},
+        {"state": "todo", "by": ["c1"]},
+        {"agreed": True},
+    ],
+)
+def test_a_hand_says_only_yes_no_and_not_yet_about_a_point(screen, asked, wrong):
+    rev = asked.reel.rev
+    answer = by_hand(screen, asked, {"op": "change_task", "task": "b1", **wrong})
+    assert answer["refused"]["code"] == "refused"
+    assert asked.reel.rev == rev
+
+
+def test_the_words_of_the_person_go_to_the_chat_of_the_reel_that_is_there_now(screen, talk):
+    path = f"/reel/{talk.project.id}/chat"
+    assert screen.get(path) == {"chat": ""}
+    (talk.project.folder / "chat").write_text("first", encoding="utf-8")
+    assert screen.get(path) == {"chat": "first"}, "an older Hermes does not show its chats"
+    chains = {"first": ("first", "second")}
+    screen.own.sessions = types.SimpleNamespace(lineage=lambda chat: chains.get(chat, ()))
+    assert screen.get(path) == {"chat": "second"}, "a long chat goes on under a new number"
+    chains.clear()
+    assert screen.get(path) == {"chat": ""}, "it was deleted"
+
+    def broken(chat: str) -> tuple:
+        raise RuntimeError("The session store could not be read.")
+
+    screen.own.sessions.lineage = broken
+    assert screen.get(path) == {"chat": "first"}
 
 
 def W(first: int, last: int) -> dict:
@@ -1217,12 +1310,11 @@ def test_a_name_from_the_lists_shows_what_was_heard_and_goes_back_by_hand(screen
 
     path = f"/reel/{empty.project.id}/edit"
     change = {"op": "caption", "clip": "c1", "words": ["w1", "w2"]}
-    refused = screen.post(path, {"base_rev": empty.reel.rev, "edits": [{**change, "text": "x"}]})
-    assert refused["refused"]["code"] == "refused"
     assert "refused" in screen.post(path, {"base_rev": empty.reel.rev, "edits": [change]})
     screen.post(path, {"base_rev": empty.reel.rev, "edits": [{**change, "text": None}]})
     row = look(screen, empty)["clips"][0]["words"][0]
     assert row["text"] == "чат джипити" and "heard" not in row
+    assert row["words"] == ["w1", "w2"], "the next fix is of both words, or one of them comes back"
 
 
 def test_a_word_that_may_be_a_name_is_marked_until_somebody_decides(screen, empty):
@@ -1303,9 +1395,8 @@ def test_the_words_of_a_second_model_are_shown_and_taken_by_hand(screen, talk):
 
     path = f"/reel/{talk.project.id}/edit"
     take = {"op": "caption", "clip": "c1", "words": offered["words"], "text": offered["other"]}
-    for wrong in ({**take, "text": "Моё"}, {**take, "words": ["w2"]}, {**take, "clip": "c9"}):
-        answer = screen.post(path, {"base_rev": talk.reel.rev, "edits": [wrong]})
-        assert "refused" in answer
+    answer = screen.post(path, {"base_rev": talk.reel.rev, "edits": [{**take, "clip": "c9"}]})
+    assert "refused" in answer
     screen.post(path, {"base_rev": talk.reel.rev, "edits": [take]})
     row = look(screen, talk)["clips"][0]["words"][1]
     assert (row["text"], row["id"], row["to"]) == ("Две", "w2", "w3")
@@ -1349,13 +1440,9 @@ def test_the_words_of_a_second_model_are_for_their_own_file_only(screen, talk):
     source = talk.reel.data["sources"][-1]["id"]
     talk.edit({"op": "add_clip", "src": source, "from": "w1", "to": "w3", "after": "end"})
     clip = talk.reel.data["clips"][-1]["id"]
-    take = {"op": "caption", "clip": clip, "words": ["w2"], "text": "Две"}
-    path = f"/reel/{talk.project.id}/edit"
-    own = {**take, "clip": "c1"}
-    for edits in ([take], [own, take]):
-        answer = screen.post(path, {"base_rev": talk.reel.rev, "edits": edits})
-        assert answer["refused"]["code"] == "refused"
-    assert "refused" not in screen.post(path, {"base_rev": talk.reel.rev, "edits": [own]})
+    shown = {each["clip"]: each["words"] for each in look(screen, talk)["clips"]}
+    assert shown["c1"][1]["other"]["other"] == "Две"
+    assert not any("other" in word for word in shown[clip])
 
 
 def test_the_screen_is_told_where_no_space_stands(screen, empty):

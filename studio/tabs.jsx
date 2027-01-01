@@ -1,10 +1,18 @@
 import { Fragment, useMemo, useRef, useState } from 'react'
-import { doneTasks, Gap, Score, Task } from './auto.jsx'
+import { FinishAll, Gap, Score, Task } from './auto.jsx'
 import { Bar, cardOf, Icon, linkSaid, megabytes, nameOf } from './bits.jsx'
-import { allWords, clock as clockText, find, heard, placesOf, plan, short, tenths, written } from './model.js'
+import { allWords, clock as clockText, find, heard, isClosed, placesOf, plan, short, tenths, written } from './model.js'
 import { Player, useClock, useStill } from './player.jsx'
 
-export function Read({ studio, side, word, setWord, cuts = true, onCut, mark, edit }) {
+// The word as it will stand on the screen. What is said does not change.
+function Fix({ t, word, editable, save }) {
+  const [text, setText] = useState(word.text), next = text.trim()
+  return <form className="fix" onSubmit={event => { event.preventDefault(); if (editable && next && next !== word.text) save(next) }}>
+    <input value={text} maxLength={120} disabled={!editable} onChange={event => setText(event.target.value)} aria-label={t('onScreen')} />
+    <button className="btn sm pri" data-act="saveWord" disabled={!editable || !next || next === word.text}>{t('save')}</button></form>
+}
+
+export function Read({ studio, side, word, setWord, cuts = true, onCut, edit }) {
   const { t, reel, clock, lang, editable } = studio
   const now = useClock(clock, at => { for (const clip of reel.clips) for (const each of clip.words) if (at.frame >= each.start && at.frame < each.end) return `${clip.clip}/${each.id}`; return '' })
   const card = cardOf(reel), { video } = studio, spans = useMemo(() => (video ? plan(reel.clips, video.pieces) : []), [reel.clips, video])
@@ -24,8 +32,9 @@ export function Read({ studio, side, word, setWord, cuts = true, onCut, mark, ed
           onClick={() => { clock.seek(each.start); setWord?.(word === key ? '' : key) }} onKeyDown={event => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); clock.seek(each.start); setWord?.(word === key ? '' : key) } }}>{each.text}</span></Fragment>
       })}</span>
       {gone(clip.at + clip.n)}</div>
-      {picked && !side && <div className="pop"><b>«{picked.text}»</b>{picked.heard && <span className="dim">{t('heardAs', picked.heard)}</span>}{picked.other ? <span className="dim">{t('otherwise', picked.other)}</span> : picked.doubt && !picked.maybe && <span className="dim">{t('unsure')}</span>}{picked.maybe && <span>{t('maybeName', picked.maybe, placesOf(reel, picked.maybe))}</span>}<div className="row">
-        <button className="btn sm" data-act="listen" disabled={!heard(spans, picked)} title={heard(spans, picked) ? undefined : t('listenLater')} onClick={() => { clock.seek(Math.max(0, picked.start - 15)); clock.play(true) }}><Icon name="play" />{t('listen')}</button>{picked.maybe && edit && [true, false].map(is => <button key={String(is)} className="btn sm" data-act={is ? 'isName' : 'isWord'} disabled={!editable} onClick={() => edit({ op: 'set', meant: { [picked.maybe]: is } })}>{t(is ? 'isName' : 'isWord', picked.maybe)}</button>)}<button className="btn sm" onClick={() => mark(picked.start, t('fixWord', picked.text), true)}>{t('fixInChat')}</button>{picked.other && edit && <button className="btn sm" data-act="takeOther" disabled={!editable} onClick={() => edit({ op: 'caption', clip: clip.clip, words: picked.other.words, text: picked.other.other })}>{t('takeOther')}</button>}{picked.heard && edit && <button className="btn sm" data-act="asHeard" disabled={!editable} onClick={() => edit({ op: 'caption', clip: clip.clip, words: picked.words, text: null })}>{t('asHeard')}</button>}</div></div>}</div>
+      {picked && !side && <div className="pop"><b>«{picked.text}»</b>{picked.heard && <span className="dim">{t('heardAs', picked.heard)}</span>}{picked.other ? <span className="dim">{t('otherwise', picked.other)}</span> : picked.doubt && !picked.maybe && <span className="dim">{t('unsure')}</span>}{picked.maybe && <span>{t('maybeName', picked.maybe, placesOf(reel, picked.maybe))}</span>}
+        {edit && <Fix t={t} word={picked} editable={editable} save={text => edit({ op: 'caption', clip: clip.clip, words: picked.words ?? [picked.id], text })} key={`${word}/${picked.text}`} />}<div className="row">
+        <button className="btn sm" data-act="listen" disabled={!heard(spans, picked)} title={heard(spans, picked) ? undefined : t('listenLater')} onClick={() => { clock.seek(Math.max(0, picked.start - 15)); clock.play(true) }}><Icon name="play" />{t('listen')}</button>{edit && <button className="btn sm" data-act="hideWord" disabled={!editable} onClick={() => edit({ op: 'caption', clip: clip.clip, words: picked.words ?? [picked.id], text: '' })}>{t('hideWord')}</button>}{picked.maybe && edit && [true, false].map(is => <button key={String(is)} className="btn sm" data-act={is ? 'isName' : 'isWord'} disabled={!editable} onClick={() => edit({ op: 'set', meant: { [picked.maybe]: is } })}>{t(is ? 'isName' : 'isWord', picked.maybe)}</button>)}{picked.other && edit && <button className="btn sm" data-act="takeOther" disabled={!editable} onClick={() => edit({ op: 'caption', clip: clip.clip, words: picked.other.words, text: picked.other.other })}>{t('takeOther')}</button>}{picked.heard && edit && <button className="btn sm" data-act="asHeard" disabled={!editable} onClick={() => edit({ op: 'caption', clip: clip.clip, words: picked.words, text: null })}>{t('asHeard')}</button>}</div></div>}</div>
   })}{card && <div className="par"><span className="mono">{clockText(card.start)}</span><div className="txt"><div className="onscr">{t('card')}: <b>{card.text.replace(/\n/g, ' ')}</b></div></div></div>}</div>
 }
 
@@ -44,14 +53,13 @@ export function TextTab(props) {
     {doubts.length > 0 && <button className="btn sm" onClick={next}>{t('nextDoubt')}</button>}{reel.cuts.length > 0 && <button className="link" onClick={() => setCuts(!cuts)}>{t(cuts ? 'hideCuts' : 'showCuts')}</button>}</div></div><Read {...props} cuts={cuts} /></div>
 }
 
-export function BriefTab({ studio }) {
+export function BriefTab({ studio, edit }) {
   const { t, reel } = studio, { text, tasks, gaps } = reel.brief
   if (!text) return <p className="hint">{t('noBrief')}</p>
   // the parts that no task speaks of are underlined in the person's own words
   // (an older plugin at a remote agent does not say where they stand)
   const pieces = (reel.brief.pieces ?? [[text, false]]).map(([words, missing], i) => (missing ? <mark key={i}>{words}</mark> : words))
-  const ready = doneTasks(reel)
-  return <div className="wrap"><p className="quote">{pieces}</p>{tasks.length > 0 && <div className="sec"><h3>{t('points')}</h3><Score t={t} brief={reel.brief} /></div>}<ul className="list">{gaps.map(gap => <Gap t={t} text={gap} key={gap} />)}{[...tasks].sort((a, b) => ready.includes(a) - ready.includes(b)).map(task => <Task studio={studio} task={task} key={task.id} />)}</ul></div>
+  return <div className="wrap"><p className="quote">{pieces}</p>{tasks.length > 0 && <div className="sec"><h3>{t('points')}</h3><Score t={t} brief={reel.brief} /><FinishAll studio={studio} /></div>}<ul className="list">{gaps.map(gap => <Gap t={t} text={gap} key={gap} />)}{[...tasks].sort((a, b) => isClosed(a) - isClosed(b)).map(task => <Task studio={studio} task={task} edit={edit} key={task.id} />)}</ul></div>
 }
 
 export function Drop({ t, onFiles, children, first }) {

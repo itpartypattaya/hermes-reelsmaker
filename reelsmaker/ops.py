@@ -1127,8 +1127,12 @@ def _change_task(draft: _Draft, args: dict) -> dict:
     task = draft.element("tasks", args["task"])
     if "quote" in args:
         _check_quote(draft, args["quote"])
+        if args["quote"] != task["quote"] and (task.pop("agreed", 0) or task["state"] == "skipped"):
+            task["state"] = "todo"  # the person has closed another point than this
     if args.get("state", "failed") != "failed":
         task.pop("why", None)
+    if args.get("state", "done") != "done":  # marked as done once more it keeps the yes
+        task.pop("agreed", None)
     args, lost = _only_known(draft, args)
     task.update(_without(args, "op", "task"))
     return {"task": task["id"], "text": f"Task {task['id']}: {task['state']}{lost}"}
@@ -1214,6 +1218,7 @@ def _mark_for_recheck(before: Reel, after: Reel) -> list[str]:
     A check by code costs nothing, so any change of the edit repeats it: "no longer than 40 s"
     depends on everything. A look by the model or the person repeats only when something the task
     points at changed, got other neighbours or left; without pointers it depends on everything too.
+    What the person has agreed to themselves stays so.
     """
     if montage(before.data) == montage(after.data):
         return []
@@ -1223,8 +1228,10 @@ def _mark_for_recheck(before: Reel, after: Reel) -> list[str]:
     marked = []
     for task in after.data["brief"]["tasks"]:
         by = {*pointers.get(task["id"], []), *task["by"]}
-        if task["state"] in ("done", "failed") and (
-            task["check"] == "code" or not by or by & changed
+        if (
+            task["state"] in ("done", "failed")
+            and not task.get("agreed")
+            and (task["check"] == "code" or not by or by & changed)
         ):
             task["state"] = "recheck"
             marked.append(task["id"])
@@ -1298,8 +1305,13 @@ _MUSIC = schema.shape(
 )
 _RECOLOUR = _or_null(schema.shape({}, {k: _or_null(v) for k, v in schema.COLOR.items()}))
 _ANSWERS = schema.each(_or_null(schema.flag))
-_STATE = schema.one_of("todo", "done", "failed")
-_TASK = {"state": _STATE, "by": schema.list_of(schema.name), "why": schema.text}
+_STATE = schema.one_of("todo", "done", "failed", "skipped")
+_TASK = {
+    "state": _STATE,
+    "by": schema.list_of(schema.name),
+    "why": schema.text,
+    "agreed": schema.flag,
+}
 
 OPS: dict[str, tuple[Callable[[_Draft, dict], dict], Callable]] = {
     "add_source": (
