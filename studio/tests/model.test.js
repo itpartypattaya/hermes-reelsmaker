@@ -168,6 +168,14 @@ test('a word that a trim has taken away holds nothing', () => {
   assert.deepEqual(moveOver(edit, insert, 125).edit.at, { clip: 'c3', from: 'w9', to: 'w10' })
 })
 
+test('a clip whose words are all trimmed away is stepped over', () => {
+  const clip = (name, at, n, words) => ({ clip: name, at, n, first: 0, words })
+  const edit = { length: 138, footage: 138, scenes: [], inserts: [], cuts: [], clips: [clip('c1', 0, 61, []), clip('c2', 61, 58, [{ id: 'w1', to: 'w1', text: 'да', start: 119, end: 119 }]), clip('c3', 119, 19, [])] }
+  const item = { type: 'insert', id: 'i1', start: 0, end: 20, at: [{ clip: 'c1', frame: 0, to_frame: 20 }] }
+  assert.deepEqual(moveOver(edit, item, 130).edit.at, { clip: 'c1', frame: 41, to_frame: 61 })
+  assert.ok(stepOver(edit, item, 1))
+})
+
 test('a fix of two words is left whole by a move', () => {
   const edit = reel()
   edit.clips[2].words = [{ ...word(9, 100), to: 'w10' }, word(11, 120)]

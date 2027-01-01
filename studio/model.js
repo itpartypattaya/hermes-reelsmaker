@@ -247,7 +247,10 @@ export function moveOver(reel, item, frame) {
       ? nearest([each.words[0], ...each.words.filter(word => word.start <= limit)]).start
       : clamp(Math.round(frame), each.at, Math.max(each.at, limit)))
     start = fit(place, place.end - long)
-    if (start > most) start = fit(all.findLast(each => each.at <= most) ?? all[0], most) // too little is left there
+    if (start > most) { // too little is left there
+      const before = all.findLast(each => each.at <= most) ?? all[0]
+      start = fit(before, most < before.end ? most : before.end - long) // a clip whose words are all trimmed away may lie between
+    }
     end = start + long
   }
   const { at, end: reached } = near([...reaches(reel, start, end)], each => Math.abs(each.end - end))

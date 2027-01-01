@@ -235,8 +235,10 @@ function moveOver(reel, item, frame) {
   } else {
     const most = Math.max(0, all[all.length - 1].end - long), fit = (each, limit) => each.spoken ? nearest([each.words[0], ...each.words.filter((word) => word.start <= limit)]).start : clamp(Math.round(frame), each.at, Math.max(each.at, limit));
     start = fit(place, place.end - long);
-    if (start > most)
-      start = fit(all.findLast((each) => each.at <= most) ?? all[0], most);
+    if (start > most) {
+      const before = all.findLast((each) => each.at <= most) ?? all[0];
+      start = fit(before, most < before.end ? most : before.end - long);
+    }
     end = start + long;
   }
   const { at, end: reached } = near([...reaches(reel, start, end)], (each) => Math.abs(each.end - end));
