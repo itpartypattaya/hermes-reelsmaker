@@ -38,6 +38,11 @@ LASTS = "tpad=stop_duration=1:stop_mode=clone,"  # the last picture of a film fo
 HDR = {18: "arib-std-b67", 16: "smpte2084"}  # transfer curves by their number in the file
 
 
+# The sound of a whole file stands in the memory while it is listened to, 230 MB for an hour, and a
+# small file may say that it lasts for days.
+LONGEST = 6 * 3600
+
+
 class BadFile(ProjectError):
     """The file cannot be used; the text says why."""
 
@@ -78,6 +83,9 @@ def probe(path: Path) -> Video:
                 if max(ends) < (file.duration or 0) / av.time_base - 1.2:
                     raise BadFile(f"{path.name} cannot be read to its end: a part is missing.")
                 file.seek(0)
+            if max(ends) - origin > LONGEST:
+                long = f"{path.name} is {(max(ends) - origin) / 3600:.0f} hours long"
+                raise BadFile(f"{long}, {LONGEST // 3600} hours at most: cut the needed part out.")
             end = ends[0]
             # A recorder of the screen writes no picture while nothing moves, and the voice goes on.
             # Not where the sound is only promised: an AVI that broke off still has its old length.
@@ -102,8 +110,13 @@ def probe(path: Path) -> Video:
                 max(1, int((end - origin) * FPS + 1e-6)),
             )
     except (av.FFmpegError, StopIteration) as error:
-        reason = str(error) or "there are no pictures where they should be"
+        reason = _reason(error) or "there are no pictures where they should be"
         raise BadFile(f"{path.name} cannot be read to its end: {reason}.") from error
+
+
+def _reason(error: Exception) -> str:
+    """What the library says of a file, without the path: that one is ours."""
+    return getattr(error, "strerror", None) or str(error)
 
 
 def _check_end(file: Any, streams: list, end: float, path: Path) -> None:
@@ -260,7 +273,7 @@ def track(path: Path, name: str) -> int:
             seconds = samples / stream.rate
             named = float((stream.duration or 0) * (stream.time_base or 0))
     except av.FFmpegError as error:
-        raise BadFile(f"{name} cannot be read as music: {error}.") from error
+        raise BadFile(f"{name} cannot be read as music: {_reason(error)}.") from error
     if named and seconds < named - 2:
         raise BadFile(f"{name} cannot be read to its end: a part is missing.")
     return int(seconds * FPS)
@@ -305,7 +318,10 @@ def upright(path: Path) -> bytes:
             profile = opened.info.get("icc_profile")
             image = ImageOps.exif_transpose(opened)
             image.load()
-    except (UnidentifiedImageError, OSError, Image.DecompressionBombError) as error:
+    except Image.DecompressionBombError as error:
+        most = f"{2 * Image.MAX_IMAGE_PIXELS / 1e6:.0f} megapixels at most"
+        raise BadFile(f"{path.name} is too large a photo, {most}: save it smaller.") from error
+    except (UnidentifiedImageError, OSError) as error:
         raise BadFile(f"{path.name} cannot be opened as a photo: {error}.") from error
     if image.mode in ("RGBA", "LA", "PA") or "transparency" in image.info:
         image = image.convert("RGBA")

@@ -293,3 +293,13 @@ def test_a_large_model_shows_how_far_it_is_and_can_be_stopped(hub, tmp_path):
 def test_a_large_model_that_did_not_come_is_told_in_words(hub, tmp_path):
     with pytest.raises(ProjectError, match="small did not come: .*the disk is full"):
         speech.download("small", tmp_path)
+
+
+def test_the_silence_before_a_late_sound_has_an_end(tmp_path, monkeypatch):
+    """A file says what it likes of its length, and the whole sound stands in the memory."""
+    late = tmp_path / "late.mkv"
+    sound = ["-itsoffset", 30, "-f", "lavfi", "-i", "sine=d=2"]
+    ffmpeg("-f", "lavfi", "-i", "color=s=64x64:r=30:d=2", *sound, late)
+    assert len(speech.sound_of(late)) / speech.RATE > 31
+    monkeypatch.setattr(speech, "LONGEST", 5, raising=False)
+    assert len(speech.sound_of(late)) / speech.RATE <= 5

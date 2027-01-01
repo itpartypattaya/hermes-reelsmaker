@@ -517,9 +517,9 @@ class Panel:
 
         def upload(project: Any, number: str) -> tuple[Path, dict]:
             path = project.folder / "inbox" / number
-            if not path.with_suffix(".json").exists():
+            if not (facts := _facts(path)):
                 raise Refused("gone", "This upload is not there, choose the file again.")
-            return path, json.loads(path.with_suffix(".json").read_text(encoding="utf-8"))
+            return path, facts
 
         def finished(project: Any, facts: dict) -> str:
             """The source that this upload has become, unless a recovery has taken it back."""
@@ -562,8 +562,7 @@ class Panel:
                 with self.sending(project, path.name):
                     self.sweep(root())  # all but this one, it is held here
                     names = [body.name]  # one file may be offered under two
-                    if path.with_suffix(".json").exists():
-                        _, facts = upload(project, path.name)
+                    if facts := _facts(path):
                         names = list(dict.fromkeys([*facts.get("names", []), body.name]))
                         if source := finished(project, facts):
                             engine().name(project, source, names)

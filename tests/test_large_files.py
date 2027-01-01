@@ -1,6 +1,7 @@
 """A large file on its way from a phone into the reel, through the tools as Hermes calls them."""
 
 import io
+import json
 import os
 import random
 import re
@@ -315,6 +316,39 @@ def test_what_is_no_film_in_the_folder_is_named_once(host):
     answer = ask(host, from_inbox=True)
     assert answer["taken"] == ["s2"]
     assert "refused_files" not in answer
+
+
+def test_a_link_to_a_file_in_the_folder_is_named(host, tmp_path):
+    """Instead of a copy of four gigabytes. It was passed over, and the answer was "nothing new"."""
+    place = Path(ask(host, new=True)["inbox"])
+    try:
+        (place / "море.mov").symlink_to(picture(tmp_path / "far.png", 10))
+    except OSError:
+        pytest.skip("this account may not make symlinks")
+    picture(place / "a.png", 90)
+    answer = ask(host, from_inbox=True)
+    assert answer["taken"] == ["s1"]
+    (said,) = answer["refused_files"]
+    assert "море.mov is a link" in said
+    (said,) = ask(host, from_inbox=True)["refused_files"]
+    assert "море.mov is a link" in said, "and not that there is nothing new"
+
+
+def test_a_reel_opens_when_a_small_file_beside_it_is_damaged(host):
+    """A disk that failed, or a program that keeps folders the same on two machines."""
+    answer = ask(host, new=True)
+    place = Path(answer["inbox"])
+    picture(place / "a.png", 10)
+    ask(host, from_inbox=True)
+    folder = place.parent / "jobs"
+    for name in ("state.json", "waiting.json", "asked.json", "names.json", "inbox.json"):
+        for content in (b"", b'{"kind": "dra', b"\xff\xfe", b"[]"):
+            (folder / name).write_bytes(content)
+            answer = ask(host, from_inbox=name == "inbox.json")
+            assert [source["id"] for source in answer["sources"]] == ["s1"], (name, content)
+            assert (folder / f"{name}.broken").read_bytes() == content, "it may tell the reason"
+            left = folder / name  # a new one may be there by now
+            assert not left.exists() or json.loads(left.read_bytes())
 
 
 def test_a_file_whose_end_is_missing_is_refused_and_offered_again(host):

@@ -33,6 +33,7 @@ from statistics import median
 from typing import Any, NamedTuple
 
 from . import environment, letters, repeats, tinyasr
+from .media import LONGEST
 from .project import FPS, ProjectError
 
 RATE = 16000
@@ -143,7 +144,8 @@ def sound_of(path: Path) -> Any:
 
     command = ["ffmpeg", "-hide_banner", "-nostdin", "-v", "error"]
     command += ["-protocol_whitelist", "file,pipe", "-i", str(path), "-map", "0:a:0"]
-    command += ["-af", f"aresample={RATE}:async=1:first_pts=0", "-ac", "1", "-f", "f32le", "-"]
+    command += ["-af", f"aresample={RATE}:async=1:first_pts=0", "-t", str(LONGEST)]
+    command += ["-ac", "1", "-f", "f32le", "-"]
     try:
         done = subprocess.run(command, stdin=subprocess.DEVNULL, capture_output=True, timeout=1800)
     except FileNotFoundError as error:

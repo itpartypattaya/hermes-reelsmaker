@@ -36,6 +36,12 @@ def files(place: Path) -> list[Path]:
     return sorted(found, key=lambda path: _by_numbers(path.relative_to(place).as_posix()))
 
 
+def links(place: Path) -> list[str]:
+    """Links that lie there instead of files. They are not followed: one may lead anywhere, and
+    what the agent reads for the person is asked about by its path."""
+    return sorted(path.name for path in place.rglob("*") if path.is_symlink())
+
+
 def _by_numbers(name: str) -> list:
     pieces = re.split(r"(\d+)", name.lower())
     return [int(piece) if i % 2 else piece for i, piece in enumerate(pieces)]

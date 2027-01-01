@@ -1090,6 +1090,19 @@ def test_music_taken_out_does_not_return_when_the_answer_was_lost(screen, talk):
         assert "music" not in talk.reel.data, choice
 
 
+@pytest.mark.parametrize("record", ["", '{"size": 30'])
+def test_an_upload_whose_record_is_damaged_goes_on(screen, stock, record):
+    """The power went while it was being written. The file could not be sent ever after."""
+    content = b"0123456789" * 30_000
+    send(screen, stock, content, upto=200_000)
+    (note,) = (stock.project.folder / "inbox").glob("u-*.json")
+    note.write_text(record, encoding="utf-8")
+    path = f"/reel/{stock.project.id}/upload/{note.stem}"
+    assert screen.post(f"{path}/end")["refused"]["code"] == "gone"
+    done = send(screen, stock, content)
+    assert (done["started"], done["new"]) == (200_000, True), "what has come stays"
+
+
 def test_a_file_is_not_sent_again_when_hermes_was_closed_while_taking_it_in(screen, stock):
     """Half a gigabyte had come, and its copy into the project was cut off."""
     content = b"0123456789" * 30_000
@@ -1554,7 +1567,7 @@ def test_a_reel_with_a_half_written_note_does_not_hide_the_others(
     file.write_bytes(b'{"sha256": "aaa')  # the machine was switched off in the middle of it
     screen.engine.status = own_engine(screen, tmp_path).status  # it reads as in Hermes
     rows = {row["id"]: row["phase"] for row in screen.get("/reels")["reels"]}
-    assert rows == {good: "empty", talk.project.id: "broken"}
+    assert rows == {good: "empty", talk.project.id: "waiting"}, "and it is not shut itself"
 
 
 def test_a_reel_that_lost_a_version_is_not_called_deleted(screen, talk):
@@ -1563,15 +1576,14 @@ def test_a_reel_that_lost_a_version_is_not_called_deleted(screen, talk):
     assert refused["code"] == "broken"
 
 
-def test_a_reel_with_a_half_written_note_is_called_damaged_when_it_is_opened(
-    screen, talk, tmp_path
-):
-    """Not an error of Hermes: starting it anew would not help."""
+def test_a_reel_with_a_half_written_note_is_opened_all_the_same(screen, talk, tmp_path):
+    """Its versions are whole. Called damaged, it sent the person to the agent, and the agent
+    could not open it either."""
     screen.engine.status = own_engine(screen, tmp_path).status
     file = talk.project.folder / "jobs" / "state.json"
     file.parent.mkdir(exist_ok=True)
     file.write_bytes(b'{"kind": "dra')
-    assert screen.get(f"/reel/{talk.project.id}")["refused"]["code"] == "broken"
+    assert look(screen, talk)["rev"] == talk.reel.rev
 
 
 def test_a_reel_removed_while_the_list_is_made_does_not_hide_the_others(screen, talk, monkeypatch):

@@ -205,7 +205,11 @@ def reelsmaker_open(
             ready, growing = inbox.look(opened)
             files += [str(path) for path in ready]
             refused += [f"{path.name} is still being copied, look again later" for path in growing]
-            if not ready and not growing:
+            refused += [
+                f"{name} is a link: put the file itself there, or send the path it leads to"
+                for name in inbox.links(inbox.folder(opened))
+            ]
+            if not ready and not refused:
                 refused.append(f"There is nothing new in {inbox.folder(opened)}")
         if files and _lacks(ctx):
             # Kept, so that nobody has to send them again after the setup.
