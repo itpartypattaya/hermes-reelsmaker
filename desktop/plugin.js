@@ -2584,7 +2584,8 @@ async function bring(host, chat, settle = SETTLE) {
   const profile = host.state.profile?.get();
   if (chat) {
     const owner = profile && profile !== host.state.gatewayProfile?.get() ? { profile } : {};
-    await host.openSession(chat, { ...owner, intent: "stack", awaitHydration: true, hydrationTimeoutMs: OPENS2 });
+    for (const expectHistory of [true, false])
+      await host.openSession(chat, { ...owner, intent: "stack", awaitHydration: true, expectHistory, hydrationTimeoutMs: OPENS2 });
   } else
     await Promise.race([host.newChat(profile), wait(OPENS2).then(() => {
       throw new Error("no new chat");

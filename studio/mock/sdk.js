@@ -47,7 +47,12 @@ export const host = {
   state: { busy, profile: atom('default'), gatewayProfile: atom('default'), focusedStoredSessionId: { get: () => seen.get() || null, listen: seen.listen } },
   composer,
   notify: said => { chats.notice = said.message },
-  openSession: async (id, options) => { chats.opened.push([id, options]); await showChat(id) },
+  // as in Hermes: the agent is bound soon, what was said comes later, and the field listens after both
+  openSession: async (id, options) => {
+    chats.opened.push([id, options])
+    if (seen.get() !== id) { await showChat(id); chats.deaf = true; chats.read = wait(600).then(() => { chats.deaf = false }) }
+    if (options.expectHistory) await chats.read
+  },
   newChat: () => showChat(''),
   openWorkspace: (id, options) => globalThis.openStudio(options.render)
 }

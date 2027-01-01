@@ -6,9 +6,10 @@ import { isClosed, isOpen, scoreOf } from '../model.js'
 const QUICK = { settle: 0, tries: 5, pause: 0 }
 
 // Chats as Hermes has them. Only the one on the screen takes a message. One that is being read says
-// yes and takes nothing, and `openSession` waits for the end of that.
+// yes and takes nothing. Its words and its agent come apart, and `openSession` waits for one of them.
 function hermes({ seen = null, reading = false, late = 0, profile = 'default', busy = false, silent = false } = {}) {
   const got = [], opened = [], heard = new Set()
+  let waits = new Set([true, false])
   const turn = now => { busy = now; for (const each of heard) each(now) }
   const host = {
     state: { profile: { get: () => profile }, gatewayProfile: { get: () => 'default' }, busy: { get: () => busy, listen: each => { heard.add(each); return () => heard.delete(each) } } },
@@ -17,7 +18,12 @@ function hermes({ seen = null, reading = false, late = 0, profile = 'default', b
       if (!reading) { got.push([seen, text]); if (!silent) setTimeout(() => { turn(true); turn(false) }, 0) }
       return true
     } },
-    openSession: async (id, options) => { opened.push([id, options.profile]); seen = id; reading = false },
+    openSession: async (id, options) => {
+      if (seen !== id) { seen = id; reading = true; waits = new Set([true, false]) }
+      if (opened.at(-1)?.[0] !== id) opened.push([id, options.profile])
+      waits.delete(Boolean(options.expectHistory))
+      if (!waits.size) reading = false
+    },
     newChat: async () => { opened.push(['new']); seen = 'new'; reading = false }
   }
   return { host, got, opened, heard }

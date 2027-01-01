@@ -12,9 +12,10 @@ export async function bring(host, chat, settle = SETTLE) {
   if (chat) {
     // An agent that is named shows the chats of all of them in the list, so only another one is.
     const owner = profile && profile !== host.state.gatewayProfile?.get() ? { profile } : {}
-    // History alone is painted before the field takes anything; without `expectHistory` Hermes waits
-    // for the whole chat. One that is open and read already is only brought to the front.
-    await host.openSession(chat, { ...owner, intent: 'stack', awaitHydration: true, hydrationTimeoutMs: OPENS })
+    // Its field listens when what was said there is on the screen and the agent is bound to it. They
+    // come in any order, and Hermes waits for one of them at a time. Of a chat that is open already
+    // nothing is opened again.
+    for (const expectHistory of [true, false]) await host.openSession(chat, { ...owner, intent: 'stack', awaitHydration: true, expectHistory, hydrationTimeoutMs: OPENS })
   } else await Promise.race([host.newChat(profile), wait(OPENS).then(() => { throw new Error('no new chat') })])
   await wait(settle)
   return chat || 'new'
